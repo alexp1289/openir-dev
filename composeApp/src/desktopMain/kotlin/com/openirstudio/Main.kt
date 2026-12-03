@@ -19,10 +19,15 @@ private const val APP_VERSION = "0.1.0"
 private fun startDiagnostics(): DesktopLogStore {
     val prefs = Settings()
     val store = DesktopLogStore { prefs.getStringOrNull(AppSettings.KEY_PHOTO_FOLDER) }
+    DiagnosticLogger.headerProvider = {
+        listOf(
+            "Open IR Studio $APP_VERSION",
+            "OS ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}",
+        )
+    }
     DiagnosticLogger.init(store)
     installCrashHandler()
     DiagnosticLogger.i("App", "Open IR Studio $APP_VERSION started")
-    DiagnosticLogger.i("App", "OS ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
     return store
 }
 
