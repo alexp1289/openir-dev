@@ -31,33 +31,42 @@ class AndroidStorage(private val context: Context) : StorageService {
     /** `/storage/emulated/0/OpenIR[/Photos|/Videos]`. */
     private fun rootDir(kind: FileKind, separate: Boolean): File {
         val root = File(Environment.getExternalStorageDirectory(), "OpenIR")
+        if (kind == FileKind.DIAGNOSTICS) return File(root, DIAGNOSTICS_DIR)
         if (!separate) return root
         return File(root, if (kind == FileKind.VIDEO) "Videos" else "Photos")
     }
 
     private fun isVideoFolder(kind: FileKind) = kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA
 
+    private fun folderKind(kind: FileKind) = when {
+        kind == FileKind.DIAGNOSTICS -> kind
+        isVideoFolder(kind) -> FileKind.VIDEO
+        else -> FileKind.PHOTO
+    }
+
     private fun mediaStoreLabel(kind: FileKind) = when (kind) {
+        FileKind.DIAGNOSTICS -> "Documents/OpenIR/$DIAGNOSTICS_DIR"
         FileKind.PHOTO -> "Pictures/OpenIR"
         FileKind.VIDEO -> "Movies/OpenIR"
         else -> "Documents/OpenIR"
     }
 
     override fun defaultFolderLabel(kind: FileKind, separate: Boolean) =
-        if (hasAllFiles()) rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate).path
+        if (hasAllFiles()) rootDir(folderKind(kind), separate).path
         else mediaStoreLabel(kind)
 
     override fun describe(location: String?, kind: FileKind, separate: Boolean): String {
         if (location.isNullOrBlank()) return defaultFolderLabel(kind, separate)
         val uri = Uri.parse(location)
         val name = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
-        return name ?: Uri.decode(uri.lastPathSegment ?: location)
+        val base = name ?: Uri.decode(uri.lastPathSegment ?: location)
+        return if (kind == FileKind.DIAGNOSTICS) "$base/$DIAGNOSTICS_DIR" else base
     }
 
     override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
         withContext(Dispatchers.IO) {
             if (!location.isNullOrBlank()) {
-                val r = runCatching { writeSaf(Uri.parse(location), fileName, mime, bytes) }
+                val r = runCatching { writeSaf(Uri.parse(location), kind, fileName, mime, bytes) }
                 if (r.isSuccess) return@withContext SaveResult.Saved("Saved ${r.getOrThrow()}")
                 // Graceful fallback (e.g. SD card ejected or permission revoked).
                 val fb = runCatching { writeDefault(kind, fileName, mime, bytes, separate) }
@@ -68,9 +77,16 @@ class AndroidStorage(private val context: Context) : StorageService {
                 .getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
-    private fun writeSaf(tree: Uri, fileName: String, mime: String, bytes: ByteArray): String {
-        val dir = DocumentFile.fromTreeUri(context, tree)
-        require(dir != null && dir.exists() && dir.canWrite()) { "Save folder not accessible" }
+    private fun targetDir(tree: Uri, kind: FileKind): DocumentFile {
+        val root = DocumentFile.fromTreeUri(context, tree)
+        require(root != null && root.exists() && root.canWrite()) { "Save folder not accessible" }
+        if (kind != FileKind.DIAGNOSTICS) return root
+        return root.findFile(DIAGNOSTICS_DIR)?.takeIf { it.isDirectory }
+            ?: root.createDirectory(DIAGNOSTICS_DIR) ?: error("Cannot create $DIAGNOSTICS_DIR folder")
+    }
+
+    private fun writeSaf(tree: Uri, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): String {
+        val dir = targetDir(tree, kind)
         val file = dir.createFile(mime, fileName) ?: error("Cannot create file")
         context.contentResolver.openOutputStream(file.uri)?.use { it.write(bytes) } ?: error("Cannot open output")
         return "${dir.name ?: "folder"}/${file.name ?: fileName}"
@@ -79,7 +95,7 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun writeDefault(kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): String {
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate)
+                val dir = rootDir(folderKind(kind), separate)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 f.writeBytes(bytes)
@@ -116,8 +132,7 @@ class AndroidStorage(private val context: Context) : StorageService {
         // 1) user-picked SAF tree
         if (!location.isNullOrBlank()) {
             val r = runCatching {
-                val dir = DocumentFile.fromTreeUri(context, Uri.parse(location))
-                require(dir != null && dir.exists() && dir.canWrite()) { "Save folder not accessible" }
+                val dir = targetDir(Uri.parse(location), kind)
                 val file = dir.createFile(mime, fileName) ?: error("Cannot create file")
                 val pfd = context.contentResolver.openFileDescriptor(file.uri, "rw") ?: error("Cannot open output")
                 AndroidStorageOutput("${dir.name ?: "folder"}/${file.name ?: fileName}", null, pfd, onAbort = { runCatching { file.delete() } })
@@ -127,7 +142,7 @@ class AndroidStorage(private val context: Context) : StorageService {
         // 2) root /OpenIR with All Files Access
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate)
+                val dir = rootDir(folderKind(kind), separate)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
@@ -162,12 +177,15 @@ class AndroidStorage(private val context: Context) : StorageService {
                 // With separate folders the parent /OpenIR is the most useful place: it shows Photos and Videos.
                 val dir = rootDir(FileKind.PHOTO, false).also { it.mkdirs() }
                 if (separate) { File(dir, "Photos").mkdirs(); File(dir, "Videos").mkdirs() }
-                rel = "OpenIR"
+                rel = if (kind == FileKind.DIAGNOSTICS && File(dir, DIAGNOSTICS_DIR).let { it.isDirectory || it.mkdirs() }) "OpenIR/$DIAGNOSTICS_DIR" else "OpenIR"
             } else rel = mediaStoreLabel(kind)
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
         } else {
             val tree = Uri.parse(location)
-            docUri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            // Prefer the diagnostics/ subfolder (created on demand); fall back to the chosen parent folder.
+            val sub = if (kind == FileKind.DIAGNOSTICS) runCatching { targetDir(tree, kind) }.getOrNull() else null
+            val docId = sub?.let { runCatching { DocumentsContract.getDocumentId(it.uri) }.getOrNull() } ?: DocumentsContract.getTreeDocumentId(tree)
+            docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
         }
         val dirType = DocumentsContract.Document.MIME_TYPE_DIR
         val attempts = buildList<Intent> {

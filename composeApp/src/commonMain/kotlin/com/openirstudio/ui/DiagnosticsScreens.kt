@@ -95,16 +95,18 @@ private fun SubPage(
     }
 }
 
-/** Opens the configured save folder with the same helper as the HUD Files button; toasts the full path on failure. */
+/** Opens the configured `diagnostics/` folder via the same helper as the HUD Files button; toasts the full path on failure. */
 private fun openSaveFolder(state: StudioState) {
     val s = state.settings
-    if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders))
-        state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders)
+    val storage = state.services.storage
+    // diagnostics/ first, then the parent save folder, then a toast with the full path.
+    if (!storage.openFolder(s.photoFolder, FileKind.DIAGNOSTICS, s.separateFolders) && !storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders))
+        state.toast = "No file manager found. Files are in " + saveFolderPath(state)
 }
 
 private fun saveFolderPath(state: StudioState): String {
     val s = state.settings
-    return state.services.storage.describe(s.photoFolder, FileKind.DATA, s.separateFolders)
+    return state.services.storage.describe(s.photoFolder, FileKind.DIAGNOSTICS, s.separateFolders)
 }
 
 @Composable
@@ -125,7 +127,7 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubPage
         }
-        Text("Open IR Studio keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${store.describeLocation()}. Send it if something isn't working.",
+        Text("Open IR Studio keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${saveFolderPath(state)}. Send it if something isn't working.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         OutlinedTextField(
             value = issueDescription, onValueChange = { issueDescription = it },
@@ -188,7 +190,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
                 val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel)
                 val name = timestampName().replace("OpenIR_", "OpenIR_USB_IR_Camera_") + ".txt"
-                val res = state.services.storage.write(s.photoFolder, FileKind.DATA, name, "text/plain", text.encodeToByteArray(), s.separateFolders)
+                val res = state.services.storage.write(s.photoFolder, FileKind.DIAGNOSTICS, name, "text/plain", text.encodeToByteArray(), s.separateFolders)
                 state.toast = when (res) {
                     is SaveResult.Saved -> {
                         DiagnosticLogger.i("USB", "Exported USB IR camera report for \"$makeModel\" (${scanned.size} device${if (scanned.size == 1) "" else "s"}) to $name")

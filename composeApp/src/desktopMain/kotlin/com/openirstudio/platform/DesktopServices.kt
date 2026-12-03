@@ -43,7 +43,10 @@ class DesktopStorage : StorageService {
         val home = File(System.getProperty("user.home"))
         return if (kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
     }
-    private fun dir(location: String?, kind: FileKind) = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
+    private fun dir(location: String?, kind: FileKind): File {
+        val base = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
+        return if (kind == FileKind.DIAGNOSTICS) File(base, DIAGNOSTICS_DIR) else base
+    }
 
     override fun defaultFolderLabel(kind: FileKind, separate: Boolean) = defaultDir(kind).path
     override fun describe(location: String?, kind: FileKind, separate: Boolean) = dir(location, kind).path
@@ -75,12 +78,15 @@ class DesktopStorage : StorageService {
         }
 
     override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
-        val d = dir(location, kind).also { it.mkdirs() }
-        return runCatching {
+        fun open(d: File) = runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)
             else ProcessBuilder("xdg-open", d.path).start()
             true
         }.getOrDefault(false)
+        val d = dir(location, kind).also { it.mkdirs() }
+        if (open(d)) return true
+        // diagnostics/ could not be opened: fall back to the parent save folder.
+        return kind == FileKind.DIAGNOSTICS && open(d.parentFile ?: return false)
     }
 }
 

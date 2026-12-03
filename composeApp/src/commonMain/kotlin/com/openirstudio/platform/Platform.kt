@@ -10,8 +10,11 @@ import com.openirstudio.device.UsbTransport
 import com.openirstudio.diag.LogStore
 import com.openirstudio.diag.UsbInspector
 
-/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). */
-enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA }
+/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS] = debug logs and USB IR camera reports, kept in a `diagnostics/` subfolder of the save folder. */
+enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA, DIAGNOSTICS }
+
+/** Name of the subfolder (inside the configured save folder) that holds debug logs and USB IR camera reports. */
+const val DIAGNOSTICS_DIR = "diagnostics"
 
 sealed interface SaveResult {
     data class Saved(val description: String) : SaveResult
