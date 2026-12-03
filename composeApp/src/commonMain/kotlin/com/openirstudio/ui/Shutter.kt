@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val RecRed = Color(0xFFE53935)
+private val PhotoBlue = Color(0xFF1E88E5)
 
 /** Mm:ss for the recording timer. */
 fun formatElapsed(ms: Long): String {
@@ -56,14 +57,14 @@ fun ModeButton(label: String, selected: Boolean, locked: Boolean, onClick: () ->
 }
 
 /**
- * Camera-style shutter: outer ring + inner shape. Photo = solid disc; Video idle = red dot;
+ * Camera-style shutter: outer ring + inner shape. Photo = solid blue disc; Video idle = red dot;
  * Video recording = the dot morphs into a rounded red stop square.
  */
 @Composable
 fun ShutterButton(video: Boolean, recording: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val morph by animateFloatAsState(if (recording) 1f else 0f, tween(180))
     val ringColor = MaterialTheme.colorScheme.onSurface
-    val inner by animateColorAsState(if (video) RecRed else ringColor, tween(150))
+    val inner by animateColorAsState(if (video) RecRed else PhotoBlue, tween(150))
     Canvas(modifier.size(76.dp).alpha(if (enabled) 1f else 0.35f).clickable(enabled = enabled, onClick = onClick)) {
         val d = size.minDimension
         val c = Offset(d / 2f, d / 2f)
