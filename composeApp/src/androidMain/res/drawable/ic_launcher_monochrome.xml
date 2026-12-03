@@ -2,13 +2,15 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#000000" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M24,34V24H34M74,24H84V34M84,74V84H74M34,84H24V74M54,24V29M54,79V84M24,54H29M79,54H84" />
-    <path android:strokeColor="#000000" android:strokeWidth="5"
-        android:pathData="M54,36A18,18 0 1,1 54,72A18,18 0 1,1 54,36ZM54,43A11,11 0 1,1 54,65A11,11 0 1,1 54,43Z" />
-    <!-- Core with the plus knocked out -->
+    <!-- Brackets + cardinal ticks, inside the circular-mask safe zone (x/y 28..80) -->
+    <path android:strokeColor="#000000" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M32,43.5V37A5,5 0 0 1 37,32H43.5M64.5,32H71A5,5 0 0 1 76,37V43.5M76,64.5V71A5,5 0 0 1 71,76H64.5M43.5,76H37A5,5 0 0 1 32,71V64.5M54,29V34M54,74V79M29,54H34M74,54H79" />
+    <!-- Outer and middle rings as strokes (r 14.5 / r 10.5 outer edges) -->
+    <path android:strokeColor="#000000" android:strokeWidth="2"
+        android:pathData="M54,40.5A13.5,13.5 0 1,1 54,67.5A13.5,13.5 0 1,1 54,40.5ZM54,44.5A9.5,9.5 0 1,1 54,63.5A9.5,9.5 0 1,1 54,44.5Z" />
+    <!-- Core (r 6.5) with the plus knocked out -->
     <path android:fillColor="#000000" android:fillType="evenOdd"
-        android:pathData="M54,48A6,6 0 1,1 54,60A6,6 0 1,1 54,48ZM53,51H55V53H57V55H55V57H53V55H51V53H53Z" />
-    <path android:strokeColor="#000000" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M27,54C32,44 38,44 43,54S54,64 59,54S70,44 75,54S79,58 81,54" />
+        android:pathData="M54,47.5A6.5,6.5 0 1,1 54,60.5A6.5,6.5 0 1,1 54,47.5ZM53.1,51.5H54.9V53.1H56.5V54.9H54.9V56.5H53.1V54.9H51.5V53.1H53.1Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M32,54C34,48 40,48 43,54C46,62 62,62 65,54C68,48 74,48 76,54" />
 </vector>
