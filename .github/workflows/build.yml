@@ -27,6 +27,7 @@ jobs:
           name: OpenIRStudio-android-apk
           path: composeApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 3
 
   linux:
     name: Linux (.deb + .AppImage)
@@ -59,6 +60,7 @@ jobs:
             OpenIRStudio-x86_64.AppImage
             composeApp/build/compose/binaries/main/deb/*.deb
           if-no-files-found: error
+          retention-days: 3
 
   windows:
     name: Windows (.exe + .msi)
@@ -78,3 +80,4 @@ jobs:
             composeApp/build/compose/binaries/main/exe/*.exe
             composeApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
+          retention-days: 3
