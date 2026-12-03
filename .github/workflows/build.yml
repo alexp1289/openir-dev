@@ -23,6 +23,7 @@ jobs:
       - name: Full build + tests
         run: ./gradlew build --stacktrace
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-android-apk
           path: composeApp/build/outputs/apk/debug/*.apk
@@ -54,6 +55,7 @@ jobs:
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir OpenIR-x86_64.AppImage
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-linux
           path: |
@@ -74,6 +76,7 @@ jobs:
         run: ./gradlew -Popenir.android=false build :composeApp:packageExe :composeApp:packageMsi --stacktrace
         shell: bash
       - uses: actions/upload-artifact@v4
+        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-windows
           path: |
@@ -81,3 +84,39 @@ jobs:
             composeApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
           retention-days: 3
+
+  publish-release:
+    name: Publish rolling release (latest-dev)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [android, linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: List release files
+        run: ls -lR dist
+      # Drop the previous rolling release + tag so stale assets (versioned names) never linger and the tag moves to this commit.
+      - name: Remove previous latest-dev release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete latest-dev --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-dev
+          target_commitish: ${{ github.sha }}
+          name: Latest development build
+          body: |
+            Automated build of `main` at ${{ github.sha }}. Contains the Android APK, Windows installer (.exe/.msi), and Linux .AppImage/.deb.
+          prerelease: true
+          overwrite_files: true
+          files: |
+            dist/*.apk
+            dist/*.exe
+            dist/*.msi
+            dist/*.deb
+            dist/*.AppImage
+          fail_on_unmatched_files: true
