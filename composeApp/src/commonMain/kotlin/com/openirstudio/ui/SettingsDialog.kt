@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -92,7 +93,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Done") }
             }
             HorizontalDivider()
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
                 Section("Demo Mode")

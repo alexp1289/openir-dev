@@ -94,6 +94,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
         val narrow = maxWidth < 600.dp          // portrait phones: stack top containers, two-row action bar
         val portrait = maxHeight > maxWidth
+        val wide = maxWidth >= 600.dp           // tablets / landscape: keep the button grid compact and centred
         val statusBox: @Composable () -> Unit = {
             HudPill(hud) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -159,7 +160,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         )
         val rows = if (portrait) actions.chunked(4) else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
-        HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 640.dp) else Modifier).fillMaxWidth()) {
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {

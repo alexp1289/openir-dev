@@ -32,7 +32,7 @@ class SafFolderPicker(private val activity: ComponentActivity) : FolderPicker {
 
 object AndroidServices {
     /** Must be called from Activity.onCreate (registers the SAF picker before the Activity starts). */
-    fun create(activity: ComponentActivity, logStore: LogStore? = null) = PlatformServices(
+    fun create(activity: ComponentActivity, logStore: LogStore? = null, multiWindow: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)) = PlatformServices(
         usb = AndroidUsbTransport(activity.applicationContext),
         storage = AndroidStorage(activity.applicationContext),
         folderPicker = SafFolderPicker(activity),
@@ -43,5 +43,6 @@ object AndroidServices {
         textFilePicker = AndroidTextFilePicker(activity),
         logStore = logStore,
         usbInspector = AndroidUsbInspector(activity.applicationContext),
+        multiWindow = multiWindow,
     )
 }
