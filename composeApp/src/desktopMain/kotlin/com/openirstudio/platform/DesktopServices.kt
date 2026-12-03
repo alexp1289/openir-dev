@@ -1,5 +1,6 @@
 package com.openirstudio.platform
 
+import com.openirstudio.diag.LogStore
 import io.github.vinceglb.filekit.core.FileKit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -10,7 +11,7 @@ object DesktopServices {
     private val isLinux = System.getProperty("os.name").lowercase().contains("linux")
     private val isWindows = System.getProperty("os.name").lowercase().contains("win")
 
-    fun create() = PlatformServices(
+    fun create(logStore: LogStore? = null) = PlatformServices(
         usb = Usb4JavaTransport(),
         storage = DesktopStorage(),
         folderPicker = DesktopFolderPicker(),
@@ -20,6 +21,7 @@ object DesktopServices {
         textFilePicker = DesktopTextFilePicker(),
         windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
         installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
+        logStore = logStore,
     )
 
     const val UDEV_RULES = """# Open IR Studio: allow non-root access to Thermal Master P3 / P1

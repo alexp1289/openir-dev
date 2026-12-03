@@ -6,11 +6,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.openirstudio.diag.DesktopLogStore
+import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.installCrashHandler
 import com.openirstudio.platform.DesktopServices
+import com.openirstudio.settings.AppSettings
+import com.russhwolf.settings.Settings
 import com.openirstudio.ui.App
 
+private const val APP_VERSION = "0.1.0"
+
+private fun startDiagnostics(): DesktopLogStore {
+    val prefs = Settings()
+    val store = DesktopLogStore { prefs.getStringOrNull(AppSettings.KEY_PHOTO_FOLDER) }
+    DiagnosticLogger.init(store)
+    installCrashHandler()
+    DiagnosticLogger.i("App", "Open IR Studio $APP_VERSION started")
+    DiagnosticLogger.i("App", "OS ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}")
+    return store
+}
+
 fun main() = application {
-    val services = remember { DesktopServices.create() }
+    val services = remember { DesktopServices.create(startDiagnostics()) }
     Window(
         onCloseRequest = ::exitApplication,
         title = "Open IR Studio",

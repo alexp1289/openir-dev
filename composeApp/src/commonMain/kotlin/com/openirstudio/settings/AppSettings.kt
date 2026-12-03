@@ -32,6 +32,10 @@ internal class Pref<T>(
 
 /** Every user setting, persisted automatically (Multiplatform Settings) and observable from Compose. */
 class AppSettings(private val store: Settings = Settings()) {
+    companion object {
+        /** Storage key of the user's save folder; the diagnostic log reads it before the UI exists. */
+        const val KEY_PHOTO_FOLDER = "photoFolder"
+    }
     private val reloaders = mutableListOf<() -> Unit>()
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E) =
         Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store, reloaders)
@@ -60,7 +64,7 @@ class AppSettings(private val store: Settings = Settings()) {
     var cleanView by boolPref("cleanView", false)
     var separateFolders by boolPref("separateFolders", false)
     /** Photo (or unified) save location: filesystem path or SAF tree URI. Null = Pictures/OpenIR. */
-    var photoFolder by strPref("photoFolder")
+    var photoFolder by strPref(KEY_PHOTO_FOLDER)
     var videoFolder by strPref("videoFolder")
     /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */
     var allFilesPrompted by boolPref("allFilesPrompted", false)

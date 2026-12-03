@@ -1,5 +1,6 @@
 package com.openirstudio.device
 
+import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.protocol.ThermalMasterProtocol as P
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,8 @@ sealed interface CameraStatus {
     data class Live(override val profile: CameraDeviceProfile) : CameraStatus
 }
 
+private const val TAG = "Camera"
+
 /**
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
  * hands genuine frames to the UI through a lock-free [TripleBuffer].
@@ -47,10 +50,18 @@ class CameraManager(private val usb: UsbTransport) {
 
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
-        runCatching { driver?.setGain(gain) }
+        DiagnosticLogger.i(TAG, "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "")
+        try { driver?.setGain(gain) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DiagnosticLogger.e(TAG, "Gain command failed", e) }
     }
 
-    suspend fun triggerShutter() { runCatching { driver?.triggerShutter() } }
+    suspend fun triggerShutter() {
+        DiagnosticLogger.i(TAG, "NUC shutter command" + if (driver == null) " (ignored, no active driver)" else "")
+        try { driver?.triggerShutter() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DiagnosticLogger.e(TAG, "NUC shutter command failed", e) }
+    }
 
     /** User override of Demo Mode for the current plug state. Null = automatic (on only while no camera is attached). */
     @Volatile private var demoOverride: Boolean? = null
@@ -62,10 +73,32 @@ class CameraManager(private val usb: UsbTransport) {
     val demoMode: StateFlow<Boolean> = _demoMode
 
     /** Manual Demo Mode switch. The override lasts until the camera is next plugged in or removed, which re-applies the automatic rule. */
-    fun setDemoMode(on: Boolean) { demoOverride = on; _demoMode.value = on }
+    fun setDemoMode(on: Boolean) { demoOverride = on; _demoMode.value = on; DiagnosticLogger.i(TAG, "Demo Mode manually ${if (on) "on" else "off"}") }
 
-    private fun findCamera(): UsbDeviceDescriptor? =
-        runCatching { usb.listDevices().firstOrNull { it.vendorId == P.VENDOR_ID && ThermalMasterDriver.profileFor(it.productId) != null } }.getOrNull()
+    /** VID/PID of the camera seen on the previous scan (for attach / detach logging), or -1 when none. */
+    private var lastSeenId = -1
+    private var scanFailing = false
+
+    private fun findCamera(): UsbDeviceDescriptor? {
+        val found = try {
+            usb.listDevices().firstOrNull { it.vendorId == P.VENDOR_ID && ThermalMasterDriver.profileFor(it.productId) != null }
+                .also { scanFailing = false }
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            if (!scanFailing) DiagnosticLogger.e(TAG, "USB device scan failed", e)
+            scanFailing = true
+            null
+        }
+        val id = found?.let { (it.vendorId shl 16) or it.productId } ?: -1
+        if (id != lastSeenId) {
+            if (found != null) DiagnosticLogger.i(TAG, "USB camera attached: VID ${hex4(found.vendorId)} PID ${hex4(found.productId)} (${ThermalMasterDriver.profileFor(found.productId)?.displayName})")
+            else DiagnosticLogger.i(TAG, "USB camera detached (was VID ${hex4(lastSeenId ushr 16)} PID ${hex4(lastSeenId and 0xFFFF)})")
+            lastSeenId = id
+        }
+        return found
+    }
+
+    private fun hex4(v: Int) = "0x" + v.toString(16).padStart(4, '0')
 
     private fun wantDemo(present: Boolean) = demoOverride ?: !present
 
@@ -103,6 +136,7 @@ class CameraManager(private val usb: UsbTransport) {
     private suspend fun runIdle() {
         driver = null
         _status.value = CameraStatus.Idle
+        DiagnosticLogger.i(TAG, "Idle: no camera attached and Demo Mode off")
         waitForModeChange { present -> !wantDemo(present) && !present }
     }
 
@@ -110,17 +144,26 @@ class CameraManager(private val usb: UsbTransport) {
     private suspend fun runReal(dev: UsbDeviceDescriptor) {
         val profile = ThermalMasterDriver.profileFor(dev.productId) ?: return
         _status.value = CameraStatus.Connecting(profile)
-        val conn = runCatching { usb.open(dev) }.getOrNull() ?: return
+        DiagnosticLogger.i(TAG, "Connecting to ${profile.displayName} (VID ${hex4(dev.vendorId)} PID ${hex4(dev.productId)})")
+        val conn = try { usb.open(dev) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DiagnosticLogger.e(TAG, "USB open threw", e); null }
+        if (conn == null) { DiagnosticLogger.e(TAG, "Could not open ${profile.displayName}; will retry"); return }
         val d = ThermalMasterDriver(conn, profile)
+        var streaming = false
         try {
             withContext(Dispatchers.IO) { d.open(); d.setGain(requestedGain) }
             driver = d
             _status.value = CameraStatus.Live(profile)
+            streaming = true
+            DiagnosticLogger.i(TAG, "Stream started (${profile.width}x${profile.height} @ ${profile.nativeFps} Hz, gain $requestedGain)")
             withContext(Dispatchers.IO) {
                 while (isActive && demoOverride != true) { d.readFrame()?.let { frames.publish(it) } }
             }
-        } catch (e: CancellationException) { throw e
+            DiagnosticLogger.i(TAG, "Stream stopped: Demo Mode switched on")
+        } catch (e: CancellationException) { if (streaming) DiagnosticLogger.i(TAG, "Stream stopped: app closing"); throw e
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
+            DiagnosticLogger.e(TAG, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", e)
         } finally { driver = null; d.close() }
     }
 
@@ -128,8 +171,9 @@ class CameraManager(private val usb: UsbTransport) {
         val demo = DemoCameraDriver()
         demo.open(); demo.setGain(requestedGain)
         driver = demo
+        DiagnosticLogger.i(TAG, "Demo Mode started" + if (reconnecting) " (camera lost, reconnecting)" else "")
         _status.value = CameraStatus.Demo(reconnecting && demoOverride == null)
         val pump = launch(Dispatchers.Default) { while (isActive) demo.readFrame()?.let { frames.publish(it) } }
-        try { waitForModeChange { present -> wantDemo(present) } } finally { pump.cancel(); driver = null }
+        try { waitForModeChange { present -> wantDemo(present) } } finally { pump.cancel(); driver = null; DiagnosticLogger.i(TAG, "Demo Mode stopped") }
     }
 }
