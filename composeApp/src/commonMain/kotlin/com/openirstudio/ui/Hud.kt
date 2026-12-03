@@ -2,12 +2,12 @@ package com.openirstudio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -41,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openirstudio.core.Palette
@@ -62,7 +62,7 @@ fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composa
     }
     Surface(
         modifier.hoverable(src),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(4.dp),
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 2.dp,
@@ -71,16 +71,16 @@ fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composa
 }
 
 @Composable
-fun HudButton(label: String, selected: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Box(
-        Modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
-            .background(bg, RoundedCornerShape(22.dp))
+        modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
+            .background(bg, RoundedCornerShape(2.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = if (compact) 4.dp else 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+    ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center) }
 }
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
@@ -88,63 +88,82 @@ fun HudButton(label: String, selected: Boolean = false, enabled: Boolean = true,
 fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
     val s = state.settings
     val status by state.camera.status.collectAsState()
-    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
-        // Top-left: connection status
-        HudPill(hud, Modifier.align(Alignment.TopStart)) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                when (val st = status) {
-                    is CameraStatus.Demo -> {
-                        Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                        val p = st.profile
-                        Text("No camera attached · simulated ${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
-                    }
-                    is CameraStatus.Live -> {
-                        val p = st.profile
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(9.dp).background(Color(0xFF3DDC84), CircleShape)); Spacer(Modifier.size(8.dp))
-                            Text("LIVE · ${p.displayName}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
+        val narrow = maxWidth < 600.dp          // portrait phones: stack top containers, two-row action bar
+        val portrait = maxHeight > maxWidth
+        val statusBox: @Composable () -> Unit = {
+            HudPill(hud) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    when (val st = status) {
+                        is CameraStatus.Demo -> {
+                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                            val p = st.profile
+                            Text("No camera attached · simulated ${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
                         }
-                        Text("${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
+                        is CameraStatus.Live -> {
+                            val p = st.profile
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(9.dp).background(Color(0xFF3DDC84), CircleShape)); Spacer(Modifier.size(8.dp))
+                                Text("LIVE · ${p.displayName}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            Text("${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
+                        }
+                        is CameraStatus.Connecting -> Text("Connecting to ${st.profile.displayName}…", fontSize = 14.sp)
+                        CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
-                    is CameraStatus.Connecting -> Text("Connecting to ${st.profile.displayName}…", fontSize = 14.sp)
-                    CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
+                    if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                 }
-                if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
             }
         }
-
-        // Top-right: unit + palette
-        HudPill(hud, Modifier.align(Alignment.TopEnd)) {
-            Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TempUnit.entries.forEach { u -> HudButton(u.symbol, selected = s.unit == u) { s.unit = u } }
-                PaletteMenu(state, hud)
-                HudButton("Invert", selected = s.invertPalette) { s.invertPalette = !s.invertPalette; state.render() }
+        val unitBox: @Composable () -> Unit = {
+            HudPill(hud) {
+                Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TempUnit.entries.forEach { u -> HudButton(u.symbol, selected = s.unit == u) { s.unit = u } }
+                    PaletteMenu(state, hud)
+                    HudButton("Invert", selected = s.invertPalette) { s.invertPalette = !s.invertPalette; state.render() }
+                }
             }
         }
+        if (narrow) {
+            Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.Start) {
+                statusBox(); unitBox()
+            }
+        } else {
+            Box(Modifier.align(Alignment.TopStart)) { statusBox() }
+            Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
+        }
 
-        // Right edge: temperature scale bar
+        // Right edge: temperature scale bar (clear of the stacked top containers on narrow screens)
         if (s.showScaleBar) {
-            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = 64.dp, bottom = 72.dp).heightIn(max = 360.dp)) {
+            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) 120.dp else 72.dp).heightIn(max = 360.dp)) {
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(4.dp)))
+                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
                     Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
-        // Bottom: actions
-        HudPill(hud, Modifier.align(Alignment.BottomCenter)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                HudButton("Snap Photo", onClick = onSnap)
-                HudButton(if (s.spanLocked) "Span Locked" else "Lock Span", selected = s.spanLocked) { state.toggleSpanLock() }
-                val prof = status.profile
-                if (prof?.supportsShutter == true) HudButton("NUC") { state.triggerShutter() }
-                if (prof != null && prof.gainModes.size > 1) HudButton(if (s.gainHigh) "High Gain" else "Low Gain") { state.setGain(!s.gainHigh) }
-                HudButton("Save Folder", onClick = onPickFolder)
-                HudButton("Open Folder", onClick = onOpenFolder)
-                HudButton("Settings", onClick = onOpenSettings)
-                HudButton("Hide HUD") { s.cleanView = true }
+        // Bottom: full-width rectangular action bar; one row in landscape, two rows in portrait.
+        val prof = status.profile
+        val actions = buildList<Triple<String, Boolean, () -> Unit>> {
+            add(Triple("Snap Photo", false, onSnap))
+            add(Triple(if (s.spanLocked) "Span Locked" else "Lock Span", s.spanLocked) { state.toggleSpanLock() })
+            if (prof?.supportsShutter == true) add(Triple("NUC", false) { state.triggerShutter() })
+            if (prof != null && prof.gainModes.size > 1) add(Triple(if (s.gainHigh) "High Gain" else "Low Gain", false) { state.setGain(!s.gainHigh) })
+            add(Triple("Save Folder", false, onPickFolder))
+            add(Triple("Open Folder", false, onOpenFolder))
+            add(Triple("Settings", false, onOpenSettings))
+            add(Triple("Hide HUD", false) { s.cleanView = true })
+        }
+        HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            val rows = if (narrow) actions.chunked((actions.size + 1) / 2) else listOf(actions)
+            Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                rows.forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        row.forEach { (label, sel, click) -> HudButton(label, Modifier.weight(1f), selected = sel, compact = true, onClick = click) }
+                    }
+                }
             }
         }
     }
@@ -157,7 +176,7 @@ private fun PaletteMenu(state: StudioState, hud: HudController) {
     val s = state.settings
     Box {
         Row(Modifier.heightIn(min = 44.dp).clickable { open = true }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(width = 36.dp, height = 14.dp).background(paletteBrush(s.palette, s.invertPalette), RoundedCornerShape(3.dp)))
+            Box(Modifier.size(width = 36.dp, height = 14.dp).background(paletteBrush(s.palette, s.invertPalette), RoundedCornerShape(2.dp)))
             Spacer(Modifier.size(8.dp))
             Text(s.palette.label, fontSize = 14.sp, maxLines = 1)
         }
@@ -166,7 +185,7 @@ private fun PaletteMenu(state: StudioState, hud: HudController) {
                 DropdownMenuItem(
                     text = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(width = 64.dp, height = 14.dp).background(paletteBrush(p, s.invertPalette), RoundedCornerShape(3.dp)))
+                            Box(Modifier.size(width = 64.dp, height = 14.dp).background(paletteBrush(p, s.invertPalette), RoundedCornerShape(2.dp)))
                             Spacer(Modifier.size(10.dp)); Text(p.label)
                         }
                     },
@@ -180,7 +199,7 @@ private fun PaletteMenu(state: StudioState, hud: HudController) {
 @Composable
 fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
-    Surface(modifier, shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
+    Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
     }
 }

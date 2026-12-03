@@ -53,7 +53,7 @@ fun App(services: PlatformServices) {
     val scope = rememberCoroutineScope()
     val state = remember { StudioState(services, settings, scope) }
     val dark = when (settings.themeMode) { ThemeMode.SYSTEM -> isSystemInDarkTheme(); ThemeMode.DARK -> true; ThemeMode.LIGHT -> false }
-    MaterialTheme(colorScheme = platformColorScheme(dark, settings.dynamicColor && services.capabilities.dynamicColor)) {
+    MaterialTheme(colorScheme = platformColorScheme(dark, services.capabilities.dynamicColor)) {
         Studio(state)
     }
 }
@@ -128,7 +128,7 @@ private fun Studio(state: StudioState) {
         if (s.cleanView) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
-        Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 84.dp))
+        Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
     if (showSettings) SettingsDialog(state, hud, { showSettings = false }, { pickFolder(false) }, { pickFolder(true) })
 }

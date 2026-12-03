@@ -22,6 +22,8 @@ class MarkerStyle(
     val center: Boolean, val hot: Boolean, val cold: Boolean, val avg: Boolean,
     /** Pixels per "dp" so overlays scale with DPI on screen and with image size in snapshots. */
     val px: Float,
+    /** Pixels at the right edge of the view occupied by the scale bar; labels never render behind it. */
+    val rightReserve: Float = 0f,
 )
 
 private val HotColor = Color(0xFFFF5A36)
@@ -30,6 +32,7 @@ private val SpotColor = Color(0xFF7CFF8A)
 
 /** Draws spot / min / max markers on a thermal image placed at [dst]. Positions come from the native matrix. */
 fun DrawScope.drawMarkers(a: FrameAnalysis, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, measurer: TextMeasurer) {
+    val labelRight = minOf(dst.right, size.width - style.rightReserve)
     val w = a.frame.profile.width.toFloat(); val h = a.frame.profile.height.toFloat()
     val sx = dst.width / w; val sy = dst.height / h
     fun pos(m: Marker) = Offset(dst.left + (m.x + 0.5f) * sx, dst.top + (m.y + 0.5f) * sy)
@@ -44,7 +47,7 @@ fun DrawScope.drawMarkers(a: FrameAnalysis, dst: Rect, style: MarkerStyle, celsi
         val padX = 5f * style.px; val padY = 2f * style.px
         val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
         var bx = p.x + r + 4f * style.px
-        if (bx + bw > dst.right) bx = p.x - r - 4f * style.px - bw
+        if (bx + bw > labelRight) bx = p.x - r - 4f * style.px - bw
         val by = (p.y - bh / 2).coerceIn(dst.top, (dst.bottom - bh).coerceAtLeast(dst.top))
         drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px))
         drawText(layout, topLeft = Offset(bx + padX, by + padY))
