@@ -38,9 +38,10 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
     val img = state.image ?: return SaveResult.Failed("No frame yet")
     val s = state.settings
     val w = a.frame.profile.width * SNAP_SCALE; val h = a.frame.profile.height * SNAP_SCALE
-    val pixels = renderSnapshot(state, a, img, w, h, measurer, density)
+    // The rendered image can be wider than w (scale-bar strip), so encode with the true row stride.
+    val (pixels, outW) = renderSnapshotSized(state, a, img, w, h, measurer, density)
     val name = timestampName()
-    val png = withContext(Dispatchers.Default) { encodePng(w, h, pixels) }
+    val png = withContext(Dispatchers.Default) { encodePng(outW, h, pixels) }
     val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png, s.separateFolders)
     if (res is SaveResult.Saved && s.saveRawSidecar) {
         val rf = state.rawFrame ?: a.frame // always the genuine, unfiltered sensor matrix
@@ -53,7 +54,13 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
 internal fun renderSnapshot(
     state: StudioState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density,
     overlays: Boolean = state.settings.snapshotOverlays, withBar: Boolean = overlays && state.settings.showScaleBar,
-): IntArray {
+): IntArray = renderSnapshotSized(state, a, img, w, h, measurer, density, overlays, withBar).first
+
+/** Returns the packed ARGB pixels and the actual output width (image width plus optional scale-bar strip). */
+internal fun renderSnapshotSized(
+    state: StudioState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density,
+    overlays: Boolean = state.settings.snapshotOverlays, withBar: Boolean = overlays && state.settings.showScaleBar,
+): Pair<IntArray, Int> {
     val s = state.settings
     val barW = if (withBar) (w * 0.16f).toInt() and 1.inv() else 0 // even width: required by H.264 for video frames
     val total = IntSize(w + barW, h)
@@ -74,7 +81,7 @@ internal fun renderSnapshot(
     }
     val px = IntArray(total.width * total.height)
     out.readPixels(px, 0, 0, total.width, total.height)
-    return px
+    return px to total.width
 }
 
 /** `.oir` raw radiometric sidecar: "OIR1" | model id | width | height | gain | uint16-LE matrix. */
