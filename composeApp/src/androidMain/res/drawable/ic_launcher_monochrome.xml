@@ -2,13 +2,12 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:strokeColor="#000000" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M24,34V24H34M74,24H84V34M84,74V84H74M34,84H24V74M54,24V29M54,79V84M24,54H29M79,54H84" />
-    <path android:strokeColor="#000000" android:strokeWidth="5"
-        android:pathData="M54,36A18,18 0 1,1 54,72A18,18 0 1,1 54,36ZM54,43A11,11 0 1,1 54,65A11,11 0 1,1 54,43Z" />
-    <!-- Core with the plus knocked out -->
+    <!-- Outer (r 20) and middle (r 14) rings as strokes with gaps between -->
+    <path android:strokeColor="#000000" android:strokeWidth="3"
+        android:pathData="M54,35.5A18.5,18.5 0 1,1 54,72.5A18.5,18.5 0 1,1 54,35.5ZM54,41.5A12.5,12.5 0 1,1 54,66.5A12.5,12.5 0 1,1 54,41.5Z" />
+    <!-- Core (r 8) with the plus knocked out -->
     <path android:fillColor="#000000" android:fillType="evenOdd"
-        android:pathData="M54,48A6,6 0 1,1 54,60A6,6 0 1,1 54,48ZM53,51H55V53H57V55H55V57H53V55H51V53H53Z" />
-    <path android:strokeColor="#000000" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M27,54C32,44 38,44 43,54S54,64 59,54S70,44 75,54S79,58 81,54" />
+        android:pathData="M54,46A8,8 0 1,1 54,62A8,8 0 1,1 54,46ZM52.8,50.8H55.2V52.8H57.2V55.2H55.2V57.2H52.8V55.2H50.8V52.8H52.8Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M28,54C30,46 37,46 40,54C44,66 64,66 68,54C71,46 78,46 80,54" />
 </vector>
