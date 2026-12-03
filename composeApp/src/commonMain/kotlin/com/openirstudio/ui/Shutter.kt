@@ -40,21 +40,16 @@ fun formatElapsed(ms: Long): String {
     return "${(t / 60).toString().padStart(2, '0')}:${(t % 60).toString().padStart(2, '0')}"
 }
 
-/** Compact rectangular Photo | Video toggle (4 dp corners). Locked while recording. */
+/** One rectangular mode button (Photo or Video, 4 dp corners). Highlighted when active; inert while recording. */
 @Composable
-fun ModeToggle(video: Boolean, locked: Boolean, vertical: Boolean, onChange: (Boolean) -> Unit) {
-    val items = listOf("Photo" to false, "Video" to true)
-    val cell: @Composable (String, Boolean) -> Unit = { label, isVideo ->
-        val sel = video == isVideo
-        val fg = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (locked) 0.4f else 1f)
-        Box(
-            Modifier.width(64.dp).height(40.dp).background(if (sel) MaterialTheme.colorScheme.primary.copy(alpha = if (locked) 0.6f else 1f) else Color.Transparent, RoundedCornerShape(2.dp))
-                .clickable(enabled = !locked && !sel) { onChange(isVideo) },
-            contentAlignment = Alignment.Center,
-        ) { Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
-    }
-    if (vertical) Column(Modifier.padding(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) { items.forEach { (l, v) -> cell(l, v) } }
-    else Row(Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) { items.forEach { (l, v) -> cell(l, v) } }
+fun ModeButton(label: String, selected: Boolean, locked: Boolean, onClick: () -> Unit) {
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = if (locked) 0.4f else 1f)
+    Box(
+        Modifier.width(64.dp).height(40.dp)
+            .background(if (selected) MaterialTheme.colorScheme.primary.copy(alpha = if (locked) 0.6f else 1f) else Color.Transparent, RoundedCornerShape(4.dp))
+            .clickable(enabled = !locked && !selected, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
 }
 
 /**
@@ -91,19 +86,26 @@ fun ShutterCluster(state: StudioState, hud: HudController, portrait: Boolean, on
             modifier = Modifier.background(RecRed, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
+    val photoBtn: @Composable () -> Unit = { HudPill(hud) { Box(Modifier.padding(2.dp)) { ModeButton("Photo", !video, recording) { s.captureVideo = false } } } }
+    val videoBtn: @Composable () -> Unit = { HudPill(hud) { Box(Modifier.padding(2.dp)) { ModeButton("Video", video, recording) { s.captureVideo = true } } } }
+    val shutter: @Composable () -> Unit = { HudPill(hud) { ShutterButton(video, recording, click, Modifier.padding(4.dp)) } }
     if (portrait) {
+        // [ Photo ]  ( Shutter )  [ Video ] -- shutter dead-centre, mode buttons mirrored either side.
         Box(modifier.fillMaxWidth()) {
-            Box(Modifier.align(Alignment.CenterStart)) { if (canVideo) HudPill(hud) { ModeToggle(video, recording, false) { s.captureVideo = it } } }
-            Box(Modifier.align(Alignment.Center)) { HudPill(hud) { ShutterButton(video, recording, click, Modifier.padding(4.dp)) } }
+            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (canVideo) photoBtn()
+                shutter()
+                if (canVideo) videoBtn()
+            }
             Box(Modifier.align(Alignment.CenterEnd)) { timer() }
         }
     } else {
-        HudPill(hud, modifier) {
-            Column(Modifier.padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (canVideo) ModeToggle(video, recording, true) { s.captureVideo = it }
-                ShutterButton(video, recording, click)
-                if (recording) timer()
-            }
+        // Photo / ( Shutter ) / Video stacked top-to-bottom around the centred shutter.
+        Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (canVideo) photoBtn()
+            shutter()
+            if (canVideo) videoBtn()
+            if (recording) timer()
         }
     }
 }
