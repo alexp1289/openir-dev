@@ -95,7 +95,7 @@ private val CustomColor = Color(0xFF00E5FF)
 /** Draws the single custom spot (cyan target + live temperature pill) at normalised [spot] inside [dst]. */
 fun DrawScope.drawCustomSpot(
     a: FrameAnalysis, spot: Offset, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, emissivity: Double, measurer: TextMeasurer,
-) {
+): Rect? {
     val w = a.frame.profile.width; val h = a.frame.profile.height
     val x = (spot.x * w).toInt().coerceIn(0, w - 1); val y = (spot.y * h).toInt().coerceIn(0, h - 1)
     val p = Offset(dst.left + spot.x.coerceIn(0f, 1f) * dst.width, dst.top + spot.y.coerceIn(0f, 1f) * dst.height)
@@ -105,7 +105,8 @@ fun DrawScope.drawCustomSpot(
         for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f)))
             drawLine(c, p + d * (r + gap - arm), p + d * (r + gap + arm), wd * style.px)
     }
-    val text = style.unit.format(celsius(a.frame.raw[y * w + x]), style.decimals) + "  ε" + ((emissivity * 100).toInt() / 100.0)
+    val text = style.unit.format(celsius(a.frame.raw[y * w + x]), style.decimals) +
+        if (kotlin.math.abs(emissivity - com.openirstudio.core.Environment.FACTORY_EMISSIVITY) < 0.005) "" else " · " + com.openirstudio.core.SurfaceFinish.shortLabel(emissivity)
     val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((13f * style.px / density) * fontScale).sp))
     val padX = 5f * style.px; val padY = 2f * style.px
     val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
@@ -118,4 +119,5 @@ fun DrawScope.drawCustomSpot(
     drawRoundRect(Color.Black.copy(alpha = 0.65f), Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px))
     drawRoundRect(CustomColor, Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px), style = Stroke(1f * style.px))
     drawText(layout, topLeft = Offset(bx + padX, by + padY))
+    return Rect(Offset(bx, by), Size(bw, bh))
 }

@@ -51,6 +51,11 @@ private val topics = listOf(
         "Use it when measuring shiny metal, or when a reading looks off compared with a thermometer. For tape, paint and skin you can usually leave it alone.",
     ),
     HelpTopic(
+        "How to Pick a Surface Finish",
+        "• Matte (0.95) works for 90% of checks, including finding hot shorts on circuit boards.\n• For exact degrees on Shiny / Mirror metal, either tap the spot's temperature tag to switch it to Shiny / Mirror, or put a small piece of black electrical tape on the metal and measure the tape on Matte.",
+        "Tap the Surface button in the top bar to change the whole view, or tap S1's temperature tag to change just that spot.",
+    ),
+    HelpTopic(
         "3D View & Camera Overlay",
         "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Camera Overlay (Settings → Camera overlay) blends your phone's or webcam's regular camera outline on top of the thermal view so you can easily recognize objects in the dark or up close.",
         "Use 3D View to spot the single hottest point at a glance. Use Camera Overlay when you can't tell what you're looking at in the thermal picture.",
