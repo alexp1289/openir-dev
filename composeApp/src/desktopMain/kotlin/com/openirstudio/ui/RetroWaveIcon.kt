@@ -11,30 +11,37 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 
-/** "Retro-Wave" thermal reticle, drawn on a 108-unit grid (same geometry as the Android adaptive icon). */
+/** Open IR Studio icon (thermal bullseye, lime heat-wave, white reticle), drawn on a 1932-unit reference grid. */
 class RetroWaveIconPainter : Painter() {
     override val intrinsicSize: Size = Size(256f, 256f)
 
     override fun DrawScope.onDraw() {
-        val s = size.minDimension / 108f
-        fun p(x: Float, y: Float) = Offset(x * s, y * s)
-        val round = { w: Float -> Stroke(w * s, cap = StrokeCap.Round, join = StrokeJoin.Round) }
+        val s = size.minDimension / 1932f
+        val c = Offset(966f * s, 966f * s)
 
         drawRect(Color(0xFFF8F9FA))
 
-        drawCircle(Color(0xFF1A73E8), 20f * s, p(54f, 54f), style = Fill)
-        drawCircle(Color(0xFFD81B60), 14f * s, p(54f, 54f), style = Fill)
-        drawCircle(Color(0xFFFF5722), 8f * s, p(54f, 54f), style = Fill)
+        drawCircle(Color(0xFF1F6FD8), 724f * s, c, style = Fill)
+        drawCircle(Color(0xFFDB1B6F), 529f * s, c, style = Fill)
+        drawCircle(Color(0xFFFF4B21), 311f * s, c, style = Fill)
 
         val wave = Path().apply {
-            moveTo(28 * s, 54 * s)
-            cubicTo(30 * s, 46 * s, 37 * s, 46 * s, 40 * s, 54 * s)
-            cubicTo(44 * s, 66 * s, 64 * s, 66 * s, 68 * s, 54 * s)
-            cubicTo(71 * s, 46 * s, 78 * s, 46 * s, 80 * s, 54 * s)
+            moveTo(187f * s, 966f * s)
+            lineTo(270f * s, 966f * s)
+            lineTo(375f * s, 710f * s)
+            lineTo(558f * s, 1205f * s)
+            lineTo(715f * s, 720f * s)
+            lineTo(968f * s, 1375f * s)
+            lineTo(1118f * s, 962f * s)
+            lineTo(1290f * s, 962f * s)
+            lineTo(1380f * s, 730f * s)
+            lineTo(1555f * s, 1230f * s)
+            lineTo(1640f * s, 966f * s)
+            lineTo(1743f * s, 966f * s)
         }
-        drawPath(wave, Color(0xFFCCFF00), style = round(3.2f))
+        drawPath(wave, Color(0xFFCCFF00), style = Stroke(52f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-        drawLine(Color.White, p(54f, 50.8f), p(54f, 57.2f), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
-        drawLine(Color.White, p(50.8f, 54f), p(57.2f, 54f), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(c.x, c.y - 58f * s), Offset(c.x, c.y + 58f * s), strokeWidth = 28f * s, cap = StrokeCap.Round)
+        drawLine(Color.White, Offset(c.x - 58f * s, c.y), Offset(c.x + 58f * s, c.y), strokeWidth = 28f * s, cap = StrokeCap.Round)
     }
 }

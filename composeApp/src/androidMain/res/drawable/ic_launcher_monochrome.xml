@@ -2,12 +2,11 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- Outer (r 20) and middle (r 14) rings as strokes with gaps between -->
-    <path android:strokeColor="#000000" android:strokeWidth="3"
-        android:pathData="M54,35.5A18.5,18.5 0 1,1 54,72.5A18.5,18.5 0 1,1 54,35.5ZM54,41.5A12.5,12.5 0 1,1 54,66.5A12.5,12.5 0 1,1 54,41.5Z" />
-    <!-- Core (r 8) with the plus knocked out -->
-    <path android:fillColor="#000000" android:fillType="evenOdd"
-        android:pathData="M54,46A8,8 0 1,1 54,62A8,8 0 1,1 54,46ZM52.8,50.8H55.2V52.8H57.2V55.2H55.2V57.2H52.8V55.2H50.8V52.8H52.8Z" />
-    <path android:strokeColor="#000000" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M28,54C30,46 37,46 40,54C44,66 64,66 68,54C71,46 78,46 80,54" />
+    <path android:strokeColor="#000000" android:strokeWidth="3.59"
+        android:pathData="M54,25.85A28.15,28.15 0 1,1 54,82.15A28.15,28.15 0 1,1 54,25.85Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="3.5"
+        android:pathData="M54,34.31A19.69,19.69 0 1,1 54,73.69A19.69,19.69 0 1,1 54,34.31Z" />
+    <path android:fillColor="#000000" android:pathData="M54,43.06A10.94,10.94 0 1,1 54,64.94A10.94,10.94 0 1,1 54,43.06Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="2.15" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M21.78,54 L25.21,54 L29.55,43.41 L37.12,63.89 L43.62,43.82 L54.08,70.92 L60.29,53.83 L67.4,53.83 L71.13,44.24 L78.36,64.92 L81.88,54 L86.14,54" />
 </vector>
