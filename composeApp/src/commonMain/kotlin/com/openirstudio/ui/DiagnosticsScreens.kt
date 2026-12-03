@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openirstudio.diag.DiagnosticInput
 import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.diag.UsbDeviceInfo
 import com.openirstudio.diag.buildUsbReport
@@ -105,6 +107,7 @@ fun DiagnosticsScreen(state: StudioState, hud: HudController) {
 @Composable
 fun DebugLogsScreen(state: StudioState, hud: HudController) {
     val store = state.services.logStore
+    var issueDescription by remember { mutableStateOf("") }
     SubPage(state, hud, "Debug Logs", { state.screen = Screen.DIAGNOSTICS }) {
         if (store == null) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -112,13 +115,24 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
         }
         Text("Open IR Studio keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${store.describeLocation()}. Send it if something isn't working.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = issueDescription, onValueChange = { issueDescription = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Describe the issue (required)") },
+            placeholder = { Text("What happened? (e.g., stream freezes on High Gain, camera not detected)") },
+            supportingText = { Text("Enter a brief description of the issue to enable sending") },
+            minLines = 3, maxLines = 5,
+        )
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({
                 DiagnosticLogger.i("Diag", "Send Debug Log requested")
+                DiagnosticLogger.logUserIssueDescription(issueDescription)
                 val file = DiagnosticLogger.currentFileName
                 state.toast = if (file == null) "No debug log yet" else store.share(file, "Open IR Studio Debug Log")
-            }, shape = RoundedCornerShape(2.dp)) { Text("Send Debug Log") }
+                issueDescription = ""
+            }, enabled = DiagnosticInput.isIssueDescriptionValid(issueDescription), shape = RoundedCornerShape(2.dp)) { Text("Send Debug Log") }
             OutlinedButton({
+                issueDescription = ""
                 val n = DiagnosticLogger.clear()
                 state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
             }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
@@ -131,6 +145,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
     val inspector = state.services.usbInspector
     var devices by remember { mutableStateOf<List<UsbDeviceInfo>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    var cameraMakeModel by remember { mutableStateOf("") }
     fun rescan() { devices = runCatching { inspector?.scan() }.getOrNull() ?: emptyList() }
     // Live updates: attach / detach / permission broadcasts are only listened to while this page is open.
     DisposableEffect(inspector) {
@@ -143,7 +158,8 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
     val live = inspector?.liveInspection == true
 
     fun generate() {
-        if (busy) return
+        if (busy || !DiagnosticInput.isCameraMakeModelValid(cameraMakeModel)) return
+        val makeModel = cameraMakeModel.trim()
         busy = true
         state.scope.launch {
             try {
@@ -155,12 +171,12 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                 }
                 val env = runCatching { DiagnosticLogger.headerProvider() }.getOrDefault(emptyList())
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
-                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError)
+                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel)
                 val name = timestampName().replace("OpenIR_", "OpenIR_USB_IR_Camera_") + ".txt"
                 val res = state.services.storage.write(s.photoFolder, FileKind.DATA, name, "text/plain", text.encodeToByteArray(), s.separateFolders)
                 state.toast = when (res) {
                     is SaveResult.Saved -> {
-                        DiagnosticLogger.i("USB", "Exported USB IR camera report (${scanned.size} device${if (scanned.size == 1) "" else "s"}) to $name")
+                        DiagnosticLogger.i("USB", "Exported USB IR camera report for \"$makeModel\" (${scanned.size} device${if (scanned.size == 1) "" else "s"}) to $name")
                         res.description
                     }
                     is SaveResult.Failed -> { DiagnosticLogger.e("USB", "USB IR camera report export failed: ${res.message}"); res.message }
@@ -168,6 +184,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                 if (res is SaveResult.Saved && inspector?.canShare == true) {
                     inspector.share(name, text.encodeToByteArray(), "Open IR Studio USB IR Camera Info")?.let { state.toast = it }
                 }
+                cameraMakeModel = ""
             } finally { busy = false }
         }
     }
@@ -176,7 +193,15 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
         state, hud, "USB IR Camera Info", { state.screen = Screen.DIAGNOSTICS },
         action = { if (live) TextButton({ rescan() }, shape = RoundedCornerShape(2.dp)) { Text("Rescan") } },
         bottom = {
-            OutlinedButton(::generate, Modifier.fillMaxWidth(), enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Generate & Share USB IR Camera Info") }
+            OutlinedTextField(
+                value = cameraMakeModel, onValueChange = { cameraMakeModel = it },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                label = { Text("Camera make & model (required)") },
+                placeholder = { Text("e.g., Thermal Master P1, Topdon TC001, Infiray P2 Pro") },
+                supportingText = { Text("Enter the brand and model printed on your thermal camera to enable export") },
+                singleLine = true,
+            )
+            OutlinedButton(::generate, Modifier.fillMaxWidth(), enabled = !busy && DiagnosticInput.isCameraMakeModelValid(cameraMakeModel), shape = RoundedCornerShape(2.dp)) { Text("Generate & Share USB IR Camera Info") }
         },
     ) {
         when {

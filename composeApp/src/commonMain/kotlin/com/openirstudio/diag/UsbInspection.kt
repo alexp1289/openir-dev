@@ -144,10 +144,17 @@ fun describeEndpoint(e: UsbEndpointInfo) =
 fun buildUsbReport(
     environment: List<String>, hostLine: String, liveInspection: Boolean,
     devices: List<UsbDeviceInfo>, status: CameraStatus, lastError: String?,
+    reportedMakeModel: String? = null,
 ): String = buildString {
     environment.forEach { appendLine(it) }
     appendLine(hostLine)
     appendLine()
+    if (reportedMakeModel != null) {
+        appendLine("--- USER REPORTED CAMERA ---")
+        appendLine("Reported Make & Model: ${reportedMakeModel.trim()}")
+        appendLine("----------------------------")
+        appendLine()
+    }
     appendLine("=== USB IR Camera Info ===")
     if (!liveInspection) {
         appendLine("Live USB IR camera inspection is only available on Android; this is an environment-only report.")
