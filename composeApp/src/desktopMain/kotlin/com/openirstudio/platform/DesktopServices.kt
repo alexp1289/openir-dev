@@ -77,6 +77,46 @@ class DesktopStorage : StorageService {
             }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
+    private fun captureDirs(location: String?, videoLocation: String?, separate: Boolean): List<File> =
+        listOf(dir(location, FileKind.PHOTO), dir(if (separate) videoLocation else location, FileKind.VIDEO)).distinctBy { it.absoluteFile.normalize().path }
+
+    private fun readMeta(f: File): CaptureMeta =
+        CaptureMetaJson.decode(runCatching { File(f.parentFile, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
+
+    override suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean): List<StoredFile> = withContext(Dispatchers.IO) {
+        captureDirs(location, videoLocation, separate).flatMap { d ->
+            d.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.captureExtensions }.orEmpty().toList()
+        }.map { f -> StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), readMeta(f)) }
+            .sortedByDescending { it.modifiedMs }
+    }
+
+    override suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val src = File(file.id)
+                if (!src.isFile) return@runCatching RenameResult.Failed("File no longer exists")
+                val base = CaptureNames.sanitize(newBaseName, file.extension)
+                if (base.isEmpty()) return@runCatching RenameResult.Failed("Enter a file name")
+                val dir = src.parentFile
+                val target = File(dir, "$base.${file.extension}")
+                var finalBase = file.baseName
+                if (base != file.baseName) {
+                    // Case-only renames on case-insensitive filesystems point at the same file: allow those.
+                    val sameFile = target.exists() && target.canonicalFile == src.canonicalFile
+                    if (target.exists() && !sameFile) return@runCatching RenameResult.Exists
+                    // Companion files must not collide either (refuse before touching anything).
+                    val comps = CaptureNames.companionExtensions.map { File(dir, "${file.baseName}.$it") to File(dir, "$base.$it") }
+                    if (comps.any { (from, to) -> from.exists() && to.exists() && to.canonicalFile != from.canonicalFile }) return@runCatching RenameResult.Exists
+                    if (!src.renameTo(target)) return@runCatching RenameResult.Failed("Could not rename (is the file in use?)")
+                    comps.forEach { (from, to) -> if (from.exists()) from.renameTo(to) }
+                    finalBase = base
+                }
+                val metaFile = File(dir, finalBase + CaptureNames.META_SUFFIX)
+                if (meta.isEmpty) metaFile.delete() else metaFile.writeText(CaptureMetaJson.encode(meta))
+                RenameResult.Ok("$finalBase.${file.extension}") as RenameResult
+            }.getOrElse { RenameResult.Failed(it.message ?: "Rename failed") }
+        }
+
     override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
         fun open(d: File) = runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)

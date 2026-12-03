@@ -172,6 +172,155 @@ class AndroidStorage(private val context: Context) : StorageService {
         }
     }
 
+    // ---- Files screen: list / rename / tag ------------------------------------------------------------------
+
+    /** Parent folder of each listed SAF document (SAF single-document URIs cannot reveal their parent). */
+    private val safParents = HashMap<String, DocumentFile>()
+    private val metaDir get() = File(context.filesDir, "meta")
+
+    private fun isMediaStoreId(id: String) = id.startsWith("content://media/")
+    private fun isFileId(id: String) = !id.startsWith("content://")
+
+    private fun metaFor(name: String): CaptureMeta =
+        CaptureMetaJson.decode(runCatching { File(metaDir, name.substringBeforeLast('.') + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
+
+    override suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean): List<StoredFile> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<StoredFile>()
+        val seen = HashSet<String>()
+        fun add(f: StoredFile) { if (seen.add(f.id)) out += f }
+        for (video in listOf(false, true)) {
+            val loc = if (video) (if (separate) videoLocation else location) else location
+            val kind = if (video) FileKind.VIDEO else FileKind.PHOTO
+            val safOk = !loc.isNullOrBlank() && runCatching { listSaf(Uri.parse(loc), ::add) }.isSuccess
+            if (safOk) continue
+            if (hasAllFiles()) {
+                val dir = rootDir(kind, separate)
+                dir.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.captureExtensions }.orEmpty().forEach { f ->
+                    val meta = CaptureMetaJson.decode(runCatching { File(dir, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
+                    add(StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), meta))
+                }
+            } else runCatching { listMediaStore(video, ::add) }
+        }
+        out.sortedByDescending { it.modifiedMs }
+    }
+
+    private fun listSaf(tree: Uri, add: (StoredFile) -> Unit) {
+        val root = DocumentFile.fromTreeUri(context, tree)
+        require(root != null && root.exists()) { "Save folder not accessible" }
+        val all = root.listFiles()
+        val metas = all.filter { it.name?.endsWith(CaptureNames.META_SUFFIX) == true }.associateBy { it.name }
+        for (d in all) {
+            val n = d.name ?: continue
+            if (!d.isFile || n.substringAfterLast('.', "").lowercase() !in CaptureNames.captureExtensions) continue
+            safParents[d.uri.toString()] = root
+            val meta = metas[n.substringBeforeLast('.') + CaptureNames.META_SUFFIX]?.let { m ->
+                CaptureMetaJson.decode(runCatching { context.contentResolver.openInputStream(m.uri)?.use { it.readBytes().decodeToString() } }.getOrNull())
+            } ?: CaptureMeta()
+            add(StoredFile(d.uri.toString(), n, n.endsWith(".mp4", true), d.length(), d.lastModified(), meta))
+        }
+    }
+
+    private fun listMediaStore(video: Boolean, add: (StoredFile) -> Unit) {
+        val collection = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
+        context.contentResolver.query(collection, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO) + "%"), null)?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                if (name.substringAfterLast('.', "").lowercase() !in CaptureNames.captureExtensions) continue
+                val uri = android.content.ContentUris.withAppendedId(collection, c.getLong(0))
+                add(StoredFile(uri.toString(), name, video, c.getLong(2), c.getLong(3) * 1000, metaFor(name)))
+            }
+        }
+    }
+
+    override suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val base = CaptureNames.sanitize(newBaseName, file.extension)
+                if (base.isEmpty()) return@runCatching RenameResult.Failed("Enter a file name")
+                when {
+                    isFileId(file.id) -> updateFile(file, base, meta)
+                    isMediaStoreId(file.id) -> updateMediaStore(file, base, meta)
+                    else -> updateSaf(file, base, meta)
+                }
+            }.getOrElse { RenameResult.Failed(it.message ?: "Rename failed") }
+        }
+
+    private fun updateFile(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
+        val src = File(file.id)
+        if (!src.isFile) return RenameResult.Failed("File no longer exists")
+        val dir = src.parentFile ?: return RenameResult.Failed("Folder not accessible")
+        var finalBase = file.baseName
+        if (base != file.baseName) {
+            val target = File(dir, "$base.${file.extension}")
+            val sameFile = target.exists() && target.canonicalFile == src.canonicalFile
+            if (target.exists() && !sameFile) return RenameResult.Exists
+            val comps = CaptureNames.companionExtensions.map { File(dir, "${file.baseName}.$it") to File(dir, "$base.$it") }
+            if (comps.any { (from, to) -> from.exists() && to.exists() && to.canonicalFile != from.canonicalFile }) return RenameResult.Exists
+            if (!src.renameTo(target)) return RenameResult.Failed("Could not rename (is the file in use?)")
+            comps.forEach { (from, to) -> if (from.exists()) from.renameTo(to) }
+            MediaScannerConnection.scanFile(context, arrayOf(src.path, target.path), null, null)
+            finalBase = base
+        }
+        val metaFile = File(dir, finalBase + CaptureNames.META_SUFFIX)
+        if (meta.isEmpty) metaFile.delete() else metaFile.writeText(CaptureMetaJson.encode(meta))
+        return RenameResult.Ok("$finalBase.${file.extension}")
+    }
+
+    private fun updateSaf(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
+        val uri = Uri.parse(file.id)
+        val parent = safParents[file.id] ?: return RenameResult.Failed("Folder not accessible (reopen Files)")
+        var finalBase = file.baseName
+        if (base != file.baseName) {
+            if (parent.findFile("$base.${file.extension}") != null) return RenameResult.Exists
+            val comps = CaptureNames.companionExtensions.map { ext -> parent.findFile("${file.baseName}.$ext") to ext }.filter { it.first != null }
+            if (comps.any { (_, ext) -> parent.findFile("$base.$ext") != null }) return RenameResult.Exists
+            val doc = DocumentFile.fromSingleUri(context, uri) ?: return RenameResult.Failed("File no longer exists")
+            if (!doc.renameTo("$base.${file.extension}")) return RenameResult.Failed("Could not rename (is the file in use?)")
+            comps.forEach { (c, ext) -> c?.renameTo("$base.$ext") }
+            finalBase = base
+        }
+        val metaName = finalBase + CaptureNames.META_SUFFIX
+        val existing = parent.findFile(metaName)
+        if (meta.isEmpty) existing?.delete()
+        else {
+            val m = existing ?: parent.createFile("application/json", metaName.removeSuffix(".json")) ?: return RenameResult.Failed("Could not save note")
+            if (m.name != metaName) m.renameTo(metaName)
+            context.contentResolver.openOutputStream(m.uri, "wt")?.use { it.write(CaptureMetaJson.encode(meta).encodeToByteArray()) } ?: return RenameResult.Failed("Could not save note")
+        }
+        return RenameResult.Ok("$finalBase.${file.extension}")
+    }
+
+    private fun updateMediaStore(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
+        val uri = Uri.parse(file.id)
+        val resolver = context.contentResolver
+        var finalBase = file.baseName
+        if (base != file.baseName) {
+            val newName = "$base.${file.extension}"
+            val collection = if (file.isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val exists = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
+                arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO) + "%"), null)?.use { it.count > 0 } ?: false
+            if (exists) return RenameResult.Exists
+            val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, newName) }
+            if (resolver.update(uri, v, null, null) <= 0) return RenameResult.Failed("Could not rename")
+            // Raw sidecars live in Documents/OpenIR (Files collection): follow along when present.
+            val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            for (ext in listOf("oir", "oirs")) runCatching {
+                resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${file.baseName}.$ext", "Documents/OpenIR%"), null)?.use { c ->
+                    if (c.moveToFirst()) resolver.update(android.content.ContentUris.withAppendedId(files, c.getLong(0)), ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext") }, null, null)
+                }
+            }
+            File(metaDir, file.baseName + CaptureNames.META_SUFFIX).takeIf { it.exists() }?.delete()
+            finalBase = base
+        }
+        // MediaStore will not accept .json beside photos, so notes live in app storage in this mode.
+        metaDir.mkdirs()
+        val mf = File(metaDir, finalBase + CaptureNames.META_SUFFIX)
+        if (meta.isEmpty) mf.delete() else mf.writeText(CaptureMetaJson.encode(meta))
+        return RenameResult.Ok("$finalBase.${file.extension}")
+    }
+
     override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
         val docUri: Uri
         if (location.isNullOrBlank()) {

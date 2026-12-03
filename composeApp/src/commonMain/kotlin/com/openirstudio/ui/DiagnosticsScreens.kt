@@ -72,7 +72,7 @@ internal fun NavCard(title: String, subtitle: String, onClick: () -> Unit) {
 
 /** Solid full-screen sub-page: top bar with a back arrow, optional trailing action, scrolling or fixed content. */
 @Composable
-private fun SubPage(
+internal fun SubPage(
     state: StudioState, hud: HudController, title: String, onBack: () -> Unit,
     action: (@Composable () -> Unit)? = null,
     bottom: (@Composable ColumnScope.() -> Unit)? = null,

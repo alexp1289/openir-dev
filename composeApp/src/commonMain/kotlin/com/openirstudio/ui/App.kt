@@ -122,7 +122,6 @@ private fun Studio(state: StudioState) {
     fun record() { state.toggleRecording(measurer, density) }
     fun snap() { if (camStatus is com.openirstudio.device.CameraStatus.Idle) return; state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
     fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
-    fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders)) state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders) }
 
     val multiWindow by state.services.multiWindow.collectAsState()
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
@@ -142,6 +141,8 @@ private fun Studio(state: StudioState) {
             }
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // Typing in Files search / Rename dialog must not trigger bench hotkeys.
+                if (state.renameTarget != null || (state.screen == Screen.FILES && e.key != Key.Escape)) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> { snap(); true }
                     Key.R -> { record(); true }
@@ -160,7 +161,7 @@ private fun Studio(state: StudioState) {
         if (camStatus is com.openirstudio.device.CameraStatus.Idle) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = ::openFolder)
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = { state.screen = Screen.FILES })
             }
         }
         if (s.cleanView && !multiWindow) {
@@ -175,12 +176,14 @@ private fun Studio(state: StudioState) {
     SurfacePickerDialog(state, hud)
     when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
+        Screen.FILES -> FilesScreen(state, hud)
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
         Screen.USB_INFO -> UsbInfoScreen(state, hud)
         else -> {}
     }
+    state.renameTarget?.let { RenameTagDialog(state, hud, it) }
     if (!s.welcomeSeen && !askAllFiles && state.screen == Screen.LIVE) WelcomeCard { s.welcomeSeen = true }
     if (askAllFiles) AllFilesPrompt(
         onGrant = { askAllFiles = false; s.allFilesPrompted = true; state.services.allFilesAccess?.request() },

@@ -48,6 +48,10 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
         val oir = OirFile.encode(rf.profile, rf.gain, rf.raw)
         state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir, s.separateFolders)
     }
+    if (res is SaveResult.Saved) {
+        state.filesVersion++
+        if (s.promptRename) state.promptRenameFor("$name.png")
+    }
     return res
 }
 
