@@ -1,13 +1,14 @@
 package com.openirstudio.diag
 
+import com.openirstudio.platform.DIAGNOSTICS_LOGS_PATH
 import java.awt.Desktop
 import java.io.File
 
-/** Desktop log files: the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
+/** Desktop log files: `diagnostics/logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
 class DesktopLogStore(private val customFolder: () -> String?) : LogStore {
     private fun dir(): File {
         val custom = customFolder()?.takeIf { it.isNotBlank() }
-        return if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR")
+        return File(if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR"), DIAGNOSTICS_LOGS_PATH)
     }
     private fun isLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
 
