@@ -84,6 +84,12 @@ object DiagnosticLogger {
     fun w(tag: String, message: String, t: Throwable? = null) = log('W', tag, message, t)
     fun e(tag: String, message: String, t: Throwable? = null) = log('E', tag, message, t)
 
+    /** Writes the user's trimmed issue description as a delimited block (call right before sharing/saving the log). */
+    fun logUserIssueDescription(description: String) {
+        val block = "--- USER ISSUE DESCRIPTION ---\n${description.trim()}\n------------------------------"
+        runCatching { lock.withLock { write(block) } }
+    }
+
     /** Writes a fatal crash with the full stack trace (synchronously: the process is about to die). */
     fun crash(threadName: String, t: Throwable) = log('F', "Crash", "Uncaught exception on thread \"$threadName\"", t)
 

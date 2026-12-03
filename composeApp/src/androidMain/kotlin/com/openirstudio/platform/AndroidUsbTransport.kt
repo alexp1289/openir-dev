@@ -11,7 +11,6 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.openirstudio.device.UsbConnection
 import com.openirstudio.device.UsbDeviceDescriptor
@@ -74,7 +73,7 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
                 }
             }
             ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val flags = PendingIntent.FLAG_MUTABLE
             manager.requestPermission(dev, PendingIntent.getBroadcast(context, 0, Intent(action).setPackage(context.packageName), flags))
             cont.invokeOnCancellation { runCatching { context.unregisterReceiver(receiver) } }
         }

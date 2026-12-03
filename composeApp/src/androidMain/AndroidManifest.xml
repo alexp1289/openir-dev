@@ -6,8 +6,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- Only requested at runtime when the user turns on the visible-light camera overlay. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Only needed to write to Pictures/OpenIR on Android 8/9; newer versions use MediaStore / SAF with no permission. -->
-    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!--
       All Files Access, requested on first launch via Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION so the
       app can create /storage/emulated/0/OpenIR (+ /Photos and /Videos). Intended for personal / sideloaded builds
@@ -18,6 +16,7 @@
 
     <application
         android:allowBackup="false"
+        android:hardwareAccelerated="true"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenIR">

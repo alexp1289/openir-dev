@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
@@ -58,7 +57,7 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         override fun delete(name: String) = isLog(name) && root()?.findFile(name)?.delete() == true
     }
 
-    private fun hasAllFiles() = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+    private fun hasAllFiles() = Environment.isExternalStorageManager()
 
     private fun dirs(): List<Dir> = buildList {
         customLocation()?.takeIf { it.isNotBlank() }?.let { add(SafDir(Uri.parse(it))) }
