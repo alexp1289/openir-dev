@@ -15,6 +15,12 @@ class HudController {
     var visible by mutableStateOf(true); private set
     private var locks by mutableIntStateOf(0)
 
+    /** True when the most recent press arrived while the HUD was idle-hidden: that press only wakes the HUD. */
+    var pressWokeHud = false; private set
+
+    /** Called for every press (touch / mouse click) before child handlers see it. */
+    fun onPress() { pressWokeHud = !visible; wake() }
+
     fun wake() { lastActivity = TimeSource.Monotonic.markNow(); visible = true }
     fun lock() { locks++; wake() }
     fun unlock() { if (locks > 0) locks--; wake() }

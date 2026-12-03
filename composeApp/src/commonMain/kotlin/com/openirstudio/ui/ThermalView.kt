@@ -30,7 +30,7 @@ import com.openirstudio.platform.createGpuSharpener
 
 /** Full-bleed, 4:3-locked (sensor aspect) thermal canvas with display-aware upscaling and overlays. */
 @Composable
-fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (ScalePlan?) -> Unit = {}) {
+fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudController? = null, onPlan: (ScalePlan?) -> Unit = {}) {
     val settings = state.settings
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current.density
@@ -56,11 +56,13 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
     }
 
     Canvas(
-        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame, settings.showSpots, multiWindow) {
-            if (!settings.showSpots || multiWindow) return@pointerInput
-            // Never consumes events, so HUD reveal swipes / other handlers keep working; only a clean click or tap acts.
+        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame, multiWindow) {
+            if (multiWindow) return@pointerInput
+            // Never consumes events; only a clean click or tap acts (and never the press that woke the HUD).
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
+                // Wake-up tap rule: a press that revealed an idle-hidden HUD never touches the spot marker.
+                val wakeOnly = hud?.pressWokeHud == true
                 val secondary = down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed
                 val primary = down.type != PointerType.Mouse || currentEvent.buttons.isPrimaryPressed
                 if (!secondary && !primary) return@awaitEachGesture
@@ -71,10 +73,11 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
                     if (ev.changes.size > 1 || c.isConsumed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) { ok = false; break }
                     if (!c.pressed) break
                 }
-                if (!ok) return@awaitEachGesture
+                if (!ok || wakeOnly) return@awaitEachGesture
                 val pl = plan ?: return@awaitEachGesture
                 val p = down.position
                 if (!pl.dst.contains(p)) return@awaitEachGesture
+                if (!settings.showSpots && !secondary) settings.showSpots = true
                 val cur = state.customSpot
                 if (secondary) { state.customSpot = null; return@awaitEachGesture }
                 if (cur != null) {
