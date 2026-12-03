@@ -2,24 +2,18 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <!-- All artwork sits inside x/y 28..80 (radius 26 from 54,54) so Android's circular mask (r=33) never clips it. -->
-    <!-- Viewfinder corner brackets (x/y 32..76, corner radius 5, leg 6.5) -->
-    <path android:strokeColor="#1E1B4B" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M32,43.5V37A5,5 0 0 1 37,32H43.5M64.5,32H71A5,5 0 0 1 76,37V43.5M76,64.5V71A5,5 0 0 1 71,76H64.5M43.5,76H37A5,5 0 0 1 32,71V64.5" />
-    <!-- Cardinal ticks -->
-    <path android:strokeColor="#1E1B4B" android:strokeWidth="3.2" android:strokeLineCap="round"
-        android:pathData="M54,29V34M54,74V79M29,54H34M74,54H79" />
+    <!-- Everything sits within x 28..80 of center (54,54), inside the circular mask safe zone (r=33). -->
     <!-- Concentric bullseye -->
     <path android:fillColor="#1A73E8"
-        android:pathData="M54,39.5A14.5,14.5 0 1,1 54,68.5A14.5,14.5 0 1,1 54,39.5Z" />
+        android:pathData="M54,34A20,20 0 1,1 54,74A20,20 0 1,1 54,34Z" />
     <path android:fillColor="#D81B60"
-        android:pathData="M54,43.5A10.5,10.5 0 1,1 54,64.5A10.5,10.5 0 1,1 54,43.5Z" />
+        android:pathData="M54,40A14,14 0 1,1 54,68A14,14 0 1,1 54,40Z" />
     <path android:fillColor="#FF5722"
-        android:pathData="M54,47.5A6.5,6.5 0 1,1 54,60.5A6.5,6.5 0 1,1 54,47.5Z" />
-    <!-- Heatwave (clear of the center plus) -->
-    <path android:strokeColor="#FF4081" android:strokeWidth="2.8" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M32,54C34,48 40,48 43,54C46,62 62,62 65,54C68,48 74,48 76,54" />
+        android:pathData="M54,46A8,8 0 1,1 54,62A8,8 0 1,1 54,46Z" />
+    <!-- Heatwave (trough dips below the center plus) -->
+    <path android:strokeColor="#FF4081" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M28,54C30,46 37,46 40,54C44,66 64,66 68,54C71,46 78,46 80,54" />
     <!-- Center plus -->
-    <path android:strokeColor="#FFFFFF" android:strokeWidth="1.8" android:strokeLineCap="round"
-        android:pathData="M54,51.5V56.5M51.5,54H56.5" />
+    <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round"
+        android:pathData="M54,50.8V57.2M50.8,54H57.2" />
 </vector>
