@@ -152,8 +152,8 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
                 val n = DiagnosticLogger.clear()
                 state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
             }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
-            OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder") }
         }
+        OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
     }
 }
 
@@ -221,7 +221,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
             OutlinedButton(::generate, Modifier.fillMaxWidth(), enabled = !busy && DiagnosticInput.isCameraMakeModelValid(cameraMakeModel), shape = RoundedCornerShape(2.dp)) { Text("Generate & Share USB IR Camera Info") }
             Text("Saved to ${saveFolderPath(state, FileKind.DIAGNOSTICS_USB)} as OpenIR_USB_IR_Camera_YYYY-MM-DD_HH-mm-ss.txt",
                 Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_USB) }, Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder") }
+            OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_USB) }, Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
         },
     ) {
         Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in Open IR Studio. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
