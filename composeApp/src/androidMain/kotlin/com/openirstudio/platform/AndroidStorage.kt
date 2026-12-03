@@ -31,7 +31,7 @@ class AndroidStorage(private val context: Context) : StorageService {
     /** `/storage/emulated/0/OpenIR[/Photos|/Videos]`. */
     private fun rootDir(kind: FileKind, separate: Boolean): File {
         val root = File(Environment.getExternalStorageDirectory(), "OpenIR")
-        if (kind == FileKind.DIAGNOSTICS) return File(root, DIAGNOSTICS_DIR)
+        kind.diagnosticsPath?.let { return File(root, it) }
         if (!separate) return root
         return File(root, if (kind == FileKind.VIDEO) "Videos" else "Photos")
     }
@@ -39,13 +39,13 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun isVideoFolder(kind: FileKind) = kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA
 
     private fun folderKind(kind: FileKind) = when {
-        kind == FileKind.DIAGNOSTICS -> kind
+        kind.diagnosticsPath != null -> kind
         isVideoFolder(kind) -> FileKind.VIDEO
         else -> FileKind.PHOTO
     }
 
     private fun mediaStoreLabel(kind: FileKind) = when (kind) {
-        FileKind.DIAGNOSTICS -> "Documents/OpenIR/$DIAGNOSTICS_DIR"
+        FileKind.DIAGNOSTICS_LOGS, FileKind.DIAGNOSTICS_USB -> "Documents/OpenIR/${kind.diagnosticsPath}"
         FileKind.PHOTO -> "Pictures/OpenIR"
         FileKind.VIDEO -> "Movies/OpenIR"
         else -> "Documents/OpenIR"
@@ -60,7 +60,7 @@ class AndroidStorage(private val context: Context) : StorageService {
         val uri = Uri.parse(location)
         val name = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
         val base = name ?: Uri.decode(uri.lastPathSegment ?: location)
-        return if (kind == FileKind.DIAGNOSTICS) "$base/$DIAGNOSTICS_DIR" else base
+        return kind.diagnosticsPath?.let { "$base/$it" } ?: base
     }
 
     override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
@@ -80,9 +80,12 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun targetDir(tree: Uri, kind: FileKind): DocumentFile {
         val root = DocumentFile.fromTreeUri(context, tree)
         require(root != null && root.exists() && root.canWrite()) { "Save folder not accessible" }
-        if (kind != FileKind.DIAGNOSTICS) return root
-        return root.findFile(DIAGNOSTICS_DIR)?.takeIf { it.isDirectory }
-            ?: root.createDirectory(DIAGNOSTICS_DIR) ?: error("Cannot create $DIAGNOSTICS_DIR folder")
+        val path = kind.diagnosticsPath ?: return root
+        var cur: DocumentFile = root
+        for (seg in path.split('/')) {
+            cur = cur.findFile(seg)?.takeIf { it.isDirectory } ?: cur.createDirectory(seg) ?: error("Cannot create $path folder")
+        }
+        return cur
     }
 
     private fun writeSaf(tree: Uri, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): String {
@@ -177,13 +180,14 @@ class AndroidStorage(private val context: Context) : StorageService {
                 // With separate folders the parent /OpenIR is the most useful place: it shows Photos and Videos.
                 val dir = rootDir(FileKind.PHOTO, false).also { it.mkdirs() }
                 if (separate) { File(dir, "Photos").mkdirs(); File(dir, "Videos").mkdirs() }
-                rel = if (kind == FileKind.DIAGNOSTICS && File(dir, DIAGNOSTICS_DIR).let { it.isDirectory || it.mkdirs() }) "OpenIR/$DIAGNOSTICS_DIR" else "OpenIR"
+                val sub = kind.diagnosticsPath
+                rel = if (sub != null && File(dir, sub).let { it.isDirectory || it.mkdirs() }) "OpenIR/$sub" else "OpenIR"
             } else rel = mediaStoreLabel(kind)
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
         } else {
             val tree = Uri.parse(location)
             // Prefer the diagnostics/ subfolder (created on demand); fall back to the chosen parent folder.
-            val sub = if (kind == FileKind.DIAGNOSTICS) runCatching { targetDir(tree, kind) }.getOrNull() else null
+            val sub = if (kind.diagnosticsPath != null) runCatching { targetDir(tree, kind) }.getOrNull() else null
             val docId = sub?.let { runCatching { DocumentsContract.getDocumentId(it.uri) }.getOrNull() } ?: DocumentsContract.getTreeDocumentId(tree)
             docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
         }

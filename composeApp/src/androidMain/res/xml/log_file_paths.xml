@@ -2,7 +2,9 @@
 <!-- Only the temporary copy made by "Generate & Share Debug Log" / "Generate & Share USB IR Camera Info" is ever shared. -->
 <paths>
     <cache-path name="shared_logs" path="share/" />
-    <!-- The saved diagnostics/ folders (app-specific storage, or the root /OpenIR folder with All Files Access). -->
-    <external-files-path name="diagnostics_app" path="OpenIR/diagnostics/" />
-    <external-path name="diagnostics_root" path="OpenIR/diagnostics/" />
+    <!-- Saved diagnostics/logs and diagnostics/usb folders (app-specific storage, or the root /OpenIR folder with All Files Access). -->
+    <external-files-path name="diagnostics_logs_app" path="OpenIR/diagnostics/logs/" />
+    <external-files-path name="diagnostics_usb_app" path="OpenIR/diagnostics/usb/" />
+    <external-path name="diagnostics_logs_root" path="OpenIR/diagnostics/logs/" />
+    <external-path name="diagnostics_usb_root" path="OpenIR/diagnostics/usb/" />
 </paths>

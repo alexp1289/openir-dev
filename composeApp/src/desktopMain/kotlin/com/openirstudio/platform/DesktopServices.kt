@@ -45,7 +45,7 @@ class DesktopStorage : StorageService {
     }
     private fun dir(location: String?, kind: FileKind): File {
         val base = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
-        return if (kind == FileKind.DIAGNOSTICS) File(base, DIAGNOSTICS_DIR) else base
+        return kind.diagnosticsPath?.let { File(base, it) } ?: base
     }
 
     override fun defaultFolderLabel(kind: FileKind, separate: Boolean) = defaultDir(kind).path
@@ -86,7 +86,7 @@ class DesktopStorage : StorageService {
         val d = dir(location, kind).also { it.mkdirs() }
         if (open(d)) return true
         // diagnostics/ could not be opened: fall back to the parent save folder.
-        return kind == FileKind.DIAGNOSTICS && open(d.parentFile ?: return false)
+        return kind.diagnosticsPath != null && open(dir(location, FileKind.PHOTO).also { it.mkdirs() })
     }
 }
 

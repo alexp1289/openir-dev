@@ -7,12 +7,12 @@ import android.net.Uri
 import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
-import com.openirstudio.platform.DIAGNOSTICS_DIR
+import com.openirstudio.platform.DIAGNOSTICS_LOGS_PATH
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Log files live where exports go, inside a `diagnostics/` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
+ * Log files live where exports go, inside a `diagnostics/logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
  * else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
  */
 class AndroidLogStore(context: Context, private val customLocation: () -> String?) : LogStore {
@@ -42,11 +42,15 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     private inner class SafDir(private val tree: Uri) : Dir {
         private fun root() = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.exists() && it.canWrite() }
-        override fun label() = (runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull() ?: "chosen folder") + "/$DIAGNOSTICS_DIR"
-        /** The `diagnostics` subfolder of the chosen tree; created when [create] and missing. */
+        override fun label() = (runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull() ?: "chosen folder") + "/$DIAGNOSTICS_LOGS_PATH"
+        /** The `diagnostics/logs` subfolder of the chosen tree; created when [create] and missing. */
         private fun diag(create: Boolean): DocumentFile? {
             val r = root() ?: return null
-            return r.findFile(DIAGNOSTICS_DIR)?.takeIf { it.isDirectory } ?: if (create) r.createDirectory(DIAGNOSTICS_DIR) else null
+            var cur: DocumentFile = r
+            for (seg in DIAGNOSTICS_LOGS_PATH.split('/')) {
+                cur = cur.findFile(seg)?.takeIf { it.isDirectory } ?: (if (create) cur.createDirectory(seg) else null) ?: return null
+            }
+            return cur
         }
         override fun names() = diag(false)?.listFiles()?.mapNotNull { it.name }?.filter { isLog(it) } ?: emptyList()
         override fun append(name: String, text: String): Boolean {
@@ -67,8 +71,8 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     private fun dirs(): List<Dir> = buildList {
         customLocation()?.takeIf { it.isNotBlank() }?.let { add(SafDir(Uri.parse(it))) }
-        if (hasAllFiles()) add(FileDir(File(File(Environment.getExternalStorageDirectory(), "OpenIR"), DIAGNOSTICS_DIR)))
-        add(FileDir(File(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"), DIAGNOSTICS_DIR)))
+        if (hasAllFiles()) add(FileDir(File(File(Environment.getExternalStorageDirectory(), "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
+        add(FileDir(File(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
     }
 
     override fun describeLocation() = dirs().first().label()

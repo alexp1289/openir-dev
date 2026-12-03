@@ -10,11 +10,21 @@ import com.openirstudio.device.UsbTransport
 import com.openirstudio.diag.LogStore
 import com.openirstudio.diag.UsbInspector
 
-/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS] = debug logs and USB IR camera reports, kept in a `diagnostics/` subfolder of the save folder. */
-enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA, DIAGNOSTICS }
+/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS_LOGS] / [DIAGNOSTICS_USB] = debug logs and USB IR camera reports, kept in `diagnostics/logs` and `diagnostics/usb` inside the save folder. */
+enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA, DIAGNOSTICS_LOGS, DIAGNOSTICS_USB }
 
 /** Name of the subfolder (inside the configured save folder) that holds debug logs and USB IR camera reports. */
 const val DIAGNOSTICS_DIR = "diagnostics"
+const val DIAGNOSTICS_LOGS_PATH = "$DIAGNOSTICS_DIR/logs"
+const val DIAGNOSTICS_USB_PATH = "$DIAGNOSTICS_DIR/usb"
+
+/** Subfolder path (relative to the save folder) for diagnostics kinds, null for every other kind. */
+val FileKind.diagnosticsPath: String?
+    get() = when (this) {
+        FileKind.DIAGNOSTICS_LOGS -> DIAGNOSTICS_LOGS_PATH
+        FileKind.DIAGNOSTICS_USB -> DIAGNOSTICS_USB_PATH
+        else -> null
+    }
 
 sealed interface SaveResult {
     data class Saved(val description: String) : SaveResult
