@@ -1,9 +1,11 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,17 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
         settings.scalingMode, sharpener != null,
     ) else null
     onPlan(plan)
+    // Scale bar (and, in landscape, the shutter rail) sit at the right edge: spot labels / S1 stay clear of them.
+    val landscape = viewSize.width > viewSize.height
+    val reservePx = if (settings.showScaleBar) (if (landscape) 200f else 96f) * density else if (landscape) 104f * density else 0f
+    // Re-clamp an existing S1 (e.g. after rotation, or enabling the scale bar) so it never sits under the bar.
+    LaunchedEffect(plan?.dst, reservePx, settings.userSpotX) {
+        val pl = plan ?: return@LaunchedEffect; val f = frame ?: return@LaunchedEffect
+        if (settings.userSpotX >= 0) {
+            val (cx, cy) = clampSpotToVisible(settings.userSpotX, settings.userSpotY, pl.dst, viewSize.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
+            if (cx != settings.userSpotX || cy != settings.userSpotY) state.setUserSpot(cx, cy)
+        }
+    }
 
     Canvas(
         modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame) {
@@ -45,11 +58,25 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
                     if (pl.dst.contains(p)) {
                         val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
                         val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
-                        state.setUserSpot(x, y)
+                        val (cx, cy) = clampSpotToVisible(x, y, pl.dst, size.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
+                        state.setUserSpot(cx, cy)
                     }
                 },
                 onLongPress = { state.clearUserSpot() },
             )
+        }.pointerInput(plan?.dst, frame) {
+            // Dragging moves S1 live, staying inside the image and clear of the scale bar.
+            detectDragGestures(onDragStart = { }, onDrag = { change, _ ->
+                val pl = plan ?: return@detectDragGestures; val f = frame ?: return@detectDragGestures
+                val p = change.position
+                if (pl.dst.contains(p)) {
+                    val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
+                    val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
+                    val (cx, cy) = clampSpotToVisible(x, y, pl.dst, size.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
+                    state.setUserSpot(cx, cy)
+                    change.consume()
+                }
+            })
         },
     ) {
         drawRect(Color.Black)
@@ -57,8 +84,9 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
         val a = state.analysis
         if (img == null || plan == null || a == null) return@Canvas
         drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+        if (settings.pipEnabled) state.visible.image?.let { drawVisible(it, plan.dst, settings) }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot, settings.showColdSpot, settings.showAverage, density,
-            rightReserve = if (settings.showScaleBar) 96f * density else 0f)
+            rightReserve = reservePx)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
     }
 }

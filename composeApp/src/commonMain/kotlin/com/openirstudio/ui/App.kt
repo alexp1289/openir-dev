@@ -4,13 +4,25 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -37,6 +49,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.openirstudio.device.GainMode
 import com.openirstudio.platform.FileKind
+import com.openirstudio.platform.PlatformBackHandler
 import com.openirstudio.platform.PlatformLiveEffects
 import com.openirstudio.platform.PlatformServices
 import com.openirstudio.platform.SaveResult
@@ -65,9 +78,14 @@ private fun Studio(state: StudioState) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
-    var showSettings by remember { mutableStateOf(false) }
+    var askAllFiles by remember { mutableStateOf(state.services.allFilesAccess != null && !s.allFilesPrompted && !state.allFilesGranted) }
 
     PlatformLiveEffects(s.brightnessBoost)
+    // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
+    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) state.screen = Screen.LIVE else state.pipPanelOpen = false
+    }
+    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
         state.start()
@@ -89,9 +107,10 @@ private fun Studio(state: StudioState) {
     LaunchedEffect(state.toast) { if (state.toast != null) { delay(3200); state.toast = null } }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
-    fun snap() { state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
-    fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO) } } }
-    fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO)) state.toast = "Cannot open folder on this device" }
+    fun record() { state.toggleRecording(measurer, density) }
+    fun snap() { state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
+    fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
+    fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders)) state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders) }
 
     val hudShown = hud.visible && !s.cleanView
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
@@ -110,25 +129,107 @@ private fun Studio(state: StudioState) {
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> { snap(); true }
+                    Key.R -> { record(); true }
                     Key.P -> { state.nextPalette(); true }
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true }
                     Key.L -> { state.toggleSpanLock(); true }
+                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = Screen.LIVE; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
+                    Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
             }
             .focusRequester(focus).focusable(),
     ) {
-        ThermalView(state)
+        if (state.view3d) Surface3DView(state) else ThermalView(state)
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onOpenSettings = { showSettings = true }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
             }
         }
         if (s.cleanView) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
+        FlashOverlay(state.flashCount)
+        if (state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
+        if (state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
+        if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
-    if (showSettings) SettingsDialog(state, hud, { showSettings = false }, { pickFolder(false) }, { pickFolder(true) })
+    when (state.screen) {
+        Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
+        Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
+        else -> {}
+    }
+    if (!s.welcomeSeen && !askAllFiles && state.screen == Screen.LIVE) WelcomeCard { s.welcomeSeen = true }
+    if (askAllFiles) AllFilesPrompt(
+        onGrant = { askAllFiles = false; s.allFilesPrompted = true; state.services.allFilesAccess?.request() },
+        onSkip = { askAllFiles = false; s.allFilesPrompted = true },
+    )
+}
+
+/** One-time first-launch prompt for the root /OpenIR folder (Android All Files Access). */
+@Composable
+private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onSkip,
+        shape = RoundedCornerShape(4.dp),
+        title = { Text("Save to /OpenIR?") },
+        text = {
+            Text("Allow All Files Access so Open IR Studio can create a plain /OpenIR folder in your internal storage " +
+                "(with Photos and Videos sub-folders if you enable them). Nothing leaves your device. " +
+                "If you skip this, files go to Pictures/OpenIR instead, and you can still pick any folder or SD card.")
+        },
+        confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
+        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
+    )
+}
+
+/** Red recording indicator + timer. Stays visible even when the HUD has auto-hidden. */
+@Composable
+private fun RecordingBadge(elapsedMs: Long, modifier: Modifier = Modifier) {
+    val total = elapsedMs / 1000
+    val text = "${(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}"
+    Row(modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(Color(0xFFFF2D2D), CircleShape))
+        Text("  REC $text", color = Color.White, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    }
+}
+
+/** Subtle badge shown only while a non-default calibration or emissivity / environment correction is active. */
+@Composable
+private fun CorrectionBadge(modifier: Modifier, calibrationOnly: Boolean) {
+    Text(if (calibrationOnly) "CAL" else "CAL · ENV", modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = Color(0xFFFFD54F), fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+}
+
+/** Brief white flash after a still capture. Never intercepts input. */
+@Composable
+private fun FlashOverlay(count: Int) {
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(count) {
+        if (count > 0) { a.snapTo(0.55f); a.animateTo(0f, androidx.compose.animation.core.tween(220)) }
+    }
+    if (a.value > 0.01f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = a.value)))
+}
+
+/** One-time Quick-Start card, shown on the very first launch (and from Settings → Controls & Help Guide). */
+@Composable
+private fun WelcomeCard(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(4.dp),
+        title = { Text("Welcome to Open IR Studio") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Four things to know:", fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                Text("•  Tap or drag anywhere on the thermal image to move the spot temperature marker.")
+                Text("•  Tap the side color bar to switch thermal color palettes.")
+                Text("•  Tap Lock Span to freeze colors while scanning around hot or cold objects.")
+                Text("•  Tap NUC anytime the image looks grainy or streaky to refresh the sensor.")
+                Text("Need a refresher? Open Settings -> Controls & Help Guide anytime for plain-English explanations of every button.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        confirmButton = { TextButton(onDismiss, shape = RoundedCornerShape(2.dp)) { Text("Got it") } },
+    )
 }

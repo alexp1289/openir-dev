@@ -7,7 +7,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.openirstudio.core.Analyzer
 import com.openirstudio.core.FrameAnalysis
+import com.openirstudio.core.Calibration
 import com.openirstudio.core.Radiometry
+import com.openirstudio.core.TemporalDenoiser
+import com.openirstudio.platform.FileKind
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Density
 import com.openirstudio.device.CameraManager
 import com.openirstudio.device.GainMode
 import com.openirstudio.device.ThermalFrame
@@ -16,11 +21,12 @@ import com.openirstudio.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+enum class Screen { LIVE, SETTINGS, CALIBRATION }
+
 /** Live studio state shared by the canvas, HUD and dialogs. */
 @Stable
 class StudioState(val services: PlatformServices, val settings: AppSettings, val scope: CoroutineScope) {
     val camera = CameraManager(services.usb)
-    val radiometry = Radiometry()
 
     var frame by mutableStateOf<ThermalFrame?>(null); private set
     var analysis by mutableStateOf<FrameAnalysis?>(null); private set
@@ -33,6 +39,29 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     var nucActive by mutableStateOf(false)
 
+    /** Interactive 3D elevation surface replaces the flat thermal canvas while true. */
+    var view3d by mutableStateOf(false)
+    /** Incremented on every still capture; drives the brief shutter-flash feedback. */
+    var flashCount by mutableStateOf(0)
+    /** Alignment panel for the visible-light camera overlay (floats over the live view). */
+    var pipPanelOpen by mutableStateOf(false)
+    val visible = VisibleCameraController(this)
+
+    /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
+    var screen by mutableStateOf(Screen.LIVE)
+    /** True once the user granted All Files Access (Android). Refreshed while the prompt / Settings are visible. */
+    var allFilesGranted by mutableStateOf(services.allFilesAccess?.isGranted() ?: true); private set
+    fun refreshPermissions() { allFilesGranted = services.allFilesAccess?.isGranted() ?: true }
+
+    /** Latest genuine (unfiltered) sensor frame: raw sidecars and the radiometric stream always read from this. */
+    var rawFrame: ThermalFrame? = null; private set
+    private val denoiser = TemporalDenoiser()
+
+    var recording by mutableStateOf<RecordingSession?>(null); private set
+    var recordElapsedMs by mutableStateOf(0L); private set
+    private var recordStarting = false
+    private var overlayRenderer: ((FrameAnalysis, ImageBitmap) -> IntArray)? = null
+
     private var argb = IntArray(0)
     private var smoothLo = 0.0
     private var smoothHi = 0.0
@@ -42,16 +71,44 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun updateNuc(nowMs: Long) { nucActive = frame != null && nowMs - lastFrameMs > 150 }
 
     fun start() = camera.start(scope)
-    fun stop() = camera.stop()
+    fun stop() { stopRecording(); camera.stop() }
 
     fun celsius(raw: Int): Double {
         val f = frame ?: return 0.0
-        return radiometry.celsius(f.profile, f.gain, raw)
+        return Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment).celsius(f.profile, f.gain, raw)
     }
 
+    /** Factory radiometry + emissivity/environment compensation, but no user calibration (input to the wizard). */
+    fun uncalibratedCelsius(raw: Int): Double {
+        val f = frame ?: return 0.0
+        return Radiometry(Calibration(), settings.environment).celsius(f.profile, f.gain, raw)
+    }
+
+    /** 3x3 mean raw around spot S1 (or the image centre when no S1), read from the native matrix. Null without a frame. */
+    fun spotRaw(): Int? {
+        val f = rawFrame ?: return null
+        val w = f.profile.width; val h = f.profile.height
+        val cx = if (settings.userSpotX >= 0) settings.userSpotX else w / 2
+        val cy = if (settings.userSpotX >= 0) settings.userSpotY else h / 2
+        var sum = 0L; var n = 0
+        for (y in (cy - 1).coerceAtLeast(0)..(cy + 1).coerceAtMost(h - 1)) for (x in (cx - 1).coerceAtLeast(0)..(cx + 1).coerceAtMost(w - 1)) { sum += f.raw[y * w + x]; n++ }
+        return (sum / n).toInt()
+    }
+
+    /** True while any non-factory calibration / emissivity / environment value is in effect. */
+    val customCorrectionActive: Boolean get() = (frame?.profile ?: camera.status.value.profile)?.let { settings.hasCustomCorrection(it.id) } ?: !settings.environment.isDefault
+
     /** Called from the UI frame pump when a *new* genuine frame is available. */
-    fun consume(f: ThermalFrame, nowMs: Long) {
+    fun consume(incoming: ThermalFrame, nowMs: Long) {
+        // 180 degree flip = reversing the row-major matrix: lossless, and every downstream consumer
+        // (markers, snapshots, video, 3D, clicks) then agrees on orientation.
+        val raw = if (settings.flip180) ThermalFrame(incoming.profile, incoming.gain, incoming.raw.reversedArray(), incoming.serial) else incoming
+        // A NUC pause or gain change invalidates the averaging history (no ghosting across the shutter).
+        if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
+        rawFrame = raw
+        val depth = settings.denoise.frames
+        val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
         val a = Analyzer.analyze(f, spot)
         if (!settings.spanLocked) {
@@ -64,6 +121,71 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         }
         frame = f; analysis = a
         render()
+        recording?.let { feedRecording(it, raw, a, nowMs) }
+    }
+
+    private fun feedRecording(r: RecordingSession, raw: ThermalFrame, a: FrameAnalysis, nowMs: Long) {
+        if (r.startMs < 0) r.startMs = nowMs
+        val img = image ?: return
+        val renderer = overlayRenderer
+        val pixels = if (renderer != null) renderer(a, img) else argb.copyOf()
+        r.offer(RecordingSession.Pending(pixels, renderer == null, (nowMs - r.startMs) * 1000, if (settings.recordRadiometric) raw.raw else null, raw.gain))
+        recordElapsedMs = nowMs - r.startMs
+    }
+
+    /** Starts an H.264 MP4 (hardware accelerated where available), 1 encoded frame per genuine sensor frame. */
+    fun startRecording(measurer: TextMeasurer, density: Density) {
+        if (recording != null || recordStarting) return
+        val factory = services.videoEncoder ?: run { toast = "Video recording is not available on this device"; return }
+        val f = rawFrame ?: run { toast = "No frame yet"; return }
+        recordStarting = true
+        scope.launch {
+            try {
+                val s = settings; val prof = f.profile
+                val up = 3
+                val w = prof.width * up; val h = prof.height * up
+                val overlays = s.recordOverlay
+                val bar = overlays && s.showScaleBar
+                val barW = if (bar) (w * 0.16f).toInt() and 1.inv() else 0
+                val name = timestampName()
+                val loc = if (s.separateFolders) s.videoFolder else s.photoFolder
+                val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4", s.separateFolders)
+                    ?: run { toast = "Cannot create video file in the save folder"; return@launch }
+                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream", s.separateFolders) else null
+                val enc = factory()
+                try { enc.start(w + barW, h, prof.nativeFps, video) }
+                catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
+                rad?.write(OirStream.header(prof))
+                overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@StudioState, a, img, w, h, measurer, density, overlays = true, withBar = bar) }) else null
+                recordElapsedMs = 0
+                recording = RecordingSession(enc, video, rad, prof.width, prof.height, up, scope)
+            } finally { recordStarting = false }
+        }
+    }
+
+    fun stopRecording() {
+        val r = recording ?: return
+        recording = null; overlayRenderer = null
+        scope.launch { toast = r.finish() }
+    }
+
+    fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }
+
+    /** Flips the feed 180 degrees and moves S1 so it stays on the same physical spot. */
+    fun setFlip(on: Boolean) {
+        if (settings.flip180 == on) return
+        settings.flip180 = on
+        denoiser.reset()
+        val p = rawFrame?.profile
+        if (p != null && settings.userSpotX >= 0) setUserSpot(p.width - 1 - settings.userSpotX, p.height - 1 - settings.userSpotY)
+    }
+
+    /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */
+    val highTempHint: Boolean get() {
+        val a = analysis ?: return false
+        val f = a.frame
+        if (f.gain != GainMode.HIGH || f.profile.gainModes.size < 2) return false
+        return f.profile.rawToCelsius(a.max.raw, f.gain) >= f.profile.rangeCelsius(GainMode.HIGH).endInclusive - 10.0
     }
 
     fun toggleSpanLock() { settings.spanLocked = !settings.spanLocked }

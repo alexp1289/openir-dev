@@ -1,9 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Only requested at runtime when the user turns on the visible-light camera overlay. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only needed to write to Pictures/OpenIR on Android 8/9; newer versions use MediaStore / SAF with no permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!--
+      All Files Access, requested on first launch via Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION so the
+      app can create /storage/emulated/0/OpenIR (+ /Photos and /Videos). Intended for personal / sideloaded builds
+      only (Google Play restricts this permission). If denied, the app falls back to MediaStore Pictures/OpenIR,
+      and the "Save Folder" picker keeps working either way.
+    -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
 
     <application
         android:allowBackup="false"

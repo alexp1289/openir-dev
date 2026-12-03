@@ -8,7 +8,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.openirstudio.device.UsbTransport
 
-enum class FileKind { PHOTO, RAW, VIDEO, DATA }
+/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). */
+enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA }
 
 sealed interface SaveResult {
     data class Saved(val description: String) : SaveResult
@@ -17,12 +18,32 @@ sealed interface SaveResult {
 
 /** Writes exports directly to user-visible storage (internal, SD card, USB OTG, network share). */
 interface StorageService {
-    /** Human label of the default folder, e.g. "Pictures/OpenIR". */
-    fun defaultFolderLabel(kind: FileKind): String
+    /** Human label of the default folder, e.g. "/storage/emulated/0/OpenIR" or "Pictures/OpenIR". */
+    fun defaultFolderLabel(kind: FileKind, separate: Boolean = false): String
     /** Human readable name for a stored location (path or SAF URI); null means the default folder. */
-    fun describe(location: String?, kind: FileKind): String
-    suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult
-    fun openFolder(location: String?, kind: FileKind): Boolean
+    fun describe(location: String?, kind: FileKind, separate: Boolean = false): String
+    /** [separate] = the user keeps photos and videos in separate sub-folders of the default root folder. */
+    suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean = false): SaveResult
+    fun openFolder(location: String?, kind: FileKind, separate: Boolean = false): Boolean
+    /** Opens a writable stream for streaming output such as video; the caller closes it. Null when unsupported. */
+    suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean = false): StorageOutput? = null
+}
+
+/** A streamed export target (e.g. a video file being muxed). [finish] publishes it, [abort] deletes it. */
+interface StorageOutput {
+    val description: String
+    /** Filesystem path when the target is a plain file (desktop encoders write it directly); null otherwise. */
+    val filePath: String?
+    fun write(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size)
+    fun finish()
+    fun abort()
+}
+
+/** Android "All Files Access" (MANAGE_EXTERNAL_STORAGE): lets the app own a root-level /OpenIR folder. */
+interface AllFilesAccess {
+    fun isGranted(): Boolean
+    /** Opens the system settings page where the user grants the permission. */
+    fun request()
 }
 
 /** System folder picker (FileKit on desktop, Storage Access Framework on Android). Returns a persistable location. */
@@ -41,7 +62,47 @@ class PlatformServices(
     val folderPicker: FolderPicker,
     val capabilities: PlatformCapabilities,
     val installUsbPermissions: (suspend () -> String)? = null,
+    val allFilesAccess: AllFilesAccess? = null,
+    /** Hardware-accelerated H.264/MP4 encoder factory (MediaCodec on Android, FFmpeg on desktop). */
+    val videoEncoder: (() -> VideoEncoder)? = null,
+    /** USB webcam (desktop) / device camera (Android) used by the visible-light overlay. */
+    val visibleCamera: VisibleCamera? = null,
+    /** Lets the user pick a settings .json to import (null when unsupported). */
+    val textFilePicker: TextFilePicker? = null,
+    /** Windows-only WinUSB driver binding helper. */
+    val windowsDriver: WindowsDriverHelper? = null,
 )
+
+interface VisibleCamera {
+    /** Display names of the available visible-light cameras; empty when none. */
+    suspend fun listCameras(): List<String>
+    /** Starts streaming camera [index] (may ask for OS permission first). Returns a stopper, or null if unavailable / denied. */
+    suspend fun open(index: Int, onFrame: (width: Int, height: Int, argb: IntArray) -> Unit): (() -> Unit)?
+}
+
+interface TextFilePicker { suspend fun pickText(title: String): String? }
+
+data class DriverStatus(val deviceFound: Boolean, val driver: String?, val usable: Boolean, val detail: String)
+
+interface WindowsDriverHelper {
+    /** True when wdi-simple.exe ships with this build (1-click bind); otherwise the dialog falls back to Zadig guidance. */
+    val bundledWdiAvailable: Boolean
+    suspend fun status(): DriverStatus
+    /** Binds Microsoft's WinUSB driver to the camera (elevated). */
+    suspend fun bindWinUsb(): String
+    /** Removes the WinUSB binding so Windows reinstalls the factory driver (elevated). */
+    suspend fun restoreFactoryDriver(): String
+}
+
+/** Streaming H.264 MP4 writer. Frames carry real capture timestamps: no interpolation or duplicated frames. */
+interface VideoEncoder {
+    /** [width]/[height] must be even. Throws if the encoder cannot be started. */
+    fun start(width: Int, height: Int, fps: Int, output: StorageOutput)
+    fun addFrame(argb: IntArray, ptsUs: Long)
+    /** Flushes the encoder and finalises the file. */
+    fun finish()
+    fun abort()
+}
 
 /** Material 3 colour scheme: dynamic (Material You) on Android 12+, static M3 elsewhere. */
 @Composable expect fun platformColorScheme(dark: Boolean, dynamic: Boolean): ColorScheme
@@ -62,3 +123,6 @@ interface GpuSharpener {
     fun brush(image: ImageBitmap, origin: Offset, size: Size, strength: Float): Brush?
 }
 expect fun createGpuSharpener(): GpuSharpener?
+
+/** System Back gesture / button (Android). No-op on desktop, where Escape is handled by the key handler. */
+@Composable expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)

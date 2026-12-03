@@ -117,3 +117,8 @@ private class AgslSharpener : GpuSharpener {
 
 actual fun createGpuSharpener(): GpuSharpener? =
     if (Build.VERSION.SDK_INT >= 33) runCatching { AgslSharpener() }.getOrNull() else null
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}

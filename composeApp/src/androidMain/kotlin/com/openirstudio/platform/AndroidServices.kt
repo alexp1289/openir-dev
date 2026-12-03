@@ -36,5 +36,9 @@ object AndroidServices {
         storage = AndroidStorage(activity.applicationContext),
         folderPicker = SafFolderPicker(activity),
         capabilities = PlatformCapabilities(dynamicColor = dynamicColorSupported, brightnessBoost = true),
+        allFilesAccess = AndroidAllFilesAccess(activity.applicationContext),
+        videoEncoder = { AndroidVideoEncoder() },
+        visibleCamera = AndroidVisibleCamera(activity),
+        textFilePicker = AndroidTextFilePicker(activity),
     )
 }

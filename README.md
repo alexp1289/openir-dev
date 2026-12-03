@@ -4,16 +4,52 @@ Fast, 100 % offline, MIT-licensed thermal imaging studio for Windows, Linux and 
 No accounts, cloud sync, telemetry or splash screen: it launches straight into the live view, or into a
 **simulated Demo Mode** (moving hot/cold spots, strict native 25 Hz) when no camera is attached.
 
-Supported hardware (Phase 1): Thermal Master **P3** (`3474:45A2`, 256×192) and **P1** (`3474:45C2`, 160×120).
+Supported hardware: Thermal Master **P3** (`3474:45A2`, 256×192) and **P1** (`3474:45C2`, 160×120).
 Other cameras plug in by adding a `ThermalCameraDriver` + `CameraDeviceProfile`.
 
-## Phase 1 status
-- Clean-room protocol constants: `composeApp/src/commonMain/.../protocol/ThermalMasterProtocol.kt`
-- Driver architecture, `ThermalMasterDriver`, `DemoCameraDriver`, lock-free triple buffer, 2 s auto-reconnect
-- Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge HUD (10 s default)
-- Palettes (Ironbow default + 8 more, invert), °C/°F/K, spot/min/max markers, PNG snapshot (+ optional `.oir` raw sidecar)
-- Persisted settings, folder picker (FileKit on desktop, Storage Access Framework with persisted grants on Android)
-- Not yet: video recording, calibration editor/wizard, 3D view, webcam PiP, SGSR 1 (Android uses FSR1-style RCAS on API 33+, else bicubic)
+## Features
+
+**Phase 1:** driver architecture (`ThermalMasterDriver`, `DemoCameraDriver`, lock-free triple buffer, 2 s auto-reconnect),
+Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge HUD (10 s default), nine palettes + invert,
+°C/°F/K, spot / min / max markers, PNG snapshots (+ optional `.oir` raw sidecar), persisted settings, folder pickers.
+
+**Phase 2:**
+
+| Area | What you get |
+|---|---|
+| Android storage | With **All Files Access** (asked once on first launch, sideloaded builds only) files go to `/storage/emulated/0/OpenIR` (`/Photos` + `/Videos` when *Separate photo and video folders* is on). Denied → falls back to `Pictures/OpenIR` (MediaStore). The **Save Folder** picker (SAF: SD card, USB OTG) always wins when set. |
+| Open Folder (Android) | Tries Files / Documents UI directly on the active folder, then a Documents UI picker positioned there. |
+| Navigation | Android Back (and `Esc` on desktop) closes Settings / Calibration / the camera panel and returns to the live view. |
+| Spot S1 | Tap-to-place S1 is clamped to the visible image, clear of the scale bar; its label never overlaps the bar. |
+| **MP4 recording** | The shutter's **Video** mode (hotkey `R`) writes H.264 MP4 at the native 25 Hz: MediaCodec/MediaMuxer on Android, JavaCV/FFmpeg on Windows/Linux. One encoded frame per genuine sensor frame (real timestamps, no interpolation; NUC pauses show as a hold). Optional HUD overlay + scale bar in the video, optional synchronized radiometric stream (`.oirs`, raw 16-bit matrix per frame). Saved to the video folder (or the unified folder). Red `REC mm:ss` badge stays visible when the HUD hides. |
+| **Temporal denoising** | Settings → Image quality: `Off` (default, raw zero-latency) / `Low (2-frame)` / `High (4-frame)`. Motion-gated per pixel and reset on scene change, NUC or gain change, so there is no ghosting. Snapshots' `.oir` and `.oirs` always store the unfiltered sensor data. |
+| **Calibration & emissivity** | HUD **Calibrate** button (full-screen page). Presets: Matte Tape / PCB 0.95, Skin 0.98, Oxidized Metal 0.80, Bare Solder / Copper 0.15, or custom 0.01–1.00; reflected ambient, distance and humidity. Per camera **and** gain: manual offset, **1-point** and **2-point** wizards (reference temperature + capture on S1 or the centre), *Reset to factory defaults* (slope 1.0, offset 0.0). A `CAL` badge shows only while a non-default correction is active. |
+| **3D surface** | HUD **3D View** button (hotkey `3`): software-rendered elevation mesh from the native matrix with the active palette. Drag to orbit, pinch / wheel to zoom, double-tap to reset. |
+| **Visible-light overlay** | Settings → *Camera overlay & alignment…*: USB webcam (desktop, FFmpeg v4l2 / DirectShow) or device camera (Android, Camera2; the CAMERA permission is requested only when you first enable it). Picture-in-Picture window or alpha overlay, edge-only outline, mirror, opacity and X / Y / scale alignment sliders. |
+| **Profiles** | Settings → *Export profile* writes every setting (including per-camera calibration) to a `.json` in your save folder; *Import profile* restores it. |
+| **Windows USB helper** | Settings → *USB driver helper…* checks whether the camera uses WinUSB, can bind it with a bundled `wdi-simple.exe` (UAC prompt) or points you to Zadig, and can restore the factory driver. |
+
+### Controls
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| `Space` | Snap photo | | `L` | Lock / unlock span |
+| `R` | Start / stop recording | | `P` | Next palette |
+| `N` | NUC shutter | | `H` | Hide / show HUD |
+| `3` | 2D / 3D view | | `Esc` | Back to live view |
+
+**Shutter:** a Photo | Video toggle plus a camera-style shutter button (centred under the viewport in portrait, in the right-hand rail in landscape). Photo: ring + solid disc, flashes on capture. Video: red dot; while recording it morphs into a stop square with a live `MM:SS` badge and the toggle is locked.
+
+Settings opens with a collapsible **Controls & Help Guide** (plain-language cards with a "When to use it" tip for every control). Tapping the colour bar cycles palettes.
+
+**Beginner aids:** a one-time Quick-Start welcome card (re-openable from Settings → Controls & Help Guide); a tappable surface chip (`ε 0.95 Matte`) in the top status pill with quick presets; a *High Temp — Switch to Low Gain* hint near the High Gain ceiling; a *Flip 180°* toggle (status pill and Settings) for upside-down mounting; Demo Mode banner ("Plug in a thermal camera via USB"); and Settings → *Supported cameras*.
+
+Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes the HUD.
+
+### Notes and limits
+- **Android All Files Access** (`MANAGE_EXTERNAL_STORAGE`) is meant for personal / sideloaded builds; Google Play restricts it.
+- **Windows wdi-simple.exe** is not committed. Put it in `packaging/resources/windows/` before packaging and it is bundled automatically; without it the helper shows Zadig guidance.
+- The FFmpeg natives that ship with JavaCV are GPL-licensed builds (x264); they are bundled in desktop packages only.
+- The webcam overlay, Windows driver helper and Android recorder/camera paths are implemented from the platform APIs and verified by compilation in CI, but have not been tested against real hardware yet.
 
 ## Build
 ```
@@ -25,6 +61,11 @@ Other cameras plug in by adding a `ThermalCameraDriver` + `CameraDeviceProfile`.
 The Android target is enabled automatically when `ANDROID_HOME`/`local.properties` is present
 (override with `-Popenir.android=false`). CI (`.github/workflows/build.yml`) uploads the APK, Windows
 `.exe`/`.msi`, and Linux `.deb`/`.AppImage` as artifacts on every push.
+
+## Install
+- **Android:** download the `OpenIRStudio-android-apk` artifact from the latest Actions run, sideload the APK (allow *Install unknown apps*), and tap **Open settings** when the first-launch prompt asks for All Files Access to use `/OpenIR`. Skipping it is fine: files then go to `Pictures/OpenIR`. Plugging in a supported camera offers to launch the app.
+- **Windows:** run the `.exe` / `.msi` from the `OpenIRStudio-windows` artifact; if the camera is not recognised open *Settings → USB driver helper…*.
+- **Linux:** install the `.deb` or run the `.AppImage` from the `OpenIRStudio-linux` artifact, then use *Settings → Install USB permissions*.
 
 ## Linux USB permissions
 Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).

@@ -8,12 +8,17 @@ import java.io.File
 
 object DesktopServices {
     private val isLinux = System.getProperty("os.name").lowercase().contains("linux")
+    private val isWindows = System.getProperty("os.name").lowercase().contains("win")
 
     fun create() = PlatformServices(
         usb = Usb4JavaTransport(),
         storage = DesktopStorage(),
         folderPicker = DesktopFolderPicker(),
         capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux),
+        videoEncoder = { DesktopVideoEncoder() },
+        visibleCamera = DesktopVisibleCamera(),
+        textFilePicker = DesktopTextFilePicker(),
+        windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
         installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
     )
 
@@ -33,14 +38,30 @@ SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
 class DesktopStorage : StorageService {
     private fun defaultDir(kind: FileKind): File {
         val home = File(System.getProperty("user.home"))
-        return if (kind == FileKind.VIDEO) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
+        return if (kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
     }
     private fun dir(location: String?, kind: FileKind) = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
 
-    override fun defaultFolderLabel(kind: FileKind) = defaultDir(kind).path
-    override fun describe(location: String?, kind: FileKind) = dir(location, kind).path
+    override fun defaultFolderLabel(kind: FileKind, separate: Boolean) = defaultDir(kind).path
+    override fun describe(location: String?, kind: FileKind, separate: Boolean) = dir(location, kind).path
 
-    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult =
+    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean): StorageOutput? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val d = dir(location, kind).also { it.mkdirs() }
+                val f = File(d, fileName)
+                object : StorageOutput {
+                    override val description = f.path
+                    override val filePath: String? = f.path
+                    private val stream by lazy { f.outputStream() }
+                    override fun write(bytes: ByteArray, offset: Int, length: Int) = stream.write(bytes, offset, length)
+                    override fun finish() { runCatching { stream.close() } }
+                    override fun abort() { f.delete() }
+                } as StorageOutput
+            }.getOrNull()
+        }
+
+    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val d = dir(location, kind).also { it.mkdirs() }
@@ -50,7 +71,7 @@ class DesktopStorage : StorageService {
             }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
-    override fun openFolder(location: String?, kind: FileKind): Boolean {
+    override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
         val d = dir(location, kind).also { it.mkdirs() }
         return runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)

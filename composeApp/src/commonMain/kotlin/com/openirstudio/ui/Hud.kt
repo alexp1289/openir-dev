@@ -1,6 +1,8 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.background
+import com.openirstudio.core.Environment
+import com.openirstudio.core.formatFixed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -85,7 +87,7 @@ fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = 
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
 @Composable
-fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
+fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
     val s = state.settings
     val status by state.camera.status.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
@@ -96,9 +98,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettin
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     when (val st = status) {
                         is CameraStatus.Demo -> {
-                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                            val p = st.profile
-                            Text("No camera attached · simulated ${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
+                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                            Text("Simulated heat is shown until a camera is attached", fontSize = 12.sp)
                         }
                         is CameraStatus.Live -> {
                             val p = st.profile
@@ -112,6 +113,12 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettin
                         CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SurfaceChip(state, hud)
+                        StatusChip("Flip 180°", s.flip180) { state.setFlip(!s.flip180) }
+                    }
                 }
             }
         }
@@ -133,21 +140,12 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettin
             Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
         }
 
-        // Right edge: temperature scale bar (clear of the stacked top containers on narrow screens)
-        if (s.showScaleBar) {
-            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) 120.dp else 72.dp).heightIn(max = 360.dp)) {
-                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
-                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
-
-        // Bottom: full-width rectangular action bar; one row in landscape, two rows in portrait.
+        // Bottom: full-width rectangular action bar. Capture lives in the shutter cluster, so these nine
+        // controls share the bar evenly (one row on wide screens, balanced rows on phones).
         val prof = status.profile
         val actions = buildList<Triple<String, Boolean, () -> Unit>> {
-            add(Triple("Snap Photo", false, onSnap))
+            add(Triple("Calibrate", false) { state.screen = Screen.CALIBRATION })
+            add(Triple("3D View", state.view3d) { state.view3d = !state.view3d })
             add(Triple(if (s.spanLocked) "Span Locked" else "Lock Span", s.spanLocked) { state.toggleSpanLock() })
             if (prof?.supportsShutter == true) add(Triple("NUC", false) { state.triggerShutter() })
             if (prof != null && prof.gainModes.size > 1) add(Triple(if (s.gainHigh) "High Gain" else "Low Gain", false) { state.setGain(!s.gainHigh) })
@@ -156,13 +154,36 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettin
             add(Triple("Settings", false, onOpenSettings))
             add(Triple("Hide HUD", false) { s.cleanView = true })
         }
+        val perRow = if (maxWidth < 400.dp) 4 else 5
+        val rowCount = if (narrow) (actions.size + perRow - 1) / perRow else 1
+        val rows = actions.chunked((actions.size + rowCount - 1) / rowCount) // balanced: 9 -> 5+4 or 3+3+3
+        val rowSize = rows.first().size
+        val barHeight = (rows.size * 46 + 16).dp
         HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            val rows = if (narrow) actions.chunked((actions.size + 1) / 2) else listOf(actions)
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         row.forEach { (label, sel, click) -> HudButton(label, Modifier.weight(1f), selected = sel, compact = true, onClick = click) }
+                        repeat(rowSize - row.size) { Spacer(Modifier.weight(1f)) } // keep cell widths identical in a short last row
                     }
+                }
+            }
+        }
+
+        // Shutter: centred under the viewport in portrait, centred in the right-hand rail in landscape.
+        val shutterBlock = 92.dp
+        if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
+        else ShutterCluster(state, hud, false, onSnap, onRecord, Modifier.align(Alignment.CenterEnd))
+
+        // Right edge: temperature scale bar (clear of the stacked top containers, and of the shutter rail in landscape)
+        if (s.showScaleBar) {
+            HudPill(hud, Modifier.align(Alignment.CenterEnd)
+                .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
+                .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
+                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -201,5 +222,32 @@ fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
     Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 32.dp).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** Active surface type (emissivity) with a quick-pick popover for beginners; the last item opens full Calibration. */
+@Composable
+private fun SurfaceChip(state: StudioState, hud: HudController) {
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
+    val s = state.settings
+    val match = Environment.quickPresets.firstOrNull { kotlin.math.abs(it.third - s.emissivity) < 0.005 }
+    Box {
+        StatusChip("ε ${formatFixed(s.emissivity, 2)} ${match?.second ?: "Custom"}", false) { open = true }
+        DropdownMenu(open, { open = false }) {
+            Environment.quickPresets.forEach { (name, _, e) ->
+                DropdownMenuItem({ Text("$name  ·  ${formatFixed(e, 2)}") }, { s.emissivity = e; open = false })
+            }
+            DropdownMenuItem({ Text("Full calibration…") }, { open = false; state.screen = Screen.CALIBRATION })
+        }
     }
 }

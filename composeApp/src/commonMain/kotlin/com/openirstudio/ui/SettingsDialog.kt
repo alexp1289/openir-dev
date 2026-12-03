@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -26,6 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -52,11 +57,12 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     val rect = RoundedCornerShape(2.dp)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    // IntrinsicSize.Min + fillMaxHeight: every button takes the height of the tallest one in the row.
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         options.forEach { o ->
             val sel = selected == o
             Box(
-                Modifier.weight(1f).heightIn(min = 48.dp)
+                Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp)
                     .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, rect)
                     .clickable { onSelect(o) }.padding(horizontal = 6.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
@@ -72,6 +78,7 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 @Composable
 fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, onPickPhoto: () -> Unit, onPickVideo: () -> Unit) {
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
+    var showDriver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val s = state.settings
     val caps = state.services.capabilities
     val storage = state.services.storage
@@ -84,12 +91,15 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
+
                 Section("Appearance")
                 ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
                 if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
 
                 Section("Display")
                 ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
+                SwitchRow("Flip image 180° (camera mounted upside-down)", s.flip180) { state.setFlip(it) }
                 SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
                 SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
                 SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
@@ -101,13 +111,59 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Text("Auto-hide controls after", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                 ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
 
+                Section("Image quality")
+                Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                ChoiceRow(com.openirstudio.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
+
+                Section("Video recording")
+                SwitchRow("Draw HUD overlays + scale bar in video", s.recordOverlay) { s.recordOverlay = it }
+                SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
+
                 Section("Photos & storage")
                 SwitchRow("Draw overlays + scale bar on photos", s.snapshotOverlays) { s.snapshotOverlays = it }
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
                 SwitchRow("Separate photo and video folders", s.separateFolders) { s.separateFolders = it }
-                FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO), onPickPhoto) { s.photoFolder = null }
-                if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO), onPickVideo) { s.videoFolder = null }
+                FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
+                if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO, s.separateFolders), onPickVideo) { s.videoFolder = null }
 
+                if (state.visible.available) {
+                    Section("Visible-light camera")
+                    OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text("Camera overlay & alignment…") }
+                }
+                Section("Calibration & profile")
+                OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibration, emissivity & wizard…") }
+                Text("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({
+                        state.scope.launch {
+                            val name = timestampName().replace("OpenIR_", "OpenIR_settings_") + ".json"
+                            val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray(), s.separateFolders)
+                            state.toast = when (r) { is com.openirstudio.platform.SaveResult.Saved -> r.description; is com.openirstudio.platform.SaveResult.Failed -> r.message }
+                        }
+                    }, shape = RoundedCornerShape(2.dp)) { Text("Export profile") }
+                    state.services.textFilePicker?.let { picker ->
+                        OutlinedButton({
+                            state.scope.launch {
+                                val text = picker.pickText("Import settings profile") ?: return@launch
+                                state.toast = runCatching { "Imported ${s.importJson(text)} settings" }.getOrElse { "Import failed: ${it.message}" }
+                            }
+                        }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
+                    }
+                }
+
+                SupportedCameras()
+
+                state.services.windowsDriver?.let { helper ->
+                    Section("USB driver (Windows)")
+                    Text("Windows needs the WinUSB driver bound to the camera for the raw radiometric stream.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB driver helper…") }
+                    if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
+                }
+                state.services.allFilesAccess?.let { access ->
+                    Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. Saving to Pictures/OpenIR.",
+                        Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
+                }
                 state.services.installUsbPermissions?.let { install ->
                     Section("USB access")
                     TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
@@ -127,6 +183,61 @@ private fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset: 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onPick, shape = RoundedCornerShape(2.dp)) { Text("Choose…") }
             TextButton(onReset, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
+        }
+    }
+}
+
+/** Windows USB driver-binding helper: status check, 1-click WinUSB bind (bundled wdi-simple) or Zadig guidance, and restore. */
+@Composable
+private fun WindowsDriverDialog(helper: com.openirstudio.platform.WindowsDriverHelper, state: StudioState, onClose: () -> Unit) {
+    var status by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.openirstudio.platform.DriverStatus?>(null) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var result by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    fun check() { state.scope.launch { busy = true; status = runCatching { helper.status() }.getOrElse { com.openirstudio.platform.DriverStatus(false, null, false, "Status check failed: ${it.message}") }; busy = false } }
+    androidx.compose.runtime.LaunchedEffect(Unit) { check() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose, shape = RoundedCornerShape(4.dp),
+        title = { Text("USB driver helper") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val st = status
+                Text(when {
+                    st == null -> "Checking…"
+                    !st.deviceFound -> "No supported camera detected. Plug it in and check again."
+                    st.usable -> "Camera ready: WinUSB driver is bound."
+                    else -> "Camera found, but its driver is \"${st.driver ?: "unknown"}\" instead of WinUSB."
+                }, fontSize = 14.sp)
+                st?.let { Text(it.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+                result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp)) }
+                if (!helper.bundledWdiAvailable) {
+                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select the Thermal Master camera (USB ID 3474:45A2 or 3474:45C2), pick WinUSB and press Install Driver.",
+                        fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ check() }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Check again") }
+                    if (helper.bundledWdiAvailable) OutlinedButton({ state.scope.launch { busy = true; result = helper.bindWinUsb(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Enable (WinUSB)") }
+                }
+                OutlinedButton({ state.scope.launch { busy = true; result = helper.restoreFactoryDriver(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 4.dp)) { Text("Restore factory driver") }
+            }
+        },
+        confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
+    )
+}
+
+private fun hex4(v: Int) = "0x" + v.toString(16).uppercase().padStart(4, '0')
+
+/** Cameras this build can talk to, read straight from the registered camera profiles. */
+@Composable
+private fun SupportedCameras() {
+    Section("Supported cameras")
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(12.dp)) {
+            listOf(com.openirstudio.device.CameraDeviceProfile.ThermalMasterP3, com.openirstudio.device.CameraDeviceProfile.ThermalMasterP1).forEach { p ->
+                Text(p.displayName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                Text("USB ${hex4(p.vendorId)}:${hex4(p.productId)} · ${p.width}×${p.height} · ${p.nativeFps} Hz · raw radiometric stream", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            Text("Other cameras: Open IR Studio reads the sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
