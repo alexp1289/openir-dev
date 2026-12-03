@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,6 +27,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.openirstudio.core.Palette
+import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.platform.createGpuSharpener
 
 /** Full-bleed, 4:3-locked (sensor aspect) thermal canvas with display-aware upscaling and overlays. */
@@ -55,13 +57,16 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudContr
         }
     }
 
+    val planNow by rememberUpdatedState(plan)
+    val multiWindowNow by rememberUpdatedState(multiWindow)
     Canvas(
-        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame, multiWindow) {
-            if (multiWindow) return@pointerInput
+        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(Unit) {
+            // Keyed on Unit: keying on the per-frame state restarted this block every ~40 ms and cancelled taps mid-gesture.
             // Never consumes events; only a clean click or tap acts (and never the press that woke the HUD).
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 // Wake-up tap rule: a press that revealed an idle-hidden HUD never touches the spot marker.
+                if (multiWindowNow) return@awaitEachGesture
                 val wakeOnly = hud?.pressWokeHud == true
                 val secondary = down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed
                 val primary = down.type != PointerType.Mouse || currentEvent.buttons.isPrimaryPressed
@@ -74,18 +79,22 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudContr
                     if (!c.pressed) break
                 }
                 if (!ok || wakeOnly) return@awaitEachGesture
-                val pl = plan ?: return@awaitEachGesture
+                val pl = planNow ?: return@awaitEachGesture
                 val p = down.position
                 if (!pl.dst.contains(p)) return@awaitEachGesture
+                val nx = ((p.x - pl.dst.left) / pl.dst.width).coerceIn(0f, 1f)
+                val ny = ((p.y - pl.dst.top) / pl.dst.height).coerceIn(0f, 1f)
+                DiagnosticLogger.i("UI", "Thermal tap at (${p.x.toInt()}, ${p.y.toInt()}) -> normalized (${fmt2(nx)}, ${fmt2(ny)})")
                 if (!settings.showSpots && !secondary) settings.showSpots = true
                 val cur = state.customSpot
-                if (secondary) { state.customSpot = null; return@awaitEachGesture }
+                if (secondary) { state.customSpot = null; DiagnosticLogger.i("Spot", "Custom spot dismissed (right-click)"); return@awaitEachGesture }
                 if (cur != null) {
                     val cp = Offset(pl.dst.left + cur.x * pl.dst.width, pl.dst.top + cur.y * pl.dst.height)
-                    if ((cp - p).getDistance() <= 28f * density) { state.customSpot = null; return@awaitEachGesture }
+                    if ((cp - p).getDistance() <= 28f * density) { state.customSpot = null; DiagnosticLogger.i("Spot", "Custom spot dismissed (tap on marker)"); return@awaitEachGesture }
                 }
                 // Frame is already flip-corrected, so displayed position maps straight to normalised frame space.
-                state.customSpot = Offset(((p.x - pl.dst.left) / pl.dst.width).coerceIn(0f, 1f), ((p.y - pl.dst.top) / pl.dst.height).coerceIn(0f, 1f))
+                state.customSpot = Offset(nx, ny)
+                DiagnosticLogger.i("Spot", "Custom spot S1 ${if (cur == null) "placed" else "moved"} at normalized (${fmt2(nx)}, ${fmt2(ny)})")
             }
         },
     ) {
@@ -115,3 +124,5 @@ private fun DrawScope.drawThermal(img: androidx.compose.ui.graphics.ImageBitmap,
     val quality = if (plan.tier == UpscaleTier.NEAREST) FilterQuality.None else FilterQuality.High
     drawImage(img, dstOffset = dstOffset, dstSize = dstSize, filterQuality = quality)
 }
+
+private fun fmt2(v: Float): String { val n = (v * 100f + 0.5f).toInt(); return "${n / 100}.${(n % 100).toString().padStart(2, '0')}" }
