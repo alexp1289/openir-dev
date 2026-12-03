@@ -13,6 +13,7 @@ import com.openirstudio.platform.DesktopServices
 import com.openirstudio.settings.AppSettings
 import com.russhwolf.settings.Settings
 import com.openirstudio.ui.App
+import com.openirstudio.ui.RetroWaveIconPainter
 
 private const val APP_VERSION = "0.1.0"
 
@@ -36,6 +37,7 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "Open IR Studio",
+        icon = remember { RetroWaveIconPainter() },
         state = rememberWindowState(size = DpSize(1100.dp, 780.dp)),
     ) { App(services) }
 }
