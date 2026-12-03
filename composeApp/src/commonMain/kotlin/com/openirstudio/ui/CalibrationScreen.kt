@@ -84,9 +84,8 @@ fun CalibrationScreen(state: StudioState, hud: HudController, onClose: () -> Uni
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("← Back") }
                 Text("Calibration & emissivity", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1)
-                TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Done") }
+                if (!state.services.capabilities.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {

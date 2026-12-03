@@ -20,10 +20,10 @@ enum class HudTimeout(val label: String, val seconds: Int?) { S4("4 s", 4), S5("
 
 internal class Pref<T>(
     private val key: String, private val default: T, private val encode: (T) -> String, private val decode: (String) -> T?,
-    private val store: Settings, registry: MutableList<() -> Unit>? = null,
+    private val store: Settings, registry: MutableList<() -> Unit>? = null, persisters: MutableList<() -> Unit>? = null,
 ) : ReadWriteProperty<Any?, T> {
     private var state by mutableStateOf(store.getStringOrNull(key)?.let(decode) ?: default)
-    init { registry?.add { reload() } }
+    init { registry?.add { reload() }; persisters?.add { store.putString(key, encode(state)) } }
     /** Re-reads the stored value (after a JSON settings import). */
     fun reload() { state = store.getStringOrNull(key)?.let(decode) ?: default }
     override fun getValue(thisRef: Any?, property: KProperty<*>) = state
@@ -37,12 +37,15 @@ class AppSettings(private val store: Settings = Settings()) {
         const val KEY_PHOTO_FOLDER = "photoFolder"
     }
     private val reloaders = mutableListOf<() -> Unit>()
+    private val persisters = mutableListOf<() -> Unit>()
+    /** Explicitly re-commits every setting to the backing store (called when leaving Settings via system Back). */
+    fun flush() { persisters.forEach { it() } }
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E) =
-        Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store, reloaders)
-    private fun boolPref(key: String, default: Boolean) = Pref(key, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, reloaders)
-    private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store, reloaders)
-    private fun doublePref(key: String, default: Double) = Pref(key, default, { it.toString() }, { it.toDoubleOrNull() }, store, reloaders)
-    private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store, reloaders)
+        Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store, reloaders, persisters)
+    private fun boolPref(key: String, default: Boolean) = Pref(key, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, reloaders, persisters)
+    private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store, reloaders, persisters)
+    private fun doublePref(key: String, default: Double) = Pref(key, default, { it.toString() }, { it.toDoubleOrNull() }, store, reloaders, persisters)
+    private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store, reloaders, persisters)
 
     var themeMode by enumPref("themeMode", ThemeMode.SYSTEM)
     var brightnessBoost by boolPref("brightnessBoost", false)

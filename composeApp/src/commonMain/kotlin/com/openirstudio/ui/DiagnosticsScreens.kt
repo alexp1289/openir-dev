@@ -83,8 +83,8 @@ internal fun SubPage(
         Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onBack, shape = RoundedCornerShape(2.dp)) { Text("←", fontSize = 20.sp) }
-                    Text(title, Modifier.weight(1f).padding(start = 4.dp), style = MaterialTheme.typography.titleLarge)
+                    if (!state.services.capabilities.systemBack) TextButton(onBack, shape = RoundedCornerShape(2.dp)) { Text("←", fontSize = 20.sp) }
+                    Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
                     action?.invoke()
                 }
                 HorizontalDivider()
