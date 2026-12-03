@@ -11,7 +11,7 @@
     <path android:fillColor="#FF5722"
         android:pathData="M54,46A8,8 0 1,1 54,62A8,8 0 1,1 54,46Z" />
     <!-- Heatwave (trough dips below the center plus) -->
-    <path android:strokeColor="#FF4081" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+    <path android:strokeColor="#CCFF00" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
         android:pathData="M28,54C30,46 37,46 40,54C44,66 64,66 68,54C71,46 78,46 80,54" />
     <!-- Center plus -->
     <path android:strokeColor="#FFFFFF" android:strokeWidth="2.4" android:strokeLineCap="round"

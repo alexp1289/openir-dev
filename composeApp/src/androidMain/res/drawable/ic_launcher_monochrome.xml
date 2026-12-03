@@ -8,6 +8,6 @@
     <!-- Core (r 8) with the plus knocked out -->
     <path android:fillColor="#000000" android:fillType="evenOdd"
         android:pathData="M54,46A8,8 0 1,1 54,62A8,8 0 1,1 54,46ZM52.8,50.8H55.2V52.8H57.2V55.2H55.2V57.2H52.8V55.2H50.8V52.8H52.8Z" />
-    <path android:strokeColor="#000000" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+    <path android:strokeColor="#000000" android:strokeWidth="3.2" android:strokeLineCap="round" android:strokeLineJoin="round"
         android:pathData="M28,54C30,46 37,46 40,54C44,66 64,66 68,54C71,46 78,46 80,54" />
 </vector>

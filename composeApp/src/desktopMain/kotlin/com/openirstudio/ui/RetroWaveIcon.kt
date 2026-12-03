@@ -32,7 +32,7 @@ class RetroWaveIconPainter : Painter() {
             cubicTo(44 * s, 66 * s, 64 * s, 66 * s, 68 * s, 54 * s)
             cubicTo(71 * s, 46 * s, 78 * s, 46 * s, 80 * s, 54 * s)
         }
-        drawPath(wave, Color(0xFFFF4081), style = round(3.5f))
+        drawPath(wave, Color(0xFFCCFF00), style = round(3.2f))
 
         drawLine(Color.White, p(54f, 50.8f), p(54f, 57.2f), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
         drawLine(Color.White, p(50.8f, 54f), p(57.2f, 54f), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
