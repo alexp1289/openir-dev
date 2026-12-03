@@ -37,10 +37,25 @@ class DesktopStorage : StorageService {
     }
     private fun dir(location: String?, kind: FileKind) = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
 
-    override fun defaultFolderLabel(kind: FileKind) = defaultDir(kind).path
-    override fun describe(location: String?, kind: FileKind) = dir(location, kind).path
+    override fun defaultFolderLabel(kind: FileKind, separate: Boolean) = defaultDir(kind).path
+    override fun describe(location: String?, kind: FileKind, separate: Boolean) = dir(location, kind).path
 
-    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult =
+    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean): StorageOutput? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val d = dir(location, kind).also { it.mkdirs() }
+                val f = File(d, fileName)
+                object : StorageOutput {
+                    override val description = f.path
+                    override val filePath: String? = f.path
+                    override val stream: java.io.OutputStream by lazy { f.outputStream() }
+                    override fun finish() {}
+                    override fun abort() { f.delete() }
+                } as StorageOutput
+            }.getOrNull()
+        }
+
+    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val d = dir(location, kind).also { it.mkdirs() }
@@ -50,7 +65,7 @@ class DesktopStorage : StorageService {
             }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
-    override fun openFolder(location: String?, kind: FileKind): Boolean {
+    override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
         val d = dir(location, kind).also { it.mkdirs() }
         return runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)

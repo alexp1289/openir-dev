@@ -42,3 +42,13 @@ fun planScale(viewW: Float, viewH: Float, density: Float, srcW: Int, srcH: Int, 
     }
     return ScalePlan(dst, fit, safeScaleCap(viewW, viewH, density), tier).also { it.srcWidth = srcW.toFloat() }
 }
+
+/**
+ * Clamps a sensor-space spot so it (and its label) stay inside the visible thermal image and clear of the
+ * right-edge temperature scale bar, which occupies the last [rightReservePx] pixels of the view.
+ */
+fun clampSpotToVisible(x: Int, y: Int, dst: Rect, viewWidthPx: Float, rightReservePx: Float, srcW: Int, srcH: Int, markerPx: Float = 0f): Pair<Int, Int> {
+    val usableRight = minOf(dst.right, viewWidthPx - rightReservePx) - markerPx
+    val maxX = (((usableRight - dst.left) / dst.width * srcW).toInt() - 1).coerceIn(0, srcW - 1)
+    return x.coerceIn(0, maxX) to y.coerceIn(0, srcH - 1)
+}

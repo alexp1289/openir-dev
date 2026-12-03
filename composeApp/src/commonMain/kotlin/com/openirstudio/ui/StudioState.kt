@@ -16,6 +16,8 @@ import com.openirstudio.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
+enum class Screen { LIVE, SETTINGS, CALIBRATION }
+
 /** Live studio state shared by the canvas, HUD and dialogs. */
 @Stable
 class StudioState(val services: PlatformServices, val settings: AppSettings, val scope: CoroutineScope) {
@@ -32,6 +34,12 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var lastFrameMs by mutableStateOf(0L); private set
 
     var nucActive by mutableStateOf(false)
+
+    /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
+    var screen by mutableStateOf(Screen.LIVE)
+    /** True once the user granted All Files Access (Android). Refreshed while the prompt / Settings are visible. */
+    var allFilesGranted by mutableStateOf(services.allFilesAccess?.isGranted() ?: true); private set
+    fun refreshPermissions() { allFilesGranted = services.allFilesAccess?.isGranted() ?: true }
 
     private var argb = IntArray(0)
     private var smoothLo = 0.0

@@ -91,3 +91,6 @@ private class SkiaSharpener : GpuSharpener {
 }
 
 actual fun createGpuSharpener(): GpuSharpener? = runCatching { SkiaSharpener() }.getOrNull()
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: Escape key is handled in App */ }

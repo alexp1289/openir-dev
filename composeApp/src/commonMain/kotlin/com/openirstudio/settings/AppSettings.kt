@@ -47,6 +47,8 @@ class AppSettings(private val store: Settings = Settings()) {
     /** Photo (or unified) save location: filesystem path or SAF tree URI. Null = Pictures/OpenIR. */
     var photoFolder by strPref("photoFolder")
     var videoFolder by strPref("videoFolder")
+    /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */
+    var allFilesPrompted by boolPref("allFilesPrompted", false)
     var gainHigh by boolPref("gainHigh", true)
     var spanLocked by boolPref("spanLocked", false)
     var userSpotX by intPref("userSpotX", -1)

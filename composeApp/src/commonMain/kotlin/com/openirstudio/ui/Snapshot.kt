@@ -41,10 +41,10 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
     val pixels = renderSnapshot(state, a, img, w, h, measurer, density)
     val name = timestampName()
     val png = withContext(Dispatchers.Default) { encodePng(w, h, pixels) }
-    val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png)
+    val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png, s.separateFolders)
     if (res is SaveResult.Saved && s.saveRawSidecar) {
         val oir = OirFile.encode(a.frame.profile, a.frame.gain, a.frame.raw)
-        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir)
+        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir, s.separateFolders)
     }
     return res
 }
