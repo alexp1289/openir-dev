@@ -78,7 +78,9 @@ private fun Studio(state: StudioState) {
 
     PlatformLiveEffects(s.brightnessBoost)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
-    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles) { if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else state.screen = Screen.LIVE }
+    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) state.screen = Screen.LIVE else state.pipPanelOpen = false
+    }
     LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
@@ -128,13 +130,14 @@ private fun Studio(state: StudioState) {
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true }
                     Key.L -> { state.toggleSpanLock(); true }
-                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = Screen.LIVE; true } else false
+                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = Screen.LIVE; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
+                    Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
             }
             .focusRequester(focus).focusable(),
     ) {
-        ThermalView(state)
+        if (state.view3d) Surface3DView(state) else ThermalView(state)
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
@@ -143,11 +146,14 @@ private fun Studio(state: StudioState) {
         if (s.cleanView) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
+        if (state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
+        if (state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
     when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
+        Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         else -> {}
     }
     if (askAllFiles) AllFilesPrompt(
@@ -182,4 +188,11 @@ private fun RecordingBadge(elapsedMs: Long, modifier: Modifier = Modifier) {
         Box(Modifier.size(10.dp).background(Color(0xFFFF2D2D), CircleShape))
         Text("  REC $text", color = Color.White, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
     }
+}
+
+/** Subtle badge shown only while a non-default calibration or emissivity / environment correction is active. */
+@Composable
+private fun CorrectionBadge(modifier: Modifier, calibrationOnly: Boolean) {
+    Text(if (calibrationOnly) "CAL" else "CAL · ENV", modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = Color(0xFFFFD54F), fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
 }

@@ -59,6 +59,8 @@ compose.desktop {
             description = "Open, offline thermal imaging studio"
             vendor = "Open IR Studio"
             licenseFile.set(rootProject.file("LICENSE"))
+            // Drop wdi-simple.exe (libwdi) into packaging/resources/windows/ and the Windows build bundles it for 1-click WinUSB binding.
+            appResourcesRootDir.set(rootProject.layout.projectDirectory.dir("packaging/resources"))
             windows { menuGroup = "Open IR Studio"; upgradeUuid = "6f1f1c8a-5d3c-4f0e-9a52-0c7a5d6b1e21" }
             linux { debMaintainer = "openir@example.invalid" }
         }

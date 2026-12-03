@@ -3,7 +3,11 @@ package com.openirstudio.settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateMapOf
+import com.openirstudio.core.Calibration
+import com.openirstudio.core.Environment
 import com.openirstudio.core.Palette
+import com.openirstudio.device.GainMode
 import com.openirstudio.core.TempUnit
 import com.russhwolf.settings.Settings
 import kotlin.properties.ReadWriteProperty
@@ -11,21 +15,30 @@ import kotlin.reflect.KProperty
 
 enum class ThemeMode(val label: String) { SYSTEM("Follow System"), DARK("Dark"), LIGHT("Light") }
 enum class ScalingMode(val label: String) { AUTO("Auto (Safe Diagnostic Fit)"), SMOOTH("Smooth (Bicubic)"), CRISP("Crisp Pixels (Nearest)") }
+enum class PipMode(val label: String) { WINDOW("Picture-in-Picture"), OVERLAY("Overlay") }
 enum class HudTimeout(val label: String, val seconds: Int?) { S5("5 s", 5), S10("10 s", 10), S30("30 s", 30), ALWAYS("Keep Controls Visible", null) }
 
-internal class Pref<T>(private val key: String, default: T, private val encode: (T) -> String, private val decode: (String) -> T?, private val store: Settings) : ReadWriteProperty<Any?, T> {
+internal class Pref<T>(
+    private val key: String, private val default: T, private val encode: (T) -> String, private val decode: (String) -> T?,
+    private val store: Settings, registry: MutableList<() -> Unit>? = null,
+) : ReadWriteProperty<Any?, T> {
     private var state by mutableStateOf(store.getStringOrNull(key)?.let(decode) ?: default)
+    init { registry?.add { reload() } }
+    /** Re-reads the stored value (after a JSON settings import). */
+    fun reload() { state = store.getStringOrNull(key)?.let(decode) ?: default }
     override fun getValue(thisRef: Any?, property: KProperty<*>) = state
     override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) { state = value; store.putString(key, encode(value)) }
 }
 
 /** Every user setting, persisted automatically (Multiplatform Settings) and observable from Compose. */
 class AppSettings(private val store: Settings = Settings()) {
+    private val reloaders = mutableListOf<() -> Unit>()
     private inline fun <reified E : Enum<E>> enumPref(key: String, default: E) =
-        Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store)
-    private fun boolPref(key: String, default: Boolean) = Pref(key, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store)
-    private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store)
-    private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store)
+        Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store, reloaders)
+    private fun boolPref(key: String, default: Boolean) = Pref(key, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, reloaders)
+    private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store, reloaders)
+    private fun doublePref(key: String, default: Double) = Pref(key, default, { it.toString() }, { it.toDoubleOrNull() }, store, reloaders)
+    private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store, reloaders)
 
     var themeMode by enumPref("themeMode", ThemeMode.SYSTEM)
     var brightnessBoost by boolPref("brightnessBoost", false)
@@ -58,9 +71,59 @@ class AppSettings(private val store: Settings = Settings()) {
     var userSpotX by intPref("userSpotX", -1)
     var userSpotY by intPref("userSpotY", -1)
 
+    // Emissivity & environment compensation (defaults = factory assumption: no compensation).
+    var emissivity by doublePref("env.emissivity", Environment.FACTORY_EMISSIVITY)
+    var reflectedC by doublePref("env.reflectedC", 20.0)
+    var distanceM by doublePref("env.distanceM", 1.0)
+    var humidityPct by doublePref("env.humidityPct", 50.0)
+    val environment get() = Environment(emissivity, reflectedC, distanceM, humidityPct)
+    fun resetEnvironment() { val d = Environment(); emissivity = d.emissivity; reflectedC = d.reflectedC; distanceM = d.distanceM; humidityPct = d.humidityPct }
+
+    // Visible-light camera Picture-in-Picture / overlay.
+    var pipEnabled by boolPref("pip.enabled", false)
+    var pipMode by enumPref("pip.mode", PipMode.WINDOW)
+    var pipCamera by intPref("pip.camera", 0)
+    var pipAlpha by doublePref("pip.alpha", 0.5)
+    var pipOffsetX by doublePref("pip.offsetX", 0.0)   // fraction of the thermal image width
+    var pipOffsetY by doublePref("pip.offsetY", 0.0)   // fraction of the thermal image height
+    var pipScale by doublePref("pip.scale", 1.0)
+    var pipMirror by boolPref("pip.mirror", false)
+    var pipEdges by boolPref("pip.edges", false)
+    var pipWindowSize by doublePref("pip.windowSize", 0.3) // fraction of the thermal image width
+
+    // Per camera + gain user calibration: T_cal = slope * T_factory + offset (identity by default).
+    private val calibrations = mutableStateMapOf<String, Calibration>()
+    private fun calKey(cameraId: String, gain: GainMode) = "cal.$cameraId.${gain.name}"
+    fun calibration(cameraId: String, gain: GainMode): Calibration {
+        val k = calKey(cameraId, gain)
+        return calibrations[k] ?: loadCalibration(k)
+    }
+    private fun loadCalibration(k: String): Calibration {
+        val parts = store.getStringOrNull(k)?.split('|') ?: return Calibration()
+        val slope = parts.getOrNull(0)?.toDoubleOrNull() ?: return Calibration()
+        return Calibration(slope, parts.getOrNull(1)?.toDoubleOrNull() ?: 0.0)
+    }
+    fun setCalibration(cameraId: String, gain: GainMode, c: Calibration) {
+        val k = calKey(cameraId, gain)
+        if (c.isDefault) store.remove(k) else store.putString(k, "${c.slope}|${c.offsetC}")
+        calibrations[k] = c
+    }
+    /** True when any non-factory calibration or environment value is active (drives the on-screen badge). */
+    fun hasCustomCorrection(cameraId: String): Boolean =
+        !environment.isDefault || GainMode.entries.any { !calibration(cameraId, it).isDefault }
+
     val decimals get() = if (preciseDecimals) 1 else 0
 
-    /** Per camera/gain calibration (slope 1.0, offset 0.0 by default). Phase 1 stores it; Phase 2 adds the editor. */
-    fun calibrationKey(cameraId: String, gain: String) = "cal.$cameraId.$gain"
+    /** Full settings profile as JSON (every stored key, including per-camera calibration). */
+    fun exportJson(): String = SettingsJson.encode(store.keys.sorted().associateWith { store.getStringOrNull(it) ?: "" })
+
+    /** Applies a profile produced by [exportJson]. Returns the number of settings restored. */
+    fun importJson(text: String): Int {
+        val map = SettingsJson.decode(text)
+        map.forEach { (k, v) -> store.putString(k, v) }
+        reloaders.forEach { it() }
+        calibrations.clear()
+        return map.size
+    }
 
 }

@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.openirstudio.core.Analyzer
 import com.openirstudio.core.FrameAnalysis
+import com.openirstudio.core.Calibration
 import com.openirstudio.core.Radiometry
 import com.openirstudio.core.TemporalDenoiser
 import com.openirstudio.platform.FileKind
@@ -26,7 +27,6 @@ enum class Screen { LIVE, SETTINGS, CALIBRATION }
 @Stable
 class StudioState(val services: PlatformServices, val settings: AppSettings, val scope: CoroutineScope) {
     val camera = CameraManager(services.usb)
-    val radiometry = Radiometry()
 
     var frame by mutableStateOf<ThermalFrame?>(null); private set
     var analysis by mutableStateOf<FrameAnalysis?>(null); private set
@@ -38,6 +38,12 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var lastFrameMs by mutableStateOf(0L); private set
 
     var nucActive by mutableStateOf(false)
+
+    /** Interactive 3D elevation surface replaces the flat thermal canvas while true. */
+    var view3d by mutableStateOf(false)
+    /** Alignment panel for the visible-light camera overlay (floats over the live view). */
+    var pipPanelOpen by mutableStateOf(false)
+    val visible = VisibleCameraController(this)
 
     /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
     var screen by mutableStateOf(Screen.LIVE)
@@ -67,8 +73,28 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     fun celsius(raw: Int): Double {
         val f = frame ?: return 0.0
-        return radiometry.celsius(f.profile, f.gain, raw)
+        return Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment).celsius(f.profile, f.gain, raw)
     }
+
+    /** Factory radiometry + emissivity/environment compensation, but no user calibration (input to the wizard). */
+    fun uncalibratedCelsius(raw: Int): Double {
+        val f = frame ?: return 0.0
+        return Radiometry(Calibration(), settings.environment).celsius(f.profile, f.gain, raw)
+    }
+
+    /** 3x3 mean raw around spot S1 (or the image centre when no S1), read from the native matrix. Null without a frame. */
+    fun spotRaw(): Int? {
+        val f = rawFrame ?: return null
+        val w = f.profile.width; val h = f.profile.height
+        val cx = if (settings.userSpotX >= 0) settings.userSpotX else w / 2
+        val cy = if (settings.userSpotX >= 0) settings.userSpotY else h / 2
+        var sum = 0L; var n = 0
+        for (y in (cy - 1).coerceAtLeast(0)..(cy + 1).coerceAtMost(h - 1)) for (x in (cx - 1).coerceAtLeast(0)..(cx + 1).coerceAtMost(w - 1)) { sum += f.raw[y * w + x]; n++ }
+        return (sum / n).toInt()
+    }
+
+    /** True while any non-factory calibration / emissivity / environment value is in effect. */
+    val customCorrectionActive: Boolean get() = (frame?.profile ?: camera.status.value.profile)?.let { settings.hasCustomCorrection(it.id) } ?: !settings.environment.isDefault
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
     fun consume(raw: ThermalFrame, nowMs: Long) {

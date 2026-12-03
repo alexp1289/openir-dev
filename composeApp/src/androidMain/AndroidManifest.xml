@@ -3,6 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Only requested at runtime when the user turns on the visible-light camera overlay. -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only needed to write to Pictures/OpenIR on Android 8/9; newer versions use MediaStore / SAF with no permission. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <!--

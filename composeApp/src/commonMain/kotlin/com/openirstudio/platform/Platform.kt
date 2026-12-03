@@ -65,7 +65,34 @@ class PlatformServices(
     val allFilesAccess: AllFilesAccess? = null,
     /** Hardware-accelerated H.264/MP4 encoder factory (MediaCodec on Android, FFmpeg on desktop). */
     val videoEncoder: (() -> VideoEncoder)? = null,
+    /** USB webcam (desktop) / device camera (Android) used by the visible-light overlay. */
+    val visibleCamera: VisibleCamera? = null,
+    /** Lets the user pick a settings .json to import (null when unsupported). */
+    val textFilePicker: TextFilePicker? = null,
+    /** Windows-only WinUSB driver binding helper. */
+    val windowsDriver: WindowsDriverHelper? = null,
 )
+
+interface VisibleCamera {
+    /** Display names of the available visible-light cameras; empty when none. */
+    suspend fun listCameras(): List<String>
+    /** Starts streaming camera [index] (may ask for OS permission first). Returns a stopper, or null if unavailable / denied. */
+    suspend fun open(index: Int, onFrame: (width: Int, height: Int, argb: IntArray) -> Unit): (() -> Unit)?
+}
+
+interface TextFilePicker { suspend fun pickText(title: String): String? }
+
+data class DriverStatus(val deviceFound: Boolean, val driver: String?, val usable: Boolean, val detail: String)
+
+interface WindowsDriverHelper {
+    /** True when wdi-simple.exe ships with this build (1-click bind); otherwise the dialog falls back to Zadig guidance. */
+    val bundledWdiAvailable: Boolean
+    suspend fun status(): DriverStatus
+    /** Binds Microsoft's WinUSB driver to the camera (elevated). */
+    suspend fun bindWinUsb(): String
+    /** Removes the WinUSB binding so Windows reinstalls the factory driver (elevated). */
+    suspend fun restoreFactoryDriver(): String
+}
 
 /** Streaming H.264 MP4 writer. Frames carry real capture timestamps: no interpolation or duplicated frames. */
 interface VideoEncoder {

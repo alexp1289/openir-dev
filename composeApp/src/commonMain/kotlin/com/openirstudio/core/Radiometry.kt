@@ -2,6 +2,7 @@ package com.openirstudio.core
 
 import com.openirstudio.device.CameraDeviceProfile
 import com.openirstudio.device.GainMode
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.pow
 
@@ -31,6 +32,19 @@ fun formatFixed(v: Double, decimals: Int): String {
 data class Calibration(val slope: Double = 1.0, val offsetC: Double = 0.0) {
     val isDefault get() = slope == 1.0 && offsetC == 0.0
     fun apply(factoryC: Double) = slope * factoryC + offsetC
+
+    companion object {
+        /** 1-point: keep the current slope, shift the offset so [measuredC] reads [referenceC]. */
+        fun fromOnePoint(measuredC: Double, referenceC: Double, slope: Double = 1.0) = Calibration(slope, referenceC - slope * measuredC)
+
+        /** 2-point: two (measured, reference) pairs. Null when the points are too close to define a slope. */
+        fun fromTwoPoints(m1: Double, r1: Double, m2: Double, r2: Double): Calibration? {
+            if (abs(m2 - m1) < 2.0) return null
+            val slope = (r2 - r1) / (m2 - m1)
+            if (slope < 0.5 || slope > 2.0) return null
+            return Calibration(slope, r1 - slope * m1)
+        }
+    }
 }
 
 /** Emissivity / environment compensation relative to the factory assumption (emissivity 0.95). */
@@ -59,7 +73,7 @@ data class Environment(
 
     companion object {
         const val FACTORY_EMISSIVITY = 0.95
-        val presets = listOf("PCB / Tape" to 0.95, "Skin" to 0.98, "Oxidized Metal" to 0.80, "Bare Solder / Copper" to 0.15)
+        val presets = listOf("Matte Tape / PCB" to 0.95, "Skin" to 0.98, "Oxidized Metal" to 0.80, "Bare Solder / Copper" to 0.15)
     }
 }
 

@@ -8,6 +8,7 @@ import java.io.File
 
 object DesktopServices {
     private val isLinux = System.getProperty("os.name").lowercase().contains("linux")
+    private val isWindows = System.getProperty("os.name").lowercase().contains("win")
 
     fun create() = PlatformServices(
         usb = Usb4JavaTransport(),
@@ -15,6 +16,9 @@ object DesktopServices {
         folderPicker = DesktopFolderPicker(),
         capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux),
         videoEncoder = { DesktopVideoEncoder() },
+        visibleCamera = DesktopVisibleCamera(),
+        textFilePicker = DesktopTextFilePicker(),
+        windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
         installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
     )
 

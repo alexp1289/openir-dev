@@ -76,6 +76,7 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 @Composable
 fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, onPickPhoto: () -> Unit, onPickVideo: () -> Unit) {
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
+    var showDriver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val s = state.settings
     val caps = state.services.capabilities
     val storage = state.services.storage
@@ -120,6 +121,33 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
                 if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO, s.separateFolders), onPickVideo) { s.videoFolder = null }
 
+                Section("Calibration & profile")
+                OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibration, emissivity & wizard…") }
+                Text("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({
+                        state.scope.launch {
+                            val name = timestampName().replace("OpenIR_", "OpenIR_settings_") + ".json"
+                            val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray(), s.separateFolders)
+                            state.toast = when (r) { is com.openirstudio.platform.SaveResult.Saved -> r.description; is com.openirstudio.platform.SaveResult.Failed -> r.message }
+                        }
+                    }, shape = RoundedCornerShape(2.dp)) { Text("Export profile") }
+                    state.services.textFilePicker?.let { picker ->
+                        OutlinedButton({
+                            state.scope.launch {
+                                val text = picker.pickText("Import settings profile") ?: return@launch
+                                state.toast = runCatching { "Imported ${s.importJson(text)} settings" }.getOrElse { "Import failed: ${it.message}" }
+                            }
+                        }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
+                    }
+                }
+
+                state.services.windowsDriver?.let { helper ->
+                    Section("USB driver (Windows)")
+                    Text("Windows needs the WinUSB driver bound to the camera for the raw radiometric stream.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB driver helper…") }
+                    if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
+                }
                 state.services.allFilesAccess?.let { access ->
                     Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. Saving to Pictures/OpenIR.",
                         Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -146,4 +174,41 @@ private fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset: 
             TextButton(onReset, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
         }
     }
+}
+
+/** Windows USB driver-binding helper: status check, 1-click WinUSB bind (bundled wdi-simple) or Zadig guidance, and restore. */
+@Composable
+private fun WindowsDriverDialog(helper: com.openirstudio.platform.WindowsDriverHelper, state: StudioState, onClose: () -> Unit) {
+    var status by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.openirstudio.platform.DriverStatus?>(null) }
+    var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var result by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    fun check() { state.scope.launch { busy = true; status = runCatching { helper.status() }.getOrElse { com.openirstudio.platform.DriverStatus(false, null, false, "Status check failed: ${it.message}") }; busy = false } }
+    androidx.compose.runtime.LaunchedEffect(Unit) { check() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onClose, shape = RoundedCornerShape(4.dp),
+        title = { Text("USB driver helper") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val st = status
+                Text(when {
+                    st == null -> "Checking…"
+                    !st.deviceFound -> "No supported camera detected. Plug it in and check again."
+                    st.usable -> "Camera ready: WinUSB driver is bound."
+                    else -> "Camera found, but its driver is \"${st.driver ?: "unknown"}\" instead of WinUSB."
+                }, fontSize = 14.sp)
+                st?.let { Text(it.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
+                result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp)) }
+                if (!helper.bundledWdiAvailable) {
+                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select the Thermal Master camera (USB ID 3474:45A2 or 3474:45C2), pick WinUSB and press Install Driver.",
+                        fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ check() }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Check again") }
+                    if (helper.bundledWdiAvailable) OutlinedButton({ state.scope.launch { busy = true; result = helper.bindWinUsb(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Enable (WinUSB)") }
+                }
+                OutlinedButton({ state.scope.launch { busy = true; result = helper.restoreFactoryDriver(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 4.dp)) { Text("Restore factory driver") }
+            }
+        },
+        confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
+    )
 }

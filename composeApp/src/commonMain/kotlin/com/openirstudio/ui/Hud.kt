@@ -133,18 +133,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
         }
 
-        // Right edge: temperature scale bar (clear of the stacked top containers on narrow screens)
-        if (s.showScaleBar) {
-            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) 120.dp else 72.dp).heightIn(max = 360.dp)) {
-                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
-                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-        }
-
         // Bottom: full-width rectangular action bar; one row in landscape, two rows in portrait.
+        var toolsOpen by remember { mutableStateOf(false) }
         val prof = status.profile
         val actions = buildList<Triple<String, Boolean, () -> Unit>> {
             add(Triple("Snap Photo", false, onSnap))
@@ -155,18 +145,37 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             add(Triple("Save Folder", false, onPickFolder))
             add(Triple("Open Folder", false, onOpenFolder))
             add(Triple("Settings", false, onOpenSettings))
+            add(Triple("Tools", toolsOpen) { toolsOpen = true })
             add(Triple("Hide HUD", false) { s.cleanView = true })
         }
+        // Compact phones get shorter rows so labels never clip; wider screens use two rows (or one on desktop).
+        val perRow = if (maxWidth < 400.dp) 4 else 5
+        val rows = if (narrow) actions.chunked(perRow) else listOf(actions)
         HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            val rows = if (narrow) actions.chunked((actions.size + 1) / 2) else listOf(actions)
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { (label, sel, click) -> HudButton(label, Modifier.weight(1f), selected = sel, compact = true, onClick = click) }
+                        row.forEach { (label, sel, click) ->
+                            Box(Modifier.weight(1f)) {
+                                HudButton(label, Modifier.fillMaxWidth(), selected = sel, compact = true, onClick = click)
+                                if (label == "Tools") ToolsMenu(state, hud, toolsOpen) { toolsOpen = false }
+                            }
+                        }
                     }
                 }
             }
         }
+        // Right edge: temperature scale bar (clear of the stacked top containers on narrow screens)
+        if (s.showScaleBar) {
+            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = if (narrow) 140.dp else 64.dp, bottom = if (narrow) (rows.size * 46 + 24).dp else if (portrait) 120.dp else 72.dp).heightIn(max = 360.dp)) {
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
+                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+
     }
 }
 
@@ -202,5 +211,16 @@ fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
     Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
+    }
+}
+
+/** Extra views: 3D surface, visible-light camera overlay and the calibration page. */
+@Composable
+private fun ToolsMenu(state: StudioState, hud: HudController, open: Boolean, onDismiss: () -> Unit) {
+    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
+    DropdownMenu(open, onDismiss) {
+        DropdownMenuItem({ Text(if (state.view3d) "2D thermal view" else "3D surface view") }, { state.view3d = !state.view3d; onDismiss() })
+        if (state.visible.available) DropdownMenuItem({ Text("Camera overlay…") }, { state.pipPanelOpen = true; onDismiss() })
+        DropdownMenuItem({ Text("Calibration & emissivity…") }, { state.screen = Screen.CALIBRATION; onDismiss() })
     }
 }
