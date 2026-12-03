@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#000000" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M24,34V24H34M74,24H84V34M84,74V84H74M34,84H24V74M54,24V29M54,79V84M24,54H29M79,54H84" />
+    <path android:strokeColor="#000000" android:strokeWidth="5"
+        android:pathData="M54,36A18,18 0 1,1 54,72A18,18 0 1,1 54,36ZM54,43A11,11 0 1,1 54,65A11,11 0 1,1 54,43Z" />
+    <!-- Core with the plus knocked out -->
+    <path android:fillColor="#000000" android:fillType="evenOdd"
+        android:pathData="M54,48A6,6 0 1,1 54,60A6,6 0 1,1 54,48ZM53,51H55V53H57V55H55V57H53V55H51V53H53Z" />
+    <path android:strokeColor="#000000" android:strokeWidth="4" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M27,54C32,44 38,44 43,54S54,64 59,54S70,44 75,54S79,58 81,54" />
+</vector>
