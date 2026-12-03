@@ -20,9 +20,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import com.openirstudio.device.CameraStatus
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,11 +60,11 @@ fun ModeButton(label: String, selected: Boolean, locked: Boolean, onClick: () ->
  * Video recording = the dot morphs into a rounded red stop square.
  */
 @Composable
-fun ShutterButton(video: Boolean, recording: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun ShutterButton(video: Boolean, recording: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
     val morph by animateFloatAsState(if (recording) 1f else 0f, tween(180))
     val ringColor = MaterialTheme.colorScheme.onSurface
     val inner by animateColorAsState(if (video) RecRed else ringColor, tween(150))
-    Canvas(modifier.size(76.dp).clickable(onClick = onClick)) {
+    Canvas(modifier.size(76.dp).alpha(if (enabled) 1f else 0.35f).clickable(enabled = enabled, onClick = onClick)) {
         val d = size.minDimension
         val c = Offset(d / 2f, d / 2f)
         drawCircle(ringColor, radius = d / 2f - 3.dp.toPx(), center = c, style = Stroke(4.dp.toPx()))
@@ -79,6 +82,9 @@ fun ShutterCluster(state: StudioState, hud: HudController, portrait: Boolean, on
     val canVideo = state.services.videoEncoder != null
     val video = s.captureVideo && canVideo
     val recording = state.recording != null
+    // No camera and Demo Mode off: nothing to capture (but never lock the button while a recording is running).
+    val status by state.camera.status.collectAsState()
+    val noSource = status is CameraStatus.Idle && !recording
     val click = { if (video) onRecord() else onSnap() }
     val timer: @Composable () -> Unit = {
         if (recording) Text(
@@ -88,7 +94,7 @@ fun ShutterCluster(state: StudioState, hud: HudController, portrait: Boolean, on
     }
     val photoBtn: @Composable () -> Unit = { HudPill(hud) { Box(Modifier.padding(2.dp)) { ModeButton("Photo", !video, recording) { s.captureVideo = false } } } }
     val videoBtn: @Composable () -> Unit = { HudPill(hud) { Box(Modifier.padding(2.dp)) { ModeButton("Video", video, recording) { s.captureVideo = true } } } }
-    val shutter: @Composable () -> Unit = { HudPill(hud) { ShutterButton(video, recording, click, Modifier.padding(4.dp)) } }
+    val shutter: @Composable () -> Unit = { HudPill(hud) { ShutterButton(video, recording, click, Modifier.padding(4.dp), enabled = !noSource) } }
     if (portrait) {
         // [ Photo ]  ( Shutter )  [ Video ] -- shutter dead-centre, mode buttons mirrored either side.
         Box(modifier.fillMaxWidth()) {
