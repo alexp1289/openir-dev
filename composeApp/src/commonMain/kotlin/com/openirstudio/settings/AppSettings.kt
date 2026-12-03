@@ -50,6 +50,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var showCenterSpot by boolPref("showCenterSpot", true)
     var showHotSpot by boolPref("showHotSpot", true)
     var showColdSpot by boolPref("showColdSpot", true)
+    /** Master switch for the auto hot / cold spot markers (the HUD "Spots" button). */
+    var showSpots by boolPref("showSpots", true)
     var showScaleBar by boolPref("showScaleBar", true)
     var showAverage by boolPref("showAverage", false)
     var preciseDecimals by boolPref("preciseDecimals", true)

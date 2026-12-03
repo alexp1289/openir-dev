@@ -64,7 +64,7 @@ internal fun renderSnapshot(
         drawRect(androidx.compose.ui.graphics.Color.Black)
         drawImage(img, dstOffset = IntOffset.Zero, dstSize = IntSize(w, h), filterQuality = FilterQuality.None)
         if (overlays) {
-            val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot, s.showColdSpot, s.showAverage, unitPx)
+            val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot && s.showSpots, s.showColdSpot && s.showSpots, s.showAverage, unitPx)
             drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
