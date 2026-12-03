@@ -43,12 +43,19 @@ class MainActivity : ComponentActivity() {
 
     /** Timestamped diagnostic log (+ crash handler) with non-identifying environment info. Never logs images or personal data. */
     private fun startDiagnostics() {
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+        val appResources = applicationContext.resources // not the Activity: no leak, still tracks rotation
+        DiagnosticLogger.headerProvider = {
+            listOf(
+                "Open IR Studio $version",
+                "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                "Device: ${Build.MANUFACTURER} ${Build.MODEL}",
+                "Screen orientation: ${orientationName(appResources.configuration)}",
+            )
+        }
         DiagnosticLogger.init(logStore)
         installCrashHandler()
-        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
         DiagnosticLogger.i("App", "Open IR Studio $version started")
-        DiagnosticLogger.i("App", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), device ${Build.MANUFACTURER} ${Build.MODEL}")
-        DiagnosticLogger.i("App", "Screen orientation: ${orientationName(resources.configuration)}")
     }
 
     private fun orientationName(c: Configuration) = when (c.orientation) {

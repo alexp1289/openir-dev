@@ -63,6 +63,12 @@ object DiagnosticLogger {
         return PREFIX + stamp(at, '-', '_', '-') + SUFFIX
     }
 
+    /**
+     * Environment header lines (app version, OS, device, screen orientation...) written at the very top of every new
+     * log file, before any event. Set by each platform before [init]; evaluated each time a file is created.
+     */
+    @Volatile var headerProvider: () -> List<String> = { emptyList() }
+
     /** Name of the file currently being written (null until the first line is logged). */
     val currentFileName: String? get() = lock.withLock { current }
 
@@ -72,7 +78,7 @@ object DiagnosticLogger {
         if (pending.isNotEmpty()) { val queued = pending.toList(); pending.clear(); queued.forEach(::write) }
     }
 
-    internal fun resetForTest() = lock.withLock { store = null; current = null; bytes = 0; pending.clear(); lastIssued = Instant.DISTANT_PAST; fileNameProvider = ::uniqueFileName }
+    internal fun resetForTest() = lock.withLock { store = null; current = null; bytes = 0; pending.clear(); lastIssued = Instant.DISTANT_PAST; fileNameProvider = ::uniqueFileName; headerProvider = { emptyList() } }
 
     fun i(tag: String, message: String) = log('I', tag, message, null)
     fun w(tag: String, message: String, t: Throwable? = null) = log('W', tag, message, t)
@@ -86,6 +92,7 @@ object DiagnosticLogger {
         val s = store
         val removed = if (s == null) 0 else s.listLogs().count { s.delete(it) }
         current = null; bytes = 0
+        if (s != null) runCatching { startNewFile(s) } // fresh file gets its header immediately
         removed
     }
 
@@ -101,14 +108,20 @@ object DiagnosticLogger {
         val s = store ?: run { if (pending.size < MAX_PENDING) pending += line; return }
         val text = line + "\n"
         val size = text.encodeToByteArray().size
-        var name = current
-        var created = false
-        if (name == null || bytes + size > MAX_FILE_BYTES) {
-            val next = fileNameProvider()
-            name = next; current = next; bytes = 0; created = true
-        }
+        if (current == null || bytes + size > MAX_FILE_BYTES) startNewFile(s)
+        val name = current ?: return
         if (s.append(name, text)) bytes += size
-        if (created) prune(s)
+    }
+
+    /** Creates the next log file, writes the environment header as its first lines, then prunes old files. */
+    private fun startNewFile(s: LogStore) {
+        val name = fileNameProvider()
+        current = name; bytes = 0
+        val header = runCatching { headerProvider() }.getOrDefault(emptyList())
+        // Always append (even an empty header) so the file exists before pruning counts it.
+        val text = if (header.isEmpty()) "" else header.joinToString("\n", postfix = "\n")
+        if (s.append(name, text)) bytes += text.encodeToByteArray().size
+        prune(s)
     }
 
     private fun prune(s: LogStore) {
