@@ -1,8 +1,8 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -16,7 +16,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -53,32 +56,34 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
     }
 
     Canvas(
-        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame) {
-            detectTapGestures(
-                onTap = { p ->
-                    val pl = plan ?: return@detectTapGestures; val f = frame ?: return@detectTapGestures
-                    if (pl.dst.contains(p)) {
-                        val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
-                        val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
-                        val (cx, cy) = clampSpotToVisible(x, y, pl.dst, size.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
-                        state.setUserSpot(cx, cy)
-                    }
-                },
-                onLongPress = { state.clearUserSpot() },
-            )
-        }.pointerInput(plan?.dst, frame) {
-            // Dragging moves S1 live, staying inside the image and clear of the scale bar.
-            detectDragGestures(onDragStart = { }, onDrag = { change, _ ->
-                val pl = plan ?: return@detectDragGestures; val f = frame ?: return@detectDragGestures
-                val p = change.position
-                if (pl.dst.contains(p)) {
-                    val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
-                    val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
-                    val (cx, cy) = clampSpotToVisible(x, y, pl.dst, size.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
-                    state.setUserSpot(cx, cy)
-                    change.consume()
+        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame, settings.showSpots, multiWindow) {
+            if (!settings.showSpots || multiWindow) return@pointerInput
+            // Never consumes events, so HUD reveal swipes / other handlers keep working; only a clean click or tap acts.
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val secondary = down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed
+                val primary = down.type != PointerType.Mouse || currentEvent.buttons.isPrimaryPressed
+                if (!secondary && !primary) return@awaitEachGesture
+                var ok = true
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (ev.changes.size > 1 || c.isConsumed || (c.position - down.position).getDistance() > viewConfiguration.touchSlop) { ok = false; break }
+                    if (!c.pressed) break
                 }
-            })
+                if (!ok) return@awaitEachGesture
+                val pl = plan ?: return@awaitEachGesture
+                val p = down.position
+                if (!pl.dst.contains(p)) return@awaitEachGesture
+                val cur = state.customSpot
+                if (secondary) { state.customSpot = null; return@awaitEachGesture }
+                if (cur != null) {
+                    val cp = Offset(pl.dst.left + cur.x * pl.dst.width, pl.dst.top + cur.y * pl.dst.height)
+                    if ((cp - p).getDistance() <= 28f * density) { state.customSpot = null; return@awaitEachGesture }
+                }
+                // Frame is already flip-corrected, so displayed position maps straight to normalised frame space.
+                state.customSpot = Offset(((p.x - pl.dst.left) / pl.dst.width).coerceIn(0f, 1f), ((p.y - pl.dst.top) / pl.dst.height).coerceIn(0f, 1f))
+            }
         },
     ) {
         drawRect(Color.Black)
@@ -90,6 +95,7 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
             rightReserve = reservePx)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
+        if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer) }
     }
 }
 
