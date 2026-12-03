@@ -42,6 +42,14 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var toast by mutableStateOf<String?>(null)
     /** The single custom spot, normalised (0..1) in displayed thermal-frame space (already flip-corrected); null = none. */
     var customSpot by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** Per-spot emissivity override for S1; null = follow the global surface setting. */
+    var customSpotEmissivity by mutableStateOf<Double?>(null)
+    /** Which surface-finish picker is open (null = closed). */
+    var surfacePicker by mutableStateOf<SurfaceTarget?>(null)
+    /** Emissivity currently in effect for S1. */
+    val spotEmissivity: Double get() = customSpotEmissivity ?: settings.environment.emissivity
+    fun placeCustomSpot(p: androidx.compose.ui.geometry.Offset) { customSpot = p; customSpotEmissivity = null }
+    fun dismissCustomSpot() { customSpot = null; customSpotEmissivity = null; if (surfacePicker == SurfaceTarget.SPOT) surfacePicker = null }
     /** Last time a genuine frame arrived (ms, from the frame pump); drives the NUC indicator. */
     var lastFrameMs by mutableStateOf(0L); private set
 
@@ -89,6 +97,12 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun celsius(raw: Int): Double {
         val f = frame ?: return 0.0
         return Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment).celsius(f.profile, f.gain, raw)
+    }
+
+    /** Like [celsius] but with S1's own emissivity. */
+    fun spotCelsius(raw: Int): Double {
+        val f = frame ?: return 0.0
+        return Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment.copy(emissivity = spotEmissivity)).celsius(f.profile, f.gain, raw)
     }
 
     /** Factory radiometry + emissivity/environment compensation, but no user calibration (input to the wizard). */
@@ -216,10 +230,12 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
-    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) customSpot = null }
+    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) dismissCustomSpot() }
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         val all = com.openirstudio.core.Palette.entries
         settings.palette = all[(settings.palette.ordinal + 1) % all.size]; render()
     }
 }
+
+enum class SurfaceTarget { GLOBAL, SPOT }

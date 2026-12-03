@@ -1,7 +1,7 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.background
-import com.openirstudio.core.Environment
+import com.openirstudio.core.SurfaceFinish
 import com.openirstudio.core.formatFixed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -236,20 +236,9 @@ private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
     ) { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
-/** Active surface type (emissivity) with a quick-pick popover for beginners; the last item opens full Calibration. */
+/** Top-bar surface-finish button; opens the 4-preset picker for the global/default view. */
 @Composable
 private fun SurfaceChip(state: StudioState, hud: HudController) {
-    var open by remember { mutableStateOf(false) }
-    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
-    val s = state.settings
-    val match = Environment.quickPresets.firstOrNull { kotlin.math.abs(it.third - s.emissivity) < 0.005 }
-    Box {
-        StatusChip("ε ${formatFixed(s.emissivity, 2)} ${match?.second ?: "Custom"}", false) { open = true }
-        DropdownMenu(open, { open = false }) {
-            Environment.quickPresets.forEach { (name, _, e) ->
-                DropdownMenuItem({ Text("$name  ·  ${formatFixed(e, 2)}") }, { s.emissivity = e; open = false })
-            }
-            DropdownMenuItem({ Text("Full calibration…") }, { open = false; state.screen = Screen.CALIBRATION })
-        }
-    }
+    val e = state.settings.environment.emissivity
+    StatusChip("Surface: " + (SurfaceFinish.match(e)?.short ?: "ε" + formatFixed(e, 2)), false) { state.surfacePicker = SurfaceTarget.GLOBAL }
 }
