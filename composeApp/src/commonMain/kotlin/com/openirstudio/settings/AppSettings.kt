@@ -60,6 +60,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var showAverage by boolPref("showAverage", false)
     var preciseDecimals by boolPref("preciseDecimals", true)
     var snapshotOverlays by boolPref("snapshotOverlays", true)
+    /** Pop up the Rename / Tag dialog right after a photo is taken or a video stops. */
+    var promptRename by boolPref("promptRename", false)
     var saveRawSidecar by boolPref("saveRawSidecar", false)
     var cleanView by boolPref("cleanView", false)
     var separateFolders by boolPref("separateFolders", false)

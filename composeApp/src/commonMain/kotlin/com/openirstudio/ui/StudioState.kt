@@ -22,7 +22,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 enum class Screen(val parentName: String?) {
-    LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"),
+    LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"), FILES("LIVE"),
     /** Settings → Diagnostics, and its two sub-pages. */
     DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS");
     /** Where Back / Escape / the top-bar arrow goes: one level up. */
@@ -40,6 +40,11 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var spanLo by mutableStateOf(0); private set
     var spanHi by mutableStateOf(1); private set
     var toast by mutableStateOf<String?>(null)
+    /** Capture currently open in the Rename / Tag dialog (Files screen or post-capture prompt). */
+    var renameTarget by mutableStateOf<com.openirstudio.platform.StoredFile?>(null)
+    /** Bumped whenever a capture is saved / renamed so the Files list reloads. */
+    var filesVersion by mutableStateOf(0)
+    private var recordingFileName: String? = null
     /** The single custom spot, normalised (0..1) in displayed thermal-frame space (already flip-corrected); null = none. */
     var customSpot by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     /** Per-spot emissivity override for S1; null = follow the global surface setting. */
@@ -185,6 +190,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
                 rad?.write(OirStream.header(prof))
                 overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@StudioState, a, img, w, h, measurer, density, overlays = true, withBar = bar) }) else null
                 recordElapsedMs = 0
+                recordingFileName = "$name.mp4"
                 recording = RecordingSession(enc, video, rad, prof.width, prof.height, up, scope)
             } finally { recordStarting = false }
         }
@@ -193,7 +199,18 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun stopRecording() {
         val r = recording ?: return
         recording = null; overlayRenderer = null
-        scope.launch { toast = r.finish() }
+        val saved = recordingFileName
+        scope.launch {
+            toast = r.finish()
+            filesVersion++
+            if (settings.promptRename && saved != null) promptRenameFor(saved)
+        }
+    }
+
+    /** Opens the Rename / Tag dialog for a just-saved capture (used by "Prompt to name after capture"). */
+    suspend fun promptRenameFor(fileName: String) {
+        val s = settings
+        services.storage.listCaptures(s.photoFolder, s.videoFolder, s.separateFolders).firstOrNull { it.name == fileName }?.let { renameTarget = it }
     }
 
     fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }

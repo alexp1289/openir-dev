@@ -131,6 +131,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Section("Photos & storage")
                 SwitchRow("Draw overlays + scale bar on photos", s.snapshotOverlays) { s.snapshotOverlays = it }
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
+                SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
                 SwitchRow("Separate photo and video folders", s.separateFolders) { s.separateFolders = it }
                 FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
                 if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO, s.separateFolders), onPickVideo) { s.videoFolder = null }

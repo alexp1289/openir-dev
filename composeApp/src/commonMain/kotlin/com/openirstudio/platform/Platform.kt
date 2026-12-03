@@ -42,6 +42,14 @@ interface StorageService {
     fun openFolder(location: String?, kind: FileKind, separate: Boolean = false): Boolean
     /** Opens a writable stream for streaming output such as video; the caller closes it. Null when unsupported. */
     suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean = false): StorageOutput? = null
+    /** Saved photos (.png) and videos (.mp4) in the save folder(s), newest first, with their `.meta.json` info loaded. */
+    suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean = false): List<StoredFile> = emptyList()
+    /**
+     * Renames [file] to [newBaseName] (extension preserved, companion .oir/.oirs/.meta.json files follow) and stores [meta].
+     * Never overwrites: returns [RenameResult.Exists] when the target name is taken.
+     */
+    suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+        RenameResult.Failed("Renaming is not supported here")
 }
 
 /** A streamed export target (e.g. a video file being muxed). [finish] publishes it, [abort] deletes it. */
