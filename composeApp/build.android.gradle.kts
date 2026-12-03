@@ -4,7 +4,7 @@ plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.kotlinCompose)
     alias(libs.plugins.composeMultiplatform)
-    id("com.android.application") version "8.7.3"
+    alias(libs.plugins.androidApplication)
 }
 
 

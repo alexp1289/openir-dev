@@ -22,4 +22,7 @@ val androidEnabled: Boolean = run {
     else System.getenv("ANDROID_HOME") != null || System.getenv("ANDROID_SDK_ROOT") != null ||
         file("local.properties").let { it.exists() && it.readText().contains("sdk.dir") }
 }
-if (androidEnabled) project(":composeApp").buildFileName = "build.android.gradle.kts"
+if (androidEnabled) {
+    rootProject.buildFileName = "build.android.gradle.kts"
+    project(":composeApp").buildFileName = "build.android.gradle.kts"
+}
