@@ -21,11 +21,11 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 | Open Folder (Android) | Tries Files / Documents UI directly on the active folder, then a Documents UI picker positioned there. |
 | Navigation | Android Back (and `Esc` on desktop) closes Settings / Calibration / the camera panel and returns to the live view. |
 | Spot S1 | Tap-to-place S1 is clamped to the visible image, clear of the scale bar; its label never overlaps the bar. |
-| **MP4 recording** | `● Record` (hotkey `R`) writes H.264 MP4 at the native 25 Hz: MediaCodec/MediaMuxer on Android, JavaCV/FFmpeg on Windows/Linux. One encoded frame per genuine sensor frame (real timestamps, no interpolation; NUC pauses show as a hold). Optional HUD overlay + scale bar in the video, optional synchronized radiometric stream (`.oirs`, raw 16-bit matrix per frame). Saved to the video folder (or the unified folder). Red `REC mm:ss` badge stays visible when the HUD hides. |
+| **MP4 recording** | The shutter's **Video** mode (hotkey `R`) writes H.264 MP4 at the native 25 Hz: MediaCodec/MediaMuxer on Android, JavaCV/FFmpeg on Windows/Linux. One encoded frame per genuine sensor frame (real timestamps, no interpolation; NUC pauses show as a hold). Optional HUD overlay + scale bar in the video, optional synchronized radiometric stream (`.oirs`, raw 16-bit matrix per frame). Saved to the video folder (or the unified folder). Red `REC mm:ss` badge stays visible when the HUD hides. |
 | **Temporal denoising** | Settings → Image quality: `Off` (default, raw zero-latency) / `Low (2-frame)` / `High (4-frame)`. Motion-gated per pixel and reset on scene change, NUC or gain change, so there is no ghosting. Snapshots' `.oir` and `.oirs` always store the unfiltered sensor data. |
-| **Calibration & emissivity** | Tools → *Calibration & emissivity…* (full-screen page). Presets: Matte Tape / PCB 0.95, Skin 0.98, Oxidized Metal 0.80, Bare Solder / Copper 0.15, or custom 0.01–1.00; reflected ambient, distance and humidity. Per camera **and** gain: manual offset, **1-point** and **2-point** wizards (reference temperature + capture on S1 or the centre), *Reset to factory defaults* (slope 1.0, offset 0.0). A `CAL` badge shows only while a non-default correction is active. |
-| **3D surface** | Tools → *3D surface view* (hotkey `3`): software-rendered elevation mesh from the native matrix with the active palette. Drag to orbit, pinch / wheel to zoom, double-tap to reset. |
-| **Visible-light overlay** | Tools → *Camera overlay…*: USB webcam (desktop, FFmpeg v4l2 / DirectShow) or device camera (Android, Camera2; the CAMERA permission is requested only when you first enable it). Picture-in-Picture window or alpha overlay, edge-only outline, mirror, opacity and X / Y / scale alignment sliders. |
+| **Calibration & emissivity** | HUD **Calibrate** button (full-screen page). Presets: Matte Tape / PCB 0.95, Skin 0.98, Oxidized Metal 0.80, Bare Solder / Copper 0.15, or custom 0.01–1.00; reflected ambient, distance and humidity. Per camera **and** gain: manual offset, **1-point** and **2-point** wizards (reference temperature + capture on S1 or the centre), *Reset to factory defaults* (slope 1.0, offset 0.0). A `CAL` badge shows only while a non-default correction is active. |
+| **3D surface** | HUD **3D View** button (hotkey `3`): software-rendered elevation mesh from the native matrix with the active palette. Drag to orbit, pinch / wheel to zoom, double-tap to reset. |
+| **Visible-light overlay** | Settings → *Camera overlay & alignment…*: USB webcam (desktop, FFmpeg v4l2 / DirectShow) or device camera (Android, Camera2; the CAMERA permission is requested only when you first enable it). Picture-in-Picture window or alpha overlay, edge-only outline, mirror, opacity and X / Y / scale alignment sliders. |
 | **Profiles** | Settings → *Export profile* writes every setting (including per-camera calibration) to a `.json` in your save folder; *Import profile* restores it. |
 | **Windows USB helper** | Settings → *USB driver helper…* checks whether the camera uses WinUSB, can bind it with a bundled `wdi-simple.exe` (UAC prompt) or points you to Zadig, and can restore the factory driver. |
 
@@ -36,6 +36,8 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 | `R` | Start / stop recording | | `P` | Next palette |
 | `N` | NUC shutter | | `H` | Hide / show HUD |
 | `3` | 2D / 3D view | | `Esc` | Back to live view |
+
+**Shutter:** a Photo | Video toggle plus a camera-style shutter button (centred under the viewport in portrait, in the right-hand rail in landscape). Photo: ring + solid disc, flashes on capture. Video: red dot; while recording it morphs into a stop square with a live `MM:SS` badge and the toggle is locked.
 
 Touch: tap = place S1, long-press = remove S1, any touch wakes the HUD.
 

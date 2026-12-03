@@ -104,7 +104,7 @@ private fun Studio(state: StudioState) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     fun record() { state.toggleRecording(measurer, density) }
-    fun snap() { state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
+    fun snap() { state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
     fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
     fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders)) state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders) }
 
@@ -146,6 +146,7 @@ private fun Studio(state: StudioState) {
         if (s.cleanView) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
+        FlashOverlay(state.flashCount)
         if (state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
         if (state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
@@ -195,4 +196,14 @@ private fun RecordingBadge(elapsedMs: Long, modifier: Modifier = Modifier) {
 private fun CorrectionBadge(modifier: Modifier, calibrationOnly: Boolean) {
     Text(if (calibrationOnly) "CAL" else "CAL · ENV", modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         color = Color(0xFFFFD54F), fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+}
+
+/** Brief white flash after a still capture. Never intercepts input. */
+@Composable
+private fun FlashOverlay(count: Int) {
+    val a = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(count) {
+        if (count > 0) { a.snapTo(0.55f); a.animateTo(0f, androidx.compose.animation.core.tween(220)) }
+    }
+    if (a.value > 0.01f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = a.value)))
 }

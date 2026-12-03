@@ -123,6 +123,10 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
                 if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO, s.separateFolders), onPickVideo) { s.videoFolder = null }
 
+                if (state.visible.available) {
+                    Section("Visible-light camera")
+                    OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text("Camera overlay & alignment…") }
+                }
                 Section("Calibration & profile")
                 OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibration, emissivity & wizard…") }
                 Text("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

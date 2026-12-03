@@ -64,6 +64,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var allFilesPrompted by boolPref("allFilesPrompted", false)
     /** Temporal denoising: strictly OFF by default so the raw 25 Hz zero-latency path is untouched. */
     var denoise by enumPref("denoise", com.openirstudio.core.DenoiseMode.OFF)
+    /** Shutter mode: false = Photo, true = Video. */
+    var captureVideo by boolPref("captureVideo", false)
     var recordOverlay by boolPref("recordOverlay", true)
     var recordRadiometric by boolPref("recordRadiometric", false)
     var gainHigh by boolPref("gainHigh", true)

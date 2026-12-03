@@ -37,7 +37,9 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
         settings.scalingMode, sharpener != null,
     ) else null
     onPlan(plan)
-    val reservePx = if (settings.showScaleBar) 96f * density else 0f
+    // Scale bar (and, in landscape, the shutter rail) sit at the right edge: spot labels / S1 stay clear of them.
+    val landscape = viewSize.width > viewSize.height
+    val reservePx = if (settings.showScaleBar) (if (landscape) 200f else 96f) * density else if (landscape) 104f * density else 0f
     // Re-clamp an existing S1 (e.g. after rotation, or enabling the scale bar) so it never sits under the bar.
     LaunchedEffect(plan?.dst, reservePx, settings.userSpotX) {
         val pl = plan ?: return@LaunchedEffect; val f = frame ?: return@LaunchedEffect

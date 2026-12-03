@@ -41,6 +41,8 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Interactive 3D elevation surface replaces the flat thermal canvas while true. */
     var view3d by mutableStateOf(false)
+    /** Incremented on every still capture; drives the brief shutter-flash feedback. */
+    var flashCount by mutableStateOf(0)
     /** Alignment panel for the visible-light camera overlay (floats over the live view). */
     var pipPanelOpen by mutableStateOf(false)
     val visible = VisibleCameraController(this)

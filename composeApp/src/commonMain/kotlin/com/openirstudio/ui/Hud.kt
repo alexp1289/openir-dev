@@ -133,41 +133,46 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
         }
 
-        // Bottom: full-width rectangular action bar; one row in landscape, two rows in portrait.
-        var toolsOpen by remember { mutableStateOf(false) }
+        // Bottom: full-width rectangular action bar. Capture lives in the shutter cluster, so these nine
+        // controls share the bar evenly (one row on wide screens, balanced rows on phones).
         val prof = status.profile
         val actions = buildList<Triple<String, Boolean, () -> Unit>> {
-            add(Triple("Snap Photo", false, onSnap))
-            if (state.services.videoEncoder != null) add(Triple(if (state.recording != null) "■ Stop" else "● Record", state.recording != null, onRecord))
+            add(Triple("Calibrate", false) { state.screen = Screen.CALIBRATION })
+            add(Triple("3D View", state.view3d) { state.view3d = !state.view3d })
             add(Triple(if (s.spanLocked) "Span Locked" else "Lock Span", s.spanLocked) { state.toggleSpanLock() })
             if (prof?.supportsShutter == true) add(Triple("NUC", false) { state.triggerShutter() })
             if (prof != null && prof.gainModes.size > 1) add(Triple(if (s.gainHigh) "High Gain" else "Low Gain", false) { state.setGain(!s.gainHigh) })
             add(Triple("Save Folder", false, onPickFolder))
             add(Triple("Open Folder", false, onOpenFolder))
             add(Triple("Settings", false, onOpenSettings))
-            add(Triple("Tools", toolsOpen) { toolsOpen = true })
             add(Triple("Hide HUD", false) { s.cleanView = true })
         }
-        // Compact phones get shorter rows so labels never clip; wider screens use two rows (or one on desktop).
         val perRow = if (maxWidth < 400.dp) 4 else 5
-        val rows = if (narrow) actions.chunked(perRow) else listOf(actions)
+        val rowCount = if (narrow) (actions.size + perRow - 1) / perRow else 1
+        val rows = actions.chunked((actions.size + rowCount - 1) / rowCount) // balanced: 9 -> 5+4 or 3+3+3
+        val rowSize = rows.first().size
+        val barHeight = (rows.size * 46 + 16).dp
         HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { (label, sel, click) ->
-                            Box(Modifier.weight(1f)) {
-                                HudButton(label, Modifier.fillMaxWidth(), selected = sel, compact = true, onClick = click)
-                                if (label == "Tools") ToolsMenu(state, hud, toolsOpen) { toolsOpen = false }
-                            }
-                        }
+                        row.forEach { (label, sel, click) -> HudButton(label, Modifier.weight(1f), selected = sel, compact = true, onClick = click) }
+                        repeat(rowSize - row.size) { Spacer(Modifier.weight(1f)) } // keep cell widths identical in a short last row
                     }
                 }
             }
         }
-        // Right edge: temperature scale bar (clear of the stacked top containers on narrow screens)
+
+        // Shutter: centred under the viewport in portrait, centred in the right-hand rail in landscape.
+        val shutterBlock = 92.dp
+        if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
+        else ShutterCluster(state, hud, false, onSnap, onRecord, Modifier.align(Alignment.CenterEnd))
+
+        // Right edge: temperature scale bar (clear of the stacked top containers, and of the shutter rail in landscape)
         if (s.showScaleBar) {
-            HudPill(hud, Modifier.align(Alignment.CenterEnd).padding(top = if (narrow) 140.dp else 64.dp, bottom = if (narrow) (rows.size * 46 + 24).dp else if (portrait) 120.dp else 72.dp).heightIn(max = 360.dp)) {
+            HudPill(hud, Modifier.align(Alignment.CenterEnd)
+                .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
+                .heightIn(max = 360.dp)) {
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
@@ -175,7 +180,6 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                 }
             }
         }
-
     }
 }
 
@@ -211,16 +215,5 @@ fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
     Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
-    }
-}
-
-/** Extra views: 3D surface, visible-light camera overlay and the calibration page. */
-@Composable
-private fun ToolsMenu(state: StudioState, hud: HudController, open: Boolean, onDismiss: () -> Unit) {
-    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
-    DropdownMenu(open, onDismiss) {
-        DropdownMenuItem({ Text(if (state.view3d) "2D thermal view" else "3D surface view") }, { state.view3d = !state.view3d; onDismiss() })
-        if (state.visible.available) DropdownMenuItem({ Text("Camera overlay…") }, { state.pipPanelOpen = true; onDismiss() })
-        DropdownMenuItem({ Text("Calibration & emissivity…") }, { state.screen = Screen.CALIBRATION; onDismiss() })
     }
 }
