@@ -1,0 +1,96 @@
+package com.openirstudio.device
+
+import com.openirstudio.protocol.ThermalMasterProtocol as P
+import kotlinx.coroutines.delay
+
+/** Driver for Thermal Master P3 / P1. All vendor-specific protocol handling lives here. */
+class ThermalMasterDriver(
+    private val connection: UsbConnection,
+    override val profile: CameraDeviceProfile,
+) : ThermalCameraDriver {
+    private val w = profile.width
+    private val h = profile.height
+    private val payload = P.frameBytes(w, h)
+    private val total = payload + 2 * P.MARKER_SIZE          // start marker + pixels + end marker
+    private val frameBuf = ByteArray(total)
+    private val chunk = ByteArray(P.BULK_CHUNK)
+    private var gain = GainMode.HIGH
+    private var serial = 0L
+    private var consecutiveTimeouts = 0
+
+    // ---- command / status / response helpers (control transfers share one state machine; keep serial) ----
+    private fun send(cmd: ByteArray) {
+        check(connection.controlTransfer(P.REQ_TYPE_OUT_INTERFACE, P.REQ_SEND_COMMAND, 0, P.INTERFACE_CONTROL, cmd, cmd.size, 1000) >= 0) { "command write failed" }
+        status()
+    }
+    private fun status() { connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, ByteArray(1), 1, 1000) }
+    private fun read(cmd: ByteArray, length: Int): ByteArray {
+        send(cmd)
+        val out = ByteArray(length)
+        connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_RESPONSE, 0, P.INTERFACE_CONTROL, out, length, 1000)
+        status()
+        return out
+    }
+
+    override suspend fun open() {
+        if (!connection.claimInterface(P.INTERFACE_CONTROL) || !connection.claimInterface(P.INTERFACE_STREAM)) {
+            throw UsbIoException("Could not claim camera interfaces")
+        }
+        read(P.readRegister(P.REG_MODEL, 30), 30)       // identify (also wakes the command channel)
+        read(P.startStream(), 1)                        // initial start
+        delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
+        connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)
+        connection.controlTransfer(P.REQ_TYPE_OUT_DEVICE, P.REQ_START_STREAM_INTERFACE, 0, P.START_STREAM_INDEX, null, 0, 1000)
+        delay(P.DELAY_CAMERA_READY_MS)
+        connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
+        read(P.startStream(), 1)                        // final start
+    }
+
+    override suspend fun readFrame(): ThermalFrame? {
+        var pos = 0
+        var resynced = false
+        while (pos < total) {
+            val n = connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 1000)
+            if (n == UsbConnection.TIMEOUT) {
+                if (++consecutiveTimeouts >= 5) throw UsbIoException("Camera stopped sending frames")
+                continue
+            }
+            if (n < 0) throw UsbIoException("USB read error $n")
+            consecutiveTimeouts = 0
+            if (n == 0) continue
+            val end = pos + n
+            // A frame ends with a short 12-byte transfer. Anything inconsistent (e.g. the partial duplicate
+            // emitted right after a shutter click) is discarded and we re-synchronise on the next frame.
+            if ((n == P.MARKER_SIZE && end < total) || (end >= total && n != P.MARKER_SIZE) || end > total) {
+                pos = 0; resynced = true; continue
+            }
+            chunk.copyInto(frameBuf, pos, 0, n)
+            pos = end
+        }
+        if (le32(frameBuf, P.CNT1_OFFSET) != le32(frameBuf, total - P.MARKER_SIZE + P.CNT1_OFFSET)) return null
+        if (resynced) return null // first complete frame after a shutter resync is dropped to stay glitch-free
+        val raw = IntArray(w * h)
+        val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
+        for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
+        return ThermalFrame(profile, gain, raw, serial++)
+    }
+
+    private fun le32(b: ByteArray, o: Int) =
+        (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
+
+    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain }
+    override suspend fun triggerShutter() { send(P.shutter()) }
+
+    override fun close() {
+        runCatching { connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_IDLE) }
+        runCatching { connection.close() }
+    }
+
+    companion object {
+        fun profileFor(productId: Int): CameraDeviceProfile? = when (productId) {
+            P.PRODUCT_ID_P3 -> CameraDeviceProfile.ThermalMasterP3
+            P.PRODUCT_ID_P1 -> CameraDeviceProfile.ThermalMasterP1
+            else -> null
+        }
+    }
+}

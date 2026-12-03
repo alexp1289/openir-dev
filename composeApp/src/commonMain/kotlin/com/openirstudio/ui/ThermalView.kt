@@ -1,0 +1,77 @@
+package com.openirstudio.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import com.openirstudio.core.Palette
+import com.openirstudio.platform.createGpuSharpener
+
+/** Full-bleed, 4:3-locked (sensor aspect) thermal canvas with display-aware upscaling and overlays. */
+@Composable
+fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (ScalePlan?) -> Unit = {}) {
+    val settings = state.settings
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current.density
+    val sharpener = remember { runCatching { createGpuSharpener() }.getOrNull() }
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    val frame = state.frame
+    val plan = if (frame != null && viewSize.width > 0) planScale(
+        viewSize.width.toFloat(), viewSize.height.toFloat(), density, frame.profile.width, frame.profile.height,
+        settings.scalingMode, sharpener != null,
+    ) else null
+    onPlan(plan)
+
+    Canvas(
+        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(plan?.dst, frame) {
+            detectTapGestures(
+                onTap = { p ->
+                    val pl = plan ?: return@detectTapGestures; val f = frame ?: return@detectTapGestures
+                    if (pl.dst.contains(p)) {
+                        val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
+                        val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
+                        state.setUserSpot(x, y)
+                    }
+                },
+                onLongPress = { state.clearUserSpot() },
+            )
+        },
+    ) {
+        drawRect(Color.Black)
+        val img = state.image
+        val a = state.analysis
+        if (img == null || plan == null || a == null) return@Canvas
+        drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+        val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot, settings.showColdSpot, settings.showAverage, density)
+        drawMarkers(a, plan.dst, style, state::celsius, measurer)
+    }
+}
+
+private fun DrawScope.drawThermal(img: androidx.compose.ui.graphics.ImageBitmap, plan: ScalePlan, gpuBrush: (() -> androidx.compose.ui.graphics.Brush?)?) {
+    val dstOffset = IntOffset(plan.dst.left.toInt(), plan.dst.top.toInt())
+    val dstSize = IntSize(plan.dst.width.toInt(), plan.dst.height.toInt())
+    if (plan.tier == UpscaleTier.GPU && gpuBrush != null) {
+        val brush = runCatching { gpuBrush() }.getOrNull()
+        if (brush != null) {
+            drawRect(brush, plan.dst.topLeft, plan.dst.size)
+            return
+        }
+    }
+    val quality = if (plan.tier == UpscaleTier.NEAREST) FilterQuality.None else FilterQuality.High
+    drawImage(img, dstOffset = dstOffset, dstSize = dstSize, filterQuality = quality)
+}

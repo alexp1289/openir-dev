@@ -1,0 +1,40 @@
+package com.openirstudio.platform
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.CompletableDeferred
+
+/** Storage Access Framework tree picker: browse internal storage, SD cards and USB OTG drives; create folders. */
+class SafFolderPicker(private val activity: ComponentActivity) : FolderPicker {
+    private var pending: CompletableDeferred<Uri?>? = null
+    private val launcher = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            // Persist access across app restarts and device reboots.
+            runCatching {
+                activity.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+        }
+        pending?.complete(uri)
+    }
+
+    override suspend fun pickFolder(): String? {
+        val d = CompletableDeferred<Uri?>()
+        pending = d
+        launcher.launch(null)
+        return d.await()?.toString()
+    }
+}
+
+object AndroidServices {
+    /** Must be called from Activity.onCreate (registers the SAF picker before the Activity starts). */
+    fun create(activity: ComponentActivity) = PlatformServices(
+        usb = AndroidUsbTransport(activity.applicationContext),
+        storage = AndroidStorage(activity.applicationContext),
+        folderPicker = SafFolderPicker(activity),
+        capabilities = PlatformCapabilities(dynamicColor = dynamicColorSupported, brightnessBoost = true),
+    )
+}
