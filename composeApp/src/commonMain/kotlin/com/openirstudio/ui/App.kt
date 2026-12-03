@@ -4,6 +4,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -97,6 +101,7 @@ private fun Studio(state: StudioState) {
     LaunchedEffect(state.toast) { if (state.toast != null) { delay(3200); state.toast = null } }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    fun record() { state.toggleRecording(measurer, density) }
     fun snap() { state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
     fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
     fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders)) state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders) }
@@ -118,6 +123,7 @@ private fun Studio(state: StudioState) {
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> { snap(); true }
+                    Key.R -> { record(); true }
                     Key.P -> { state.nextPalette(); true }
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true }
@@ -131,12 +137,13 @@ private fun Studio(state: StudioState) {
         ThermalView(state)
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onOpenSettings = { state.screen = Screen.SETTINGS }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
             }
         }
         if (s.cleanView) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
+        if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
     when (state.screen) {
@@ -164,4 +171,15 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
         confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
         dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
     )
+}
+
+/** Red recording indicator + timer. Stays visible even when the HUD has auto-hidden. */
+@Composable
+private fun RecordingBadge(elapsedMs: Long, modifier: Modifier = Modifier) {
+    val total = elapsedMs / 1000
+    val text = "${(total / 60).toString().padStart(2, '0')}:${(total % 60).toString().padStart(2, '0')}"
+    Row(modifier.background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(Color(0xFFFF2D2D), CircleShape))
+        Text("  REC $text", color = Color.White, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    }
 }

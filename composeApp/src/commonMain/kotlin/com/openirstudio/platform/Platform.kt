@@ -8,7 +8,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.openirstudio.device.UsbTransport
 
-enum class FileKind { PHOTO, RAW, VIDEO, DATA }
+/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). */
+enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA }
 
 sealed interface SaveResult {
     data class Saved(val description: String) : SaveResult
@@ -31,9 +32,9 @@ interface StorageService {
 /** A streamed export target (e.g. a video file being muxed). [finish] publishes it, [abort] deletes it. */
 interface StorageOutput {
     val description: String
-    /** Platform file handle usable by encoders (java.io.File path on desktop, null on Android). */
+    /** Filesystem path when the target is a plain file (desktop encoders write it directly); null otherwise. */
     val filePath: String?
-    val stream: java.io.OutputStream
+    fun write(bytes: ByteArray, offset: Int = 0, length: Int = bytes.size)
     fun finish()
     fun abort()
 }
@@ -62,7 +63,19 @@ class PlatformServices(
     val capabilities: PlatformCapabilities,
     val installUsbPermissions: (suspend () -> String)? = null,
     val allFilesAccess: AllFilesAccess? = null,
+    /** Hardware-accelerated H.264/MP4 encoder factory (MediaCodec on Android, FFmpeg on desktop). */
+    val videoEncoder: (() -> VideoEncoder)? = null,
 )
+
+/** Streaming H.264 MP4 writer. Frames carry real capture timestamps: no interpolation or duplicated frames. */
+interface VideoEncoder {
+    /** [width]/[height] must be even. Throws if the encoder cannot be started. */
+    fun start(width: Int, height: Int, fps: Int, output: StorageOutput)
+    fun addFrame(argb: IntArray, ptsUs: Long)
+    /** Flushes the encoder and finalises the file. */
+    fun finish()
+    fun abort()
+}
 
 /** Material 3 colour scheme: dynamic (Material You) on Android 12+, static M3 elsewhere. */
 @Composable expect fun platformColorScheme(dark: Boolean, dynamic: Boolean): ColorScheme

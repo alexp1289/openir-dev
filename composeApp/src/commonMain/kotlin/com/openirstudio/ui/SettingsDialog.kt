@@ -105,6 +105,14 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Text("Auto-hide controls after", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
                 ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
 
+                Section("Image quality")
+                Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                ChoiceRow(com.openirstudio.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
+
+                Section("Video recording")
+                SwitchRow("Draw HUD overlays + scale bar in video", s.recordOverlay) { s.recordOverlay = it }
+                SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
+
                 Section("Photos & storage")
                 SwitchRow("Draw overlays + scale bar on photos", s.snapshotOverlays) { s.snapshotOverlays = it }
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }

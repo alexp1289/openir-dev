@@ -37,5 +37,6 @@ object AndroidServices {
         folderPicker = SafFolderPicker(activity),
         capabilities = PlatformCapabilities(dynamicColor = dynamicColorSupported, brightnessBoost = true),
         allFilesAccess = AndroidAllFilesAccess(activity.applicationContext),
+        videoEncoder = { AndroidVideoEncoder() },
     )
 }

@@ -37,6 +37,12 @@ kotlin {
                 implementation(libs.coroutines.swing)
                 implementation(libs.usb4java)
                 implementation(libs.filekit.core)
+                // MP4 / H.264 recording on Windows + Linux (FFmpeg natives for those two platforms only).
+                implementation(libs.javacv)
+                implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:linux-x86_64")
+                implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:windows-x86_64")
+                implementation("org.bytedeco:javacpp:${libs.versions.javacv.get()}:linux-x86_64")
+                implementation("org.bytedeco:javacpp:${libs.versions.javacv.get()}:windows-x86_64")
             }
         }
     }

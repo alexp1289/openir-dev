@@ -8,6 +8,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.openirstudio.core.Analyzer
 import com.openirstudio.core.FrameAnalysis
 import com.openirstudio.core.Radiometry
+import com.openirstudio.core.TemporalDenoiser
+import com.openirstudio.platform.FileKind
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Density
 import com.openirstudio.device.CameraManager
 import com.openirstudio.device.GainMode
 import com.openirstudio.device.ThermalFrame
@@ -41,6 +45,15 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var allFilesGranted by mutableStateOf(services.allFilesAccess?.isGranted() ?: true); private set
     fun refreshPermissions() { allFilesGranted = services.allFilesAccess?.isGranted() ?: true }
 
+    /** Latest genuine (unfiltered) sensor frame: raw sidecars and the radiometric stream always read from this. */
+    var rawFrame: ThermalFrame? = null; private set
+    private val denoiser = TemporalDenoiser()
+
+    var recording by mutableStateOf<RecordingSession?>(null); private set
+    var recordElapsedMs by mutableStateOf(0L); private set
+    private var recordStarting = false
+    private var overlayRenderer: ((FrameAnalysis, ImageBitmap) -> IntArray)? = null
+
     private var argb = IntArray(0)
     private var smoothLo = 0.0
     private var smoothHi = 0.0
@@ -50,7 +63,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun updateNuc(nowMs: Long) { nucActive = frame != null && nowMs - lastFrameMs > 150 }
 
     fun start() = camera.start(scope)
-    fun stop() = camera.stop()
+    fun stop() { stopRecording(); camera.stop() }
 
     fun celsius(raw: Int): Double {
         val f = frame ?: return 0.0
@@ -58,8 +71,13 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
-    fun consume(f: ThermalFrame, nowMs: Long) {
+    fun consume(raw: ThermalFrame, nowMs: Long) {
+        // A NUC pause or gain change invalidates the averaging history (no ghosting across the shutter).
+        if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
+        rawFrame = raw
+        val depth = settings.denoise.frames
+        val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
         val a = Analyzer.analyze(f, spot)
         if (!settings.spanLocked) {
@@ -72,7 +90,55 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         }
         frame = f; analysis = a
         render()
+        recording?.let { feedRecording(it, raw, a, nowMs) }
     }
+
+    private fun feedRecording(r: RecordingSession, raw: ThermalFrame, a: FrameAnalysis, nowMs: Long) {
+        if (r.startMs < 0) r.startMs = nowMs
+        val img = image ?: return
+        val renderer = overlayRenderer
+        val pixels = if (renderer != null) renderer(a, img) else argb.copyOf()
+        r.offer(RecordingSession.Pending(pixels, renderer == null, (nowMs - r.startMs) * 1000, if (settings.recordRadiometric) raw.raw else null, raw.gain))
+        recordElapsedMs = nowMs - r.startMs
+    }
+
+    /** Starts an H.264 MP4 (hardware accelerated where available), 1 encoded frame per genuine sensor frame. */
+    fun startRecording(measurer: TextMeasurer, density: Density) {
+        if (recording != null || recordStarting) return
+        val factory = services.videoEncoder ?: run { toast = "Video recording is not available on this device"; return }
+        val f = rawFrame ?: run { toast = "No frame yet"; return }
+        recordStarting = true
+        scope.launch {
+            try {
+                val s = settings; val prof = f.profile
+                val up = 3
+                val w = prof.width * up; val h = prof.height * up
+                val overlays = s.recordOverlay
+                val bar = overlays && s.showScaleBar
+                val barW = if (bar) (w * 0.16f).toInt() and 1.inv() else 0
+                val name = timestampName()
+                val loc = if (s.separateFolders) s.videoFolder else s.photoFolder
+                val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4", s.separateFolders)
+                    ?: run { toast = "Cannot create video file in the save folder"; return@launch }
+                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream", s.separateFolders) else null
+                val enc = factory()
+                try { enc.start(w + barW, h, prof.nativeFps, video) }
+                catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
+                rad?.write(OirStream.header(prof))
+                overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@StudioState, a, img, w, h, measurer, density, overlays = true, withBar = bar) }) else null
+                recordElapsedMs = 0
+                recording = RecordingSession(enc, video, rad, prof.width, prof.height, up, scope)
+            } finally { recordStarting = false }
+        }
+    }
+
+    fun stopRecording() {
+        val r = recording ?: return
+        recording = null; overlayRenderer = null
+        scope.launch { toast = r.finish() }
+    }
+
+    fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }
 
     fun toggleSpanLock() { settings.spanLocked = !settings.spanLocked }
 

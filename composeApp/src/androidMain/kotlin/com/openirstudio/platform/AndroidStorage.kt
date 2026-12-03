@@ -36,6 +36,8 @@ class AndroidStorage(private val context: Context) : StorageService {
         return File(root, if (kind == FileKind.VIDEO) "Videos" else "Photos")
     }
 
+    private fun isVideoFolder(kind: FileKind) = kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA
+
     private fun mediaStoreLabel(kind: FileKind) = when (kind) {
         FileKind.PHOTO -> "Pictures/OpenIR"
         FileKind.VIDEO -> "Movies/OpenIR"
@@ -43,7 +45,7 @@ class AndroidStorage(private val context: Context) : StorageService {
     }
 
     override fun defaultFolderLabel(kind: FileKind, separate: Boolean) =
-        if (hasAllFiles()) rootDir(if (kind == FileKind.RAW || kind == FileKind.DATA) FileKind.PHOTO else kind, separate).path
+        if (hasAllFiles()) rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate).path
         else mediaStoreLabel(kind)
 
     override fun describe(location: String?, kind: FileKind, separate: Boolean): String {
@@ -78,7 +80,7 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun writeDefault(kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): String {
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(if (kind == FileKind.RAW || kind == FileKind.DATA) FileKind.PHOTO else kind, separate)
+                val dir = rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 f.writeBytes(bytes)
@@ -129,14 +131,14 @@ class AndroidStorage(private val context: Context) : StorageService {
                 require(dir != null && dir.exists() && dir.canWrite()) { "Save folder not accessible" }
                 val file = dir.createFile(mime, fileName) ?: error("Cannot create file")
                 val pfd = context.contentResolver.openFileDescriptor(file.uri, "rw") ?: error("Cannot open output")
-                AndroidStorageOutput("${dir.name ?: "folder"}/${file.name ?: fileName}", null, pfd) { runCatching { file.delete() } }
+                AndroidStorageOutput("${dir.name ?: "folder"}/${file.name ?: fileName}", null, pfd, onAbort = { runCatching { file.delete() } })
             }
             if (r.isSuccess) return r.getOrThrow()
         }
         // 2) root /OpenIR with All Files Access
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(if (kind == FileKind.VIDEO) FileKind.VIDEO else FileKind.PHOTO, separate)
+                val dir = rootDir(if (isVideoFolder(kind)) FileKind.VIDEO else FileKind.PHOTO, separate)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
@@ -211,8 +213,9 @@ class AndroidStorageOutput(
     private val onAbort: () -> Unit,
     private val onFinish: () -> Unit = {},
 ) : StorageOutput {
-    override val stream: OutputStream by lazy { ParcelFileDescriptor.AutoCloseOutputStream(pfd) }
-    override fun finish() { runCatching { pfd.close() }; onFinish() }
+    private val stream: OutputStream by lazy { ParcelFileDescriptor.AutoCloseOutputStream(pfd) }
+    override fun write(bytes: ByteArray, offset: Int, length: Int) = stream.write(bytes, offset, length)
+    override fun finish() { runCatching { stream.flush() }; runCatching { pfd.close() }; onFinish() }
     override fun abort() { runCatching { pfd.close() }; onAbort() }
 }
 

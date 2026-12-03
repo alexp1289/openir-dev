@@ -43,15 +43,19 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
     val png = withContext(Dispatchers.Default) { encodePng(w, h, pixels) }
     val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png, s.separateFolders)
     if (res is SaveResult.Saved && s.saveRawSidecar) {
-        val oir = OirFile.encode(a.frame.profile, a.frame.gain, a.frame.raw)
+        val rf = state.rawFrame ?: a.frame // always the genuine, unfiltered sensor matrix
+        val oir = OirFile.encode(rf.profile, rf.gain, rf.raw)
         state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir, s.separateFolders)
     }
     return res
 }
 
-private fun renderSnapshot(state: StudioState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density): IntArray {
+internal fun renderSnapshot(
+    state: StudioState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density,
+    overlays: Boolean = state.settings.snapshotOverlays, withBar: Boolean = overlays && state.settings.showScaleBar,
+): IntArray {
     val s = state.settings
-    val barW = if (s.snapshotOverlays && s.showScaleBar) (w * 0.16f).toInt() else 0
+    val barW = if (withBar) (w * 0.16f).toInt() and 1.inv() else 0 // even width: required by H.264 for video frames
     val total = IntSize(w + barW, h)
     val out = ImageBitmap(total.width, total.height)
     val scope = CanvasDrawScope()
@@ -59,7 +63,7 @@ private fun renderSnapshot(state: StudioState, a: FrameAnalysis, img: ImageBitma
     scope.draw(density, LayoutDirection.Ltr, Canvas(out), Size(total.width.toFloat(), total.height.toFloat())) {
         drawRect(androidx.compose.ui.graphics.Color.Black)
         drawImage(img, dstOffset = IntOffset.Zero, dstSize = IntSize(w, h), filterQuality = FilterQuality.None)
-        if (s.snapshotOverlays) {
+        if (overlays) {
             val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot, s.showColdSpot, s.showAverage, unitPx)
             drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
             if (barW > 0) {

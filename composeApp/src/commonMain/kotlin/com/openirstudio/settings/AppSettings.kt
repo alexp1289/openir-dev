@@ -49,6 +49,10 @@ class AppSettings(private val store: Settings = Settings()) {
     var videoFolder by strPref("videoFolder")
     /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */
     var allFilesPrompted by boolPref("allFilesPrompted", false)
+    /** Temporal denoising: strictly OFF by default so the raw 25 Hz zero-latency path is untouched. */
+    var denoise by enumPref("denoise", com.openirstudio.core.DenoiseMode.OFF)
+    var recordOverlay by boolPref("recordOverlay", true)
+    var recordRadiometric by boolPref("recordRadiometric", false)
     var gainHigh by boolPref("gainHigh", true)
     var spanLocked by boolPref("spanLocked", false)
     var userSpotX by intPref("userSpotX", -1)

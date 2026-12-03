@@ -85,7 +85,7 @@ fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = 
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
 @Composable
-fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
+fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
     val s = state.settings
     val status by state.camera.status.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
@@ -148,6 +148,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onOpenSettin
         val prof = status.profile
         val actions = buildList<Triple<String, Boolean, () -> Unit>> {
             add(Triple("Snap Photo", false, onSnap))
+            if (state.services.videoEncoder != null) add(Triple(if (state.recording != null) "■ Stop" else "● Record", state.recording != null, onRecord))
             add(Triple(if (s.spanLocked) "Span Locked" else "Lock Span", s.spanLocked) { state.toggleSpanLock() })
             if (prof?.supportsShutter == true) add(Triple("NUC", false) { state.triggerShutter() })
             if (prof != null && prof.gainModes.size > 1) add(Triple(if (s.gainHigh) "High Gain" else "Low Gain", false) { state.setGain(!s.gainHigh) })

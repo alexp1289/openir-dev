@@ -14,6 +14,7 @@ object DesktopServices {
         storage = DesktopStorage(),
         folderPicker = DesktopFolderPicker(),
         capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux),
+        videoEncoder = { DesktopVideoEncoder() },
         installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
     )
 
@@ -33,7 +34,7 @@ SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
 class DesktopStorage : StorageService {
     private fun defaultDir(kind: FileKind): File {
         val home = File(System.getProperty("user.home"))
-        return if (kind == FileKind.VIDEO) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
+        return if (kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
     }
     private fun dir(location: String?, kind: FileKind) = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
 
@@ -48,8 +49,9 @@ class DesktopStorage : StorageService {
                 object : StorageOutput {
                     override val description = f.path
                     override val filePath: String? = f.path
-                    override val stream: java.io.OutputStream by lazy { f.outputStream() }
-                    override fun finish() {}
+                    private val stream by lazy { f.outputStream() }
+                    override fun write(bytes: ByteArray, offset: Int, length: Int) = stream.write(bytes, offset, length)
+                    override fun finish() { runCatching { stream.close() } }
                     override fun abort() { f.delete() }
                 } as StorageOutput
             }.getOrNull()
