@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openirstudio.diag.DiagnosticInput
@@ -137,6 +140,7 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
             placeholder = { Text("What happened? (e.g., stream freezes on High Gain, camera not detected)") },
             supportingText = { Text("Enter a brief description of the issue to enable export") },
             minLines = 3, maxLines = 5,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
         Text("Saved to ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)} as OpenIR_Log_YYYY-MM-DD_HH-mm-ss.txt",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
@@ -218,6 +222,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                 placeholder = { Text("e.g., Thermal Master P1, Topdon TC001, Infiray P2 Pro") },
                 supportingText = { Text("Enter the brand and model printed on your thermal camera to enable export") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             )
             OutlinedButton(::generate, Modifier.fillMaxWidth(), enabled = !busy && DiagnosticInput.isCameraMakeModelValid(cameraMakeModel), shape = RoundedCornerShape(2.dp)) { Text("Generate & Share USB IR Camera Info") }
             Text("Saved to ${saveFolderPath(state, FileKind.DIAGNOSTICS_USB)} as OpenIR_USB_IR_Camera_YYYY-MM-DD_HH-mm-ss.txt",
