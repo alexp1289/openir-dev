@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Open IR Studio
+Comment=Open, offline thermal imaging studio
+Exec=OpenIRStudio
+Icon=openirstudio
+Categories=Graphics;Science;
+Terminal=false

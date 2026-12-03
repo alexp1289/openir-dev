@@ -41,13 +41,13 @@ compose.desktop {
     application {
         mainClass = "com.openirstudio.MainKt"
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.AppImage)
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
+            includeAllModules = true
             packageName = "OpenIRStudio"
             packageVersion = "1.0.0"
             description = "Open, offline thermal imaging studio"
             vendor = "Open IR Studio"
             licenseFile.set(rootProject.file("LICENSE"))
-            modules("java.prefs", "jdk.unsupported")
             windows { menuGroup = "Open IR Studio"; upgradeUuid = "6f1f1c8a-5d3c-4f0e-9a52-0c7a5d6b1e21" }
             linux { debMaintainer = "openir@example.invalid" }
         }

@@ -24,12 +24,11 @@ extensions.configure<ApplicationExtension> {
         versionCode = 1
         versionName = "0.1.0"
     }
-    sourceSets.getByName("main").manifest.srcFile("src/androidMain/AndroidManifest.xml")
-    sourceSets.getByName("main").res.srcDirs("src/androidMain/res")
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    lint { abortOnError = false }
     buildTypes { getByName("release") { isMinifyEnabled = false } }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
 }

@@ -1,0 +1,6 @@
+# Open IR Studio: allow non-root USB access to Thermal Master cameras.
+# Install to /etc/udev/rules.d/ then: sudo udevadm control --reload-rules && sudo udevadm trigger
+# Thermal Master P3
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"
+# Thermal Master P1
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
