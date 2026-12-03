@@ -70,6 +70,11 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     /** True while no genuine frame has arrived for >150 ms (mechanical NUC pause: last frame stays on screen). */
     fun updateNuc(nowMs: Long) { nucActive = frame != null && nowMs - lastFrameMs > 150 }
 
+    /** Drops the displayed frame (idle "No thermal camera connected" screen). */
+    fun clearFrame() {
+        frame = null; analysis = null; image = null; rawFrame = null; spanInit = false
+    }
+
     fun start() = camera.start(scope)
     fun stop() { stopRecording(); camera.stop() }
 

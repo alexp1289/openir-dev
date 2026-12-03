@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,8 @@ private fun Studio(state: StudioState) {
             state.updateNuc(now)
         }
     }
+    val camStatus by state.camera.status.collectAsState()
+    LaunchedEffect(camStatus) { if (camStatus is com.openirstudio.device.CameraStatus.Idle) state.clearFrame() }
     LaunchedEffect(s.palette, s.invertPalette) { state.render() }
     LaunchedEffect(s.hudTimeout) { while (true) { hud.tick(s.hudTimeout.seconds); delay(250) } }
     LaunchedEffect(state.toast) { if (state.toast != null) { delay(3200); state.toast = null } }
@@ -142,9 +145,10 @@ private fun Studio(state: StudioState) {
             .focusRequester(focus).focusable(),
     ) {
         if (state.view3d) Surface3DView(state) else ThermalView(state)
+        if (camStatus is com.openirstudio.device.CameraStatus.Idle) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onPickFolder = { pickFolder(false) }, onOpenFolder = ::openFolder)
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenGallery = ::openFolder)
             }
         }
         if (s.cleanView) {
@@ -166,6 +170,17 @@ private fun Studio(state: StudioState) {
         onGrant = { askAllFiles = false; s.allFilesPrompted = true; state.services.allFilesAccess?.request() },
         onSkip = { askAllFiles = false; s.allFilesPrompted = true },
     )
+}
+
+/** Shown when Demo Mode is off and no camera is attached. */
+@Composable
+private fun IdleScreen() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(24.dp)) {
+            Text("No thermal camera connected", color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text("Plug in a camera via USB, or turn on Demo Mode in Settings.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+    }
 }
 
 /** One-time first-launch prompt for the root /OpenIR folder (Android All Files Access). */

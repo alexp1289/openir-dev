@@ -47,7 +47,7 @@ private val topics = listOf(
     ),
     HelpTopic(
         "Calibration & Emissivity (Surface Type)",
-        "Different surfaces radiate heat differently. Matte surfaces, like electrical tape or skin, read accurately right away, while shiny bare metal reflects heat around it like a mirror. Open Calibrate to pick your surface type, or to fine-tune temperature accuracy against something whose temperature you already know. A small CAL badge appears on screen while you're using a custom setting.",
+        "Different surfaces radiate heat differently. Matte surfaces, like electrical tape or skin, read accurately right away, while shiny bare metal reflects heat around it like a mirror. Open Settings → Calibrate to pick your surface type, or to fine-tune temperature accuracy against something whose temperature you already know. A small CAL badge appears on screen while you're using a custom setting.",
         "Use it when measuring shiny metal, or when a reading looks off compared with a thermometer. For tape, paint and skin you can usually leave it alone.",
     ),
     HelpTopic(

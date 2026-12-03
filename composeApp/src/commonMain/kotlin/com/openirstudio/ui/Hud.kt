@@ -87,9 +87,10 @@ fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = 
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
 @Composable
-fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onPickFolder: () -> Unit, onOpenFolder: () -> Unit) {
+fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onOpenGallery: () -> Unit) {
     val s = state.settings
     val status by state.camera.status.collectAsState()
+    val cameraPresent by state.camera.cameraPresent.collectAsState()
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
         val narrow = maxWidth < 600.dp          // portrait phones: stack top containers, two-row action bar
         val portrait = maxHeight > maxWidth
@@ -99,7 +100,11 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     when (val st = status) {
                         is CameraStatus.Demo -> {
                             Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                            Text("Simulated heat is shown until a camera is attached", fontSize = 12.sp)
+                            Text(if (cameraPresent) "Camera attached. Simulated heat shown; turn off Demo Mode in Settings" else "Simulated heat is shown until a camera is attached", fontSize = 12.sp)
+                        }
+                        CameraStatus.Idle -> {
+                            Text("No thermal camera connected", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Plug in a camera, or turn on Demo Mode in Settings", fontSize = 12.sp)
                         }
                         is CameraStatus.Live -> {
                             val p = st.profile
@@ -140,31 +145,25 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
         }
 
-        // Bottom: full-width rectangular action bar. Capture lives in the shutter cluster, so these nine
-        // controls share the bar evenly (one row on wide screens, balanced rows on phones).
+        // Bottom: eight equal-width rectangular buttons. One row in landscape, an exact 2x4 grid in portrait.
         val prof = status.profile
-        val actions = buildList<Triple<String, Boolean, () -> Unit>> {
-            add(Triple("Calibrate", false) { state.screen = Screen.CALIBRATION })
-            add(Triple("3D View", state.view3d) { state.view3d = !state.view3d })
-            add(Triple(if (s.spanLocked) "Span Locked" else "Lock Span", s.spanLocked) { state.toggleSpanLock() })
-            if (prof?.supportsShutter == true) add(Triple("NUC", false) { state.triggerShutter() })
-            if (prof != null && prof.gainModes.size > 1) add(Triple(if (s.gainHigh) "High Gain" else "Low Gain", false) { state.setGain(!s.gainHigh) })
-            add(Triple("Save Folder", false, onPickFolder))
-            add(Triple("Open Folder", false, onOpenFolder))
-            add(Triple("Settings", false, onOpenSettings))
-            add(Triple("Hide HUD", false) { s.cleanView = true })
-        }
-        val perRow = if (maxWidth < 400.dp) 4 else 5
-        val rowCount = if (narrow) (actions.size + perRow - 1) / perRow else 1
-        val rows = actions.chunked((actions.size + rowCount - 1) / rowCount) // balanced: 9 -> 5+4 or 3+3+3
-        val rowSize = rows.first().size
+        val actions = listOf(
+            Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
+            Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
+            Action("NUC", false, prof?.supportsShutter == true) { state.triggerShutter() },
+            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof != null && prof.gainModes.size > 1) { state.setGain(!s.gainHigh) },
+            Action("Spots", s.showSpots, true) { s.showSpots = !s.showSpots },
+            Action("Gallery", false, true, onOpenGallery),
+            Action("Settings", false, true, onOpenSettings),
+            Action("Hide HUD", false, true) { s.cleanView = true },
+        )
+        val rows = if (portrait) actions.chunked(4) else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
         HudPill(hud, Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { (label, sel, click) -> HudButton(label, Modifier.weight(1f), selected = sel, compact = true, onClick = click) }
-                        repeat(rowSize - row.size) { Spacer(Modifier.weight(1f)) } // keep cell widths identical in a short last row
+                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, onClick = a.onClick) }
                     }
                 }
             }
@@ -189,6 +188,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         }
     }
 }
+
+private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onClick: () -> Unit)
 
 @Composable
 private fun PaletteMenu(state: StudioState, hud: HudController) {
