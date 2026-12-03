@@ -57,7 +57,8 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
         val a = state.analysis
         if (img == null || plan == null || a == null) return@Canvas
         drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
-        val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot, settings.showColdSpot, settings.showAverage, density)
+        val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot, settings.showColdSpot, settings.showAverage, density,
+            rightReserve = if (settings.showScaleBar) 96f * density else 0f)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
     }
 }

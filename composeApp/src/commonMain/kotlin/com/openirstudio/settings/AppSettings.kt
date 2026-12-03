@@ -28,7 +28,6 @@ class AppSettings(private val store: Settings = Settings()) {
     private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store)
 
     var themeMode by enumPref("themeMode", ThemeMode.SYSTEM)
-    var dynamicColor by boolPref("dynamicColor", true)
     var brightnessBoost by boolPref("brightnessBoost", false)
     var palette by enumPref("palette", Palette.IRONBOW)
     var invertPalette by boolPref("invertPalette", false)
