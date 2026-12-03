@@ -116,16 +116,18 @@ private fun Studio(state: StudioState) {
     fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
     fun openFolder() { if (!state.services.storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders)) state.toast = "No file manager found. Files are in " + state.services.storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders) }
 
-    val hudShown = hud.visible && !s.cleanView
+    val multiWindow by state.services.multiWindow.collectAsState()
+    // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
+    val hudShown = hud.visible && !s.cleanView && !multiWindow
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .pointerInput(Unit) { // any mouse move / click / touch wakes the HUD and resets the idle countdown
+            .pointerInput(multiWindow) { // any mouse move / click / touch wakes the HUD and resets the idle countdown
                 awaitPointerEventScope {
                     while (true) {
                         awaitPointerEvent(PointerEventPass.Initial)
-                        hud.wake()
+                        if (!multiWindow) hud.wake()
                     }
                 }
             }
@@ -152,12 +154,12 @@ private fun Studio(state: StudioState) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = ::openFolder)
             }
         }
-        if (s.cleanView) {
+        if (s.cleanView && !multiWindow) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
         FlashOverlay(state.flashCount)
-        if (state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
-        if (state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
+        if (!multiWindow && state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
+        if (!multiWindow && state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }

@@ -26,6 +26,9 @@ class MainActivity : ComponentActivity() {
         AndroidLogStore(applicationContext) { prefs.getStringOrNull(AppSettings.KEY_PHOTO_FOLDER) }
     }
 
+    /** Mirrors Activity.isInMultiWindowMode so the shared UI can drop all chrome in split-screen. */
+    private val multiWindow = kotlinx.coroutines.flow.MutableStateFlow(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         startDiagnostics()
         // The viewfinder is always dark, so system bar icons stay light for contrast over the thermal image.
@@ -36,9 +39,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The camera / Demo Mode is always streaming while the app is in front.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val services = AndroidServices.create(this, logStore)
+        val services = AndroidServices.create(this, logStore, multiWindow)
         setContent { App(services) }
+        multiWindow.value = isInMultiWindowMode
         hideSystemBars()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        multiWindow.value = isInMultiWindowMode
     }
 
     /** Timestamped diagnostic log (+ crash handler) with non-identifying environment info. Never logs images or personal data. */
@@ -66,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        multiWindow.value = isInMultiWindowMode
         DiagnosticLogger.i("App", "Screen orientation: ${orientationName(newConfig)}")
     }
 

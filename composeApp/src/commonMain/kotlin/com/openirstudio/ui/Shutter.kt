@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 private val RecRed = Color(0xFFE53935)
-private val PhotoBlue = Color(0xFF1E88E5)
+private val PhotoBlue = Color(0xFF2196F3)
 
 /** Mm:ss for the recording timer. */
 fun formatElapsed(ms: Long): String {
