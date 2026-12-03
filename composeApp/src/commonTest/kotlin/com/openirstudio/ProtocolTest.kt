@@ -25,6 +25,6 @@ class ProtocolTest {
 
     @Test fun rawConversion() {
         assertEquals(0.0, P.rawToCelsius(P.celsiusToRaw(0.0)), 0.02)
-        assertEquals(25.0, P.rawToCelsius((298.15 * 64).toInt()), 1e-6)
+        assertEquals(26.85, P.rawToCelsius(300 * 64), 1e-9)
     }
 }

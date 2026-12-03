@@ -6,8 +6,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
 }
 
-val androidEnabled = rootProject.extra["androidEnabled"] as Boolean
-if (androidEnabled) apply(from = "android.gradle.kts")
 
 kotlin {
     jvmToolchain(21)
