@@ -168,7 +168,6 @@ class AndroidStorage(private val context: Context) : StorageService {
 
     override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
         val docUri: Uri
-        val treeUri: Uri?
         if (location.isNullOrBlank()) {
             val rel: String
             if (hasAllFiles()) {
@@ -178,11 +177,9 @@ class AndroidStorage(private val context: Context) : StorageService {
                 rel = "OpenIR"
             } else rel = mediaStoreLabel(kind)
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
-            treeUri = null
         } else {
             val tree = Uri.parse(location)
             docUri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            treeUri = tree
         }
         val dirType = DocumentsContract.Document.MIME_TYPE_DIR
         val attempts = buildList<Intent> {
@@ -191,9 +188,8 @@ class AndroidStorage(private val context: Context) : StorageService {
                 add(Intent(Intent.ACTION_VIEW).setDataAndType(docUri, dirType).setPackage(pkg))
             }
             add(Intent(Intent.ACTION_VIEW).setDataAndType(docUri, dirType))
-            // Documents UI picker positioned in the folder (always available on API 26+).
-            add(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, treeUri ?: docUri))
-            // Last resort: whichever file manager the system offers.
+            // Last resort: whichever file manager the system offers. Never ACTION_OPEN_DOCUMENT_TREE here:
+            // that is the "Use this folder" permission picker, reserved for Settings > Save Folder.
             add(Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, docUri))
         }
         for (i in attempts) {
