@@ -118,10 +118,9 @@ object DiagnosticLogger {
         val name = fileNameProvider()
         current = name; bytes = 0
         val header = runCatching { headerProvider() }.getOrDefault(emptyList())
-        if (header.isNotEmpty()) {
-            val text = header.joinToString("\n", postfix = "\n")
-            if (s.append(name, text)) bytes += text.encodeToByteArray().size
-        }
+        // Always append (even an empty header) so the file exists before pruning counts it.
+        val text = if (header.isEmpty()) "" else header.joinToString("\n", postfix = "\n")
+        if (s.append(name, text)) bytes += text.encodeToByteArray().size
         prune(s)
     }
 
