@@ -76,6 +76,10 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        ndk {
+            // 64-bit only: keeps the APK lean (no armeabi-v7a / x86) while covering modern phones, tablets and emulators.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
