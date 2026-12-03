@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
-import android.os.Build
 import android.os.Environment
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
@@ -27,7 +26,7 @@ import java.io.OutputStream
  */
 class AndroidStorage(private val context: Context) : StorageService {
 
-    private fun hasAllFiles(): Boolean = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+    private fun hasAllFiles(): Boolean = Environment.isExternalStorageManager()
 
     /** `/storage/emulated/0/OpenIR[/Photos|/Videos]`. */
     private fun rootDir(kind: FileKind, separate: Boolean): File {
@@ -90,31 +89,21 @@ class AndroidStorage(private val context: Context) : StorageService {
             if (r.isSuccess) return r.getOrThrow() // otherwise fall back cleanly to MediaStore below
         }
         val rel = mediaStoreLabel(kind)
-        if (Build.VERSION.SDK_INT >= 29) {
-            val collection = when (kind) {
-                FileKind.PHOTO -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                FileKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                else -> MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            }
-            val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
-            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Cannot open output")
-            values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
-            context.contentResolver.update(uri, values, null, null)
-        } else {
-            val root = when (kind) {
-                FileKind.PHOTO -> Environment.DIRECTORY_PICTURES
-                FileKind.VIDEO -> Environment.DIRECTORY_MOVIES
-                else -> Environment.DIRECTORY_DOCUMENTS
-            }
-            val dir = File(Environment.getExternalStoragePublicDirectory(root), "OpenIR").also { it.mkdirs() }
-            File(dir, fileName).writeBytes(bytes)
+        val collection = when (kind) {
+            FileKind.PHOTO -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            FileKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            else -> MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
+        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("Cannot open output")
+        values.clear(); values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+        context.contentResolver.update(uri, values, null, null)
         return "$rel/$fileName"
     }
 
@@ -149,7 +138,6 @@ class AndroidStorage(private val context: Context) : StorageService {
             if (r.isSuccess) return r.getOrThrow()
         }
         // 3) MediaStore Movies/OpenIR (or Pictures/OpenIR)
-        check(Build.VERSION.SDK_INT >= 29) { "No writable folder" }
         val collection = if (kind == FileKind.VIDEO) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         else MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val values = ContentValues().apply {
@@ -217,11 +205,9 @@ class AndroidStorageOutput(
 
 /** Android 11+ All Files Access (MANAGE_EXTERNAL_STORAGE): sideloaded personal builds only. */
 class AndroidAllFilesAccess(private val context: Context) : AllFilesAccess {
-    /** Below Android 11 there is nothing to grant (legacy storage rules), so no prompt is needed. */
-    override fun isGranted() = Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager()
+    override fun isGranted() = Environment.isExternalStorageManager()
 
     override fun request() {
-        if (Build.VERSION.SDK_INT < 30) return
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK
         try {
             context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(flags))

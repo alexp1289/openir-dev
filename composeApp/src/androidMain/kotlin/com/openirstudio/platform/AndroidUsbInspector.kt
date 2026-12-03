@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
@@ -68,8 +67,8 @@ class AndroidUsbInspector(context: Context) : UsbInspector {
             }
         }
         ContextCompat.registerReceiver(context, receiver, IntentFilter(permissionAction), ContextCompat.RECEIVER_NOT_EXPORTED)
-        // The system fills the grant result into the intent, so the PendingIntent must be mutable on Android 12+.
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        // The system fills the grant result into the intent, so the PendingIntent must be mutable on Android 12+ (always).
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         manager.requestPermission(dev, PendingIntent.getBroadcast(context, 1, Intent(permissionAction).setPackage(context.packageName), flags))
     }
 
