@@ -107,7 +107,8 @@ private fun Studio(state: StudioState) {
     val camStatus by state.camera.status.collectAsState()
     LaunchedEffect(camStatus) { if (camStatus is com.openirstudio.device.CameraStatus.Idle) state.clearFrame() }
     LaunchedEffect(s.palette, s.invertPalette) { state.render() }
-    LaunchedEffect(s.hudTimeout) { while (true) { hud.tick(s.hudTimeout.seconds); delay(250) } }
+    // Idle timer is paused (and restarted on return) while Settings / Files / Help / other sub-screens are open.
+    LaunchedEffect(s.hudTimeout, state.screen) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(s.hudTimeout.seconds); delay(250) } }
     LaunchedEffect(state.toast) { if (state.toast != null) { delay(3200); state.toast = null } }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
@@ -123,11 +124,12 @@ private fun Studio(state: StudioState) {
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .pointerInput(multiWindow) { // any mouse move / click / touch wakes the HUD and resets the idle countdown
+            .pointerInput(multiWindow) { // any click / touch wakes the HUD and resets the idle countdown (no swipe gestures)
                 awaitPointerEventScope {
                     while (true) {
-                        awaitPointerEvent(PointerEventPass.Initial)
-                        if (!multiWindow) hud.wake()
+                        val ev = awaitPointerEvent(PointerEventPass.Initial)
+                        if (multiWindow) continue
+                        if (ev.changes.any { it.pressed && !it.previousPressed }) hud.onPress()
                     }
                 }
             }
@@ -147,7 +149,7 @@ private fun Studio(state: StudioState) {
             }
             .focusRequester(focus).focusable(),
     ) {
-        if (state.view3d) Surface3DView(state) else ThermalView(state)
+        if (state.view3d) Surface3DView(state) else ThermalView(state, hud = hud)
         if (camStatus is com.openirstudio.device.CameraStatus.Idle) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
