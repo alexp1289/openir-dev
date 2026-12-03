@@ -79,24 +79,29 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     override fun share(fileName: String, subject: String): String? {
         val data = dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() } ?: return "No log file to send yet"
-        return try {
-            // Share a private copy through FileProvider so it works for any save location (SAF, /OpenIR, app storage).
-            val shareDir = File(context.cacheDir, "share").also { it.mkdirs() }
-            shareDir.listFiles()?.forEach { it.delete() }
-            val copy = File(shareDir, fileName).also { it.writeBytes(data) }
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.logs", copy)
-            val send = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri(fileName, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
-            null
-        } catch (e: Exception) {
-            DiagnosticLogger.e("Diag", "Could not open share sheet", e)
-            "Could not open the share sheet: ${e.message}"
-        }
+        return shareTextFile(context, fileName, data, subject)
     }
+}
+
+/**
+ * Opens the Android share sheet with [data] attached as [fileName]. A private copy is shared through FileProvider so it
+ * works for any save location (SAF, /OpenIR, app storage). Returns an error message, or null on success.
+ */
+fun shareTextFile(context: Context, fileName: String, data: ByteArray, subject: String): String? = try {
+    val shareDir = File(context.cacheDir, "share").also { it.mkdirs() }
+    shareDir.listFiles()?.forEach { it.delete() }
+    val copy = File(shareDir, fileName).also { it.writeBytes(data) }
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.logs", copy)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(fileName, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    null
+} catch (e: Exception) {
+    DiagnosticLogger.e("Diag", "Could not open share sheet", e)
+    "Could not open the share sheet: ${e.message}"
 }

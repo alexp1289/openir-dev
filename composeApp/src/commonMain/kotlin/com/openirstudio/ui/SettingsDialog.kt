@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.platform.FileKind
 import com.openirstudio.settings.HudTimeout
 import com.openirstudio.settings.ScalingMode
@@ -177,7 +176,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                     Section("USB access")
                     TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
                 }
-                DiagnosticsSection(state)
+                Section("Support")
+                NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 Text("Open IR Studio is fully offline: no accounts, cloud sync or telemetry.", Modifier.padding(top = 8.dp, bottom = 16.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -185,26 +185,6 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
     }
     // The Settings page covers the live view, so confirmations (e.g. "Cleared 3 log files") are drawn here.
     Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 24.dp, start = 16.dp, end = 16.dp))
-    }
-}
-
-/** Diagnostics / Report an Issue: share or delete the timestamped debug logs. Logs never contain images, thermal data or personal data. */
-@Composable
-private fun DiagnosticsSection(state: StudioState) {
-    val store = state.services.logStore ?: return
-    Section("Diagnostics / Report an Issue")
-    Text("Open IR Studio keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${store.describeLocation()}. Send it if something isn't working.",
-        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({
-            DiagnosticLogger.i("Diag", "Send Debug Log requested")
-            val file = DiagnosticLogger.currentFileName
-            state.toast = if (file == null) "No debug log yet" else store.share(file, "Open IR Studio Debug Log")
-        }, shape = RoundedCornerShape(2.dp)) { Text("Send Debug Log") }
-        OutlinedButton({
-            val n = DiagnosticLogger.clear()
-            state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
-        }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
     }
 }
 
