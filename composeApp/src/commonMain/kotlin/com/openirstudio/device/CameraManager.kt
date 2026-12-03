@@ -36,6 +36,9 @@ class CameraManager(private val usb: UsbTransport) {
     val frames = TripleBuffer<ThermalFrame>()
     private val _status = MutableStateFlow<CameraStatus>(CameraStatus.Starting)
     val status: StateFlow<CameraStatus> = _status
+    private val _lastError = MutableStateFlow<String?>(null)
+    /** Most recent connection / stream failure (cleared when a stream starts); shown in Diagnostics. */
+    val lastError: StateFlow<String?> = _lastError
 
     @Volatile private var driver: ThermalCameraDriver? = null
     @Volatile private var requestedGain = GainMode.HIGH
@@ -148,13 +151,14 @@ class CameraManager(private val usb: UsbTransport) {
         val conn = try { usb.open(dev) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "USB open threw", e); null }
-        if (conn == null) { DiagnosticLogger.e(TAG, "Could not open ${profile.displayName}; will retry"); return }
+        if (conn == null) { _lastError.value = "Could not open the USB device (permission denied?)"; DiagnosticLogger.e(TAG, "Could not open ${profile.displayName}; will retry"); return }
         val d = ThermalMasterDriver(conn, profile)
         var streaming = false
         try {
             withContext(Dispatchers.IO) { d.open(); d.setGain(requestedGain) }
             driver = d
             _status.value = CameraStatus.Live(profile)
+            _lastError.value = null
             streaming = true
             DiagnosticLogger.i(TAG, "Stream started (${profile.width}x${profile.height} @ ${profile.nativeFps} Hz, gain $requestedGain)")
             withContext(Dispatchers.IO) {
@@ -163,6 +167,7 @@ class CameraManager(private val usb: UsbTransport) {
             DiagnosticLogger.i(TAG, "Stream stopped: Demo Mode switched on")
         } catch (e: CancellationException) { if (streaming) DiagnosticLogger.i(TAG, "Stream stopped: app closing"); throw e
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
+            _lastError.value = e.message ?: e::class.simpleName
             DiagnosticLogger.e(TAG, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", e)
         } finally { driver = null; d.close() }
     }

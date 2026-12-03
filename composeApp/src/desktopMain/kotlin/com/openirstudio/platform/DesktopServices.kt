@@ -22,6 +22,7 @@ object DesktopServices {
         windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
         installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
         logStore = logStore,
+        usbInspector = DesktopUsbInspector(),
     )
 
     const val UDEV_RULES = """# Open IR Studio: allow non-root access to Thermal Master P3 / P1

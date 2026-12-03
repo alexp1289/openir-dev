@@ -42,5 +42,6 @@ object AndroidServices {
         visibleCamera = AndroidVisibleCamera(activity),
         textFilePicker = AndroidTextFilePicker(activity),
         logStore = logStore,
+        usbInspector = AndroidUsbInspector(activity.applicationContext),
     )
 }

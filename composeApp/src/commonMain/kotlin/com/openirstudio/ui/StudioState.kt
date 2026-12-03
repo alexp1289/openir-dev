@@ -21,7 +21,13 @@ import com.openirstudio.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-enum class Screen { LIVE, SETTINGS, CALIBRATION }
+enum class Screen(val parentName: String?) {
+    LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"),
+    /** Settings → Diagnostics, and its two sub-pages. */
+    DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS");
+    /** Where Back / Escape / the top-bar arrow goes: one level up. */
+    val parent: Screen get() = parentName?.let { valueOf(it) } ?: LIVE
+}
 
 /** Live studio state shared by the canvas, HUD and dialogs. */
 @Stable

@@ -85,7 +85,7 @@ private fun Studio(state: StudioState) {
     PlatformLiveEffects(s.brightnessBoost)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) state.screen = Screen.LIVE else state.pipPanelOpen = false
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) state.screen = state.screen.parent else state.pipPanelOpen = false
     }
     LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS) { state.refreshPermissions(); delay(800) } }
 
@@ -138,7 +138,7 @@ private fun Studio(state: StudioState) {
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true }
                     Key.L -> { state.toggleSpanLock(); true }
-                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = Screen.LIVE; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
+                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
                     Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
@@ -164,6 +164,9 @@ private fun Studio(state: StudioState) {
     when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
+        Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
+        Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
+        Screen.USB_INFO -> UsbInfoScreen(state, hud)
         else -> {}
     }
     if (!s.welcomeSeen && !askAllFiles && state.screen == Screen.LIVE) WelcomeCard { s.welcomeSeen = true }
