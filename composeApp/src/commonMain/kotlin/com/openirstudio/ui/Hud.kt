@@ -172,7 +172,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         if (s.showScaleBar) {
             HudPill(hud, Modifier.align(Alignment.CenterEnd)
                 .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
-                .heightIn(max = 360.dp)) {
+                .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))

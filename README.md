@@ -39,7 +39,9 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 
 **Shutter:** a Photo | Video toggle plus a camera-style shutter button (centred under the viewport in portrait, in the right-hand rail in landscape). Photo: ring + solid disc, flashes on capture. Video: red dot; while recording it morphs into a stop square with a live `MM:SS` badge and the toggle is locked.
 
-Touch: tap = place S1, long-press = remove S1, any touch wakes the HUD.
+Settings opens with a collapsible **Controls & Help Guide** (plain-language cards with a "When to use it" tip for every control). Tapping the colour bar cycles palettes.
+
+Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes the HUD.
 
 ### Notes and limits
 - **Android All Files Access** (`MANAGE_EXTERNAL_STORAGE`) is meant for personal / sideloaded builds; Google Play restricts it.

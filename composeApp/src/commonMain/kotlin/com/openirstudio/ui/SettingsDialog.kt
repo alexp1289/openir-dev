@@ -91,6 +91,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                HelpGuide()
+
                 Section("Appearance")
                 ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
                 if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }

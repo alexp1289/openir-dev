@@ -1,6 +1,7 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -63,6 +64,19 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, onPlan: (Scal
                 },
                 onLongPress = { state.clearUserSpot() },
             )
+        }.pointerInput(plan?.dst, frame) {
+            // Dragging moves S1 live, staying inside the image and clear of the scale bar.
+            detectDragGestures(onDragStart = { }, onDrag = { change, _ ->
+                val pl = plan ?: return@detectDragGestures; val f = frame ?: return@detectDragGestures
+                val p = change.position
+                if (pl.dst.contains(p)) {
+                    val x = ((p.x - pl.dst.left) / pl.dst.width * f.profile.width).toInt().coerceIn(0, f.profile.width - 1)
+                    val y = ((p.y - pl.dst.top) / pl.dst.height * f.profile.height).toInt().coerceIn(0, f.profile.height - 1)
+                    val (cx, cy) = clampSpotToVisible(x, y, pl.dst, size.width.toFloat(), reservePx, f.profile.width, f.profile.height, 6f * density)
+                    state.setUserSpot(cx, cy)
+                    change.consume()
+                }
+            })
         },
     ) {
         drawRect(Color.Black)
