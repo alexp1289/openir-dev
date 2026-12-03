@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import com.openirstudio.diag.DiagnosticLogger
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -109,6 +111,11 @@ private fun Studio(state: StudioState) {
     LaunchedEffect(s.palette, s.invertPalette) { state.render() }
     // Idle timer is paused (and restarted on return) while Settings / Files / Help / other sub-screens are open.
     LaunchedEffect(s.hudTimeout, state.screen) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(s.hudTimeout.seconds); delay(250) } }
+    // Log HUD visibility transitions (skip the initial state).
+    LaunchedEffect(hud) {
+        var last = hud.visible
+        snapshotFlow { hud.visible }.collect { v -> if (v != last) { last = v; DiagnosticLogger.i("UI", if (v) "HUD shown (wake tap)" else "HUD hidden (inactivity)") } }
+    }
     LaunchedEffect(state.toast) { if (state.toast != null) { delay(3200); state.toast = null } }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
