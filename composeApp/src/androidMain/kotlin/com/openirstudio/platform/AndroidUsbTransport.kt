@@ -16,9 +16,12 @@ import androidx.core.content.ContextCompat
 import com.openirstudio.device.UsbConnection
 import com.openirstudio.device.UsbDeviceDescriptor
 import com.openirstudio.device.UsbTransport
+import com.openirstudio.diag.DiagnosticLogger
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+
+private fun vidPid(d: UsbDevice) = "VID 0x${d.vendorId.toString(16).padStart(4, '0')} PID 0x${d.productId.toString(16).padStart(4, '0')}"
 
 /** Native Android USB host transport (UsbManager / UsbDeviceConnection). */
 class AndroidUsbTransport(private val context: Context) : UsbTransport {
@@ -29,9 +32,36 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
 
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {
         val dev = device.handle as? UsbDevice ?: return null
-        if (!manager.hasPermission(dev) && !requestPermission(dev)) return null
-        val conn = manager.openDevice(dev) ?: return null
+        val id = vidPid(dev)
+        if (manager.hasPermission(dev)) DiagnosticLogger.i("USB", "Permission already granted for $id")
+        else {
+            DiagnosticLogger.i("USB", "Requesting USB permission for $id")
+            val granted = requestPermission(dev)
+            DiagnosticLogger.i("USB", "USB permission for $id: ${if (granted) "granted" else "denied or timed out"}")
+            if (!granted) return null
+        }
+        val conn = try { manager.openDevice(dev) } catch (e: Exception) { DiagnosticLogger.e("USB", "openDevice threw for $id", e); null }
+        if (conn == null) { DiagnosticLogger.e("USB", "openDevice returned null for $id"); return null }
+        DiagnosticLogger.i("USB", "Opened $id, ${dev.interfaceCount} interface descriptor(s)")
+        logDescriptors(dev)
         return AndroidUsbConnection(dev, conn)
+    }
+
+    private fun logDescriptors(dev: UsbDevice) {
+        for (i in 0 until dev.interfaceCount) {
+            val itf = dev.getInterface(i)
+            val eps = (0 until itf.endpointCount).joinToString { e ->
+                val ep = itf.getEndpoint(e)
+                val type = when (ep.type) {
+                    UsbConstants.USB_ENDPOINT_XFER_BULK -> "bulk"
+                    UsbConstants.USB_ENDPOINT_XFER_ISOC -> "isoc"
+                    UsbConstants.USB_ENDPOINT_XFER_INT -> "int"
+                    else -> "ctrl"
+                }
+                "0x${ep.address.toString(16)} $type ${if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"} maxPacket=${ep.maxPacketSize}"
+            }
+            DiagnosticLogger.i("USB", "Interface ${itf.id} alt ${itf.alternateSetting} class=${itf.interfaceClass} endpoints=${itf.endpointCount}" + if (eps.isNotEmpty()) " [$eps]" else "")
+        }
     }
 
     private suspend fun requestPermission(dev: UsbDevice): Boolean = withTimeoutOrNull(30_000) {
@@ -69,17 +99,22 @@ private class AndroidUsbConnection(private val dev: UsbDevice, private val conn:
     }
 
     override fun claimInterface(number: Int): Boolean {
-        val itf = findInterface(number, 0) ?: return false
-        return conn.claimInterface(itf, true).also { if (it) claimed += itf }
+        val itf = findInterface(number, 0) ?: run { DiagnosticLogger.e("USB", "Interface $number alt 0 not found"); return false }
+        return conn.claimInterface(itf, true).also {
+            if (it) claimed += itf
+            DiagnosticLogger.i("USB", "claimInterface($number) ${if (it) "ok" else "FAILED"}")
+        }
     }
 
     override fun setAlternateSetting(number: Int, alternate: Int): Boolean {
-        val itf = findInterface(number, alternate) ?: return false
-        return conn.setInterface(itf)
+        val itf = findInterface(number, alternate) ?: run { DiagnosticLogger.e("USB", "Interface $number alt $alternate not found"); return false }
+        return conn.setInterface(itf).also { DiagnosticLogger.i("USB", "setInterface($number alt $alternate) ${if (it) "ok" else "FAILED"}") }
     }
 
     override fun controlTransfer(requestType: Int, request: Int, value: Int, index: Int, data: ByteArray?, length: Int, timeoutMs: Int): Int =
-        conn.controlTransfer(requestType, request, value, index, data, length, timeoutMs)
+        conn.controlTransfer(requestType, request, value, index, data, length, timeoutMs).also {
+            if (it < 0) DiagnosticLogger.w("USB", "controlTransfer type=0x${requestType.toString(16)} req=0x${request.toString(16)} failed ($it)")
+        }
 
     override fun bulkRead(endpoint: Int, buffer: ByteArray, length: Int, timeoutMs: Int): Int {
         val ep = findEndpoint(endpoint) ?: return -1
@@ -90,6 +125,7 @@ private class AndroidUsbConnection(private val dev: UsbDevice, private val conn:
     override fun clearHalt(endpoint: Int) {}
 
     override fun close() {
+        DiagnosticLogger.i("USB", "Closing connection")
         claimed.forEach { runCatching { conn.releaseInterface(it) } }
         conn.close()
     }

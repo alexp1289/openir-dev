@@ -1,0 +1,102 @@
+package com.openirstudio.diag
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import androidx.core.content.FileProvider
+import androidx.documentfile.provider.DocumentFile
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * Log files live where exports go: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
+ * else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
+ */
+class AndroidLogStore(context: Context, private val customLocation: () -> String?) : LogStore {
+    private val context = context.applicationContext
+
+    private fun isLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
+
+    private interface Dir {
+        fun label(): String
+        fun names(): List<String>
+        fun append(name: String, text: String): Boolean
+        fun read(name: String): ByteArray?
+        fun delete(name: String): Boolean
+    }
+
+    private inner class FileDir(private val dir: File) : Dir {
+        override fun label() = dir.path
+        override fun names() = dir.list()?.filter { isLog(it) } ?: emptyList()
+        override fun append(name: String, text: String): Boolean {
+            check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
+            FileOutputStream(File(dir, name), true).use { it.write(text.encodeToByteArray()) }
+            return true
+        }
+        override fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readBytes()
+        override fun delete(name: String) = isLog(name) && File(dir, name).delete()
+    }
+
+    private inner class SafDir(private val tree: Uri) : Dir {
+        private fun root() = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.exists() && it.canWrite() }
+        override fun label() = runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull() ?: "chosen folder"
+        override fun names() = root()?.listFiles()?.mapNotNull { it.name }?.filter { isLog(it) } ?: emptyList()
+        override fun append(name: String, text: String): Boolean {
+            val r = root() ?: return false
+            val f = r.findFile(name) ?: r.createFile("text/plain", name) ?: return false
+            val out = context.contentResolver.openOutputStream(f.uri, "wa") ?: return false
+            out.use { it.write(text.encodeToByteArray()) }
+            return true
+        }
+        override fun read(name: String): ByteArray? {
+            val f = root()?.findFile(name) ?: return null
+            return context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
+        }
+        override fun delete(name: String) = isLog(name) && root()?.findFile(name)?.delete() == true
+    }
+
+    private fun hasAllFiles() = Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()
+
+    private fun dirs(): List<Dir> = buildList {
+        customLocation()?.takeIf { it.isNotBlank() }?.let { add(SafDir(Uri.parse(it))) }
+        if (hasAllFiles()) add(FileDir(File(Environment.getExternalStorageDirectory(), "OpenIR")))
+        add(FileDir(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR")))
+    }
+
+    override fun describeLocation() = dirs().first().label()
+
+    override fun append(fileName: String, text: String): Boolean =
+        dirs().any { runCatching { it.append(fileName, text) }.getOrDefault(false) }
+
+    override fun listLogs(): List<String> =
+        dirs().flatMap { runCatching { it.names() }.getOrDefault(emptyList()) }.distinct().sorted()
+
+    override fun delete(fileName: String): Boolean =
+        dirs().map { runCatching { it.delete(fileName) }.getOrDefault(false) }.any { it }
+
+    override fun share(fileName: String, subject: String): String? {
+        val data = dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() } ?: return "No log file to send yet"
+        return try {
+            // Share a private copy through FileProvider so it works for any save location (SAF, /OpenIR, app storage).
+            val shareDir = File(context.cacheDir, "share").also { it.mkdirs() }
+            shareDir.listFiles()?.forEach { it.delete() }
+            val copy = File(shareDir, fileName).also { it.writeBytes(data) }
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.logs", copy)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(fileName, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(send, subject).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            null
+        } catch (e: Exception) {
+            DiagnosticLogger.e("Diag", "Could not open share sheet", e)
+            "Could not open the share sheet: ${e.message}"
+        }
+    }
+}

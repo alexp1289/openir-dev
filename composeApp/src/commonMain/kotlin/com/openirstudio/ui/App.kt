@@ -149,7 +149,7 @@ private fun Studio(state: StudioState) {
         if (camStatus is com.openirstudio.device.CameraStatus.Idle) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenGallery = ::openFolder)
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = ::openFolder)
             }
         }
         if (s.cleanView) {
@@ -178,7 +178,7 @@ private fun Studio(state: StudioState) {
 private fun IdleScreen() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 420.dp).padding(horizontal = 72.dp, vertical = 24.dp)) { // symmetric inset keeps clear of the right-hand scale bar
-            Text("No thermal camera connected", color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text("No thermal camera connected", color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             Text("Plug in a camera via USB, or turn on Demo Mode in Settings.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }

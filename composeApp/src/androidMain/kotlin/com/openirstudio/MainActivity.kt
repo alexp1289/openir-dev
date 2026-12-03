@@ -1,6 +1,8 @@
 package com.openirstudio
 
 import android.graphics.Color
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -10,11 +12,22 @@ import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.openirstudio.diag.AndroidLogStore
+import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.installCrashHandler
 import com.openirstudio.platform.AndroidServices
+import com.openirstudio.settings.AppSettings
+import com.russhwolf.settings.Settings
 import com.openirstudio.ui.App
 
 class MainActivity : ComponentActivity() {
+    private val logStore by lazy {
+        val prefs = Settings()
+        AndroidLogStore(applicationContext) { prefs.getStringOrNull(AppSettings.KEY_PHOTO_FOLDER) }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        startDiagnostics()
         // The viewfinder is always dark, so system bar icons stay light for contrast over the thermal image.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -23,9 +36,30 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The camera / Demo Mode is always streaming while the app is in front.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val services = AndroidServices.create(this)
+        val services = AndroidServices.create(this, logStore)
         setContent { App(services) }
         hideSystemBars()
+    }
+
+    /** Timestamped diagnostic log (+ crash handler) with non-identifying environment info. Never logs images or personal data. */
+    private fun startDiagnostics() {
+        DiagnosticLogger.init(logStore)
+        installCrashHandler()
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+        DiagnosticLogger.i("App", "Open IR Studio $version started")
+        DiagnosticLogger.i("App", "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), device ${Build.MANUFACTURER} ${Build.MODEL}")
+        DiagnosticLogger.i("App", "Screen orientation: ${orientationName(resources.configuration)}")
+    }
+
+    private fun orientationName(c: Configuration) = when (c.orientation) {
+        Configuration.ORIENTATION_PORTRAIT -> "portrait"
+        Configuration.ORIENTATION_LANDSCAPE -> "landscape"
+        else -> "undefined"
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        DiagnosticLogger.i("App", "Screen orientation: ${orientationName(newConfig)}")
     }
 
     /** True immersive mode: bars stay hidden while viewing; a swipe from the edge shows them transiently. */

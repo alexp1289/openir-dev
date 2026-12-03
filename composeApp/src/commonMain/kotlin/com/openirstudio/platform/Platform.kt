@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.openirstudio.device.UsbTransport
+import com.openirstudio.diag.LogStore
 
 /** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). */
 enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA }
@@ -71,6 +72,8 @@ class PlatformServices(
     val textFilePicker: TextFilePicker? = null,
     /** Windows-only WinUSB driver binding helper. */
     val windowsDriver: WindowsDriverHelper? = null,
+    /** Timestamped diagnostic log files (Settings → Diagnostics). */
+    val logStore: LogStore? = null,
 )
 
 interface VisibleCamera {

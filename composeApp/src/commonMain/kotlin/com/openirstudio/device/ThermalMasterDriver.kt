@@ -1,5 +1,6 @@
 package com.openirstudio.device
 
+import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.protocol.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 
@@ -33,17 +34,25 @@ class ThermalMasterDriver(
     }
 
     override suspend fun open() {
+        DiagnosticLogger.i(TAG, "Handshake 1/7: claim control + stream interfaces")
         if (!connection.claimInterface(P.INTERFACE_CONTROL) || !connection.claimInterface(P.INTERFACE_STREAM)) {
             throw UsbIoException("Could not claim camera interfaces")
         }
+        DiagnosticLogger.i(TAG, "Handshake 2/7: identify (read model register)")
         read(P.readRegister(P.REG_MODEL, 30), 30)       // identify (also wakes the command channel)
+        DiagnosticLogger.i(TAG, "Handshake 3/7: initial start-stream command")
         read(P.startStream(), 1)                        // initial start
         delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
-        connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)
+        DiagnosticLogger.i(TAG, "Handshake 4/7: activate stream interface (alt ${P.ALT_STREAM_ACTIVE})")
+        if (!connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)) DiagnosticLogger.w(TAG, "Stream alternate setting was rejected")
+        DiagnosticLogger.i(TAG, "Handshake 5/7: start-stream interface request")
         connection.controlTransfer(P.REQ_TYPE_OUT_DEVICE, P.REQ_START_STREAM_INTERFACE, 0, P.START_STREAM_INDEX, null, 0, 1000)
         delay(P.DELAY_CAMERA_READY_MS)
+        DiagnosticLogger.i(TAG, "Handshake 6/7: flush stream endpoint")
         connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
+        DiagnosticLogger.i(TAG, "Handshake 7/7: final start-stream command")
         read(P.startStream(), 1)                        // final start
+        DiagnosticLogger.i(TAG, "Handshake complete")
     }
 
     override suspend fun readFrame(): ThermalFrame? {
@@ -78,15 +87,17 @@ class ThermalMasterDriver(
     private fun le32(b: ByteArray, o: Int) =
         (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
 
-    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain }
-    override suspend fun triggerShutter() { send(P.shutter()) }
+    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; DiagnosticLogger.i(TAG, "Gain set to $gain") }
+    override suspend fun triggerShutter() { send(P.shutter()); DiagnosticLogger.i(TAG, "NUC shutter command sent") }
 
     override fun close() {
+        DiagnosticLogger.i(TAG, "Driver closing (stream interface to idle)")
         runCatching { connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_IDLE) }
         runCatching { connection.close() }
     }
 
     companion object {
+        private const val TAG = "Driver"
         fun profileFor(productId: Int): CameraDeviceProfile? = when (productId) {
             P.PRODUCT_ID_P3 -> CameraDeviceProfile.ThermalMasterP3
             P.PRODUCT_ID_P1 -> CameraDeviceProfile.ThermalMasterP1

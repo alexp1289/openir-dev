@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.openirstudio.diag.LogStore
 import kotlinx.coroutines.CompletableDeferred
 
 /** Storage Access Framework tree picker: browse internal storage, SD cards and USB OTG drives; create folders. */
@@ -31,7 +32,7 @@ class SafFolderPicker(private val activity: ComponentActivity) : FolderPicker {
 
 object AndroidServices {
     /** Must be called from Activity.onCreate (registers the SAF picker before the Activity starts). */
-    fun create(activity: ComponentActivity) = PlatformServices(
+    fun create(activity: ComponentActivity, logStore: LogStore? = null) = PlatformServices(
         usb = AndroidUsbTransport(activity.applicationContext),
         storage = AndroidStorage(activity.applicationContext),
         folderPicker = SafFolderPicker(activity),
@@ -40,5 +41,6 @@ object AndroidServices {
         videoEncoder = { AndroidVideoEncoder() },
         visibleCamera = AndroidVisibleCamera(activity),
         textFilePicker = AndroidTextFilePicker(activity),
+        logStore = logStore,
     )
 }

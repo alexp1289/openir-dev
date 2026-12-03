@@ -82,9 +82,10 @@ fun ShutterCluster(state: StudioState, hud: HudController, portrait: Boolean, on
     val canVideo = state.services.videoEncoder != null
     val video = s.captureVideo && canVideo
     val recording = state.recording != null
-    // No camera and Demo Mode off: nothing to capture (but never lock the button while a recording is running).
+    // No camera and Demo Mode off (or no frame yet): nothing to capture, so grey the shutter out.
+    // Never lock the button while a recording is running, so it can always be stopped.
     val status by state.camera.status.collectAsState()
-    val noSource = status is CameraStatus.Idle && !recording
+    val noSource = (status is CameraStatus.Idle || state.frame == null) && !recording
     val click = { if (video) onRecord() else onSnap() }
     val timer: @Composable () -> Unit = {
         if (recording) Text(

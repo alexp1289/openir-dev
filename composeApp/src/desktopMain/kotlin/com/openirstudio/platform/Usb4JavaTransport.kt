@@ -3,7 +3,9 @@ package com.openirstudio.platform
 import com.openirstudio.device.UsbConnection
 import com.openirstudio.device.UsbDeviceDescriptor
 import com.openirstudio.device.UsbTransport
+import com.openirstudio.diag.DiagnosticLogger
 import org.usb4java.BufferUtils
+import org.usb4java.ConfigDescriptor
 import org.usb4java.Context
 import org.usb4java.Device
 import org.usb4java.DeviceDescriptor
@@ -13,7 +15,9 @@ import org.usb4java.LibUsb
 
 /** libusb (usb4java) transport shared by Windows and Linux. Any native-load failure degrades to "no devices". */
 class Usb4JavaTransport : UsbTransport {
-    private val ctx: Context? = runCatching { Context().also { check(LibUsb.init(it) == 0) } }.getOrNull()
+    private val ctx: Context? = runCatching { Context().also { check(LibUsb.init(it) == 0) } }
+        .onFailure { DiagnosticLogger.e("USB", "libusb failed to initialise: no USB cameras will be found", it) }
+        .getOrNull()
 
     override fun listDevices(): List<UsbDeviceDescriptor> {
         val c = ctx ?: return emptyList()
@@ -30,9 +34,31 @@ class Usb4JavaTransport : UsbTransport {
 
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {
         val c = ctx ?: return null
-        val h = LibUsb.openDeviceWithVidPid(c, device.vendorId.toShort(), device.productId.toShort()) ?: return null
+        val id = "VID 0x${device.vendorId.toString(16).padStart(4, '0')} PID 0x${device.productId.toString(16).padStart(4, '0')}"
+        val h = LibUsb.openDeviceWithVidPid(c, device.vendorId.toShort(), device.productId.toShort())
+        if (h == null) { DiagnosticLogger.e("USB", "Could not open $id (missing udev rule / WinUSB driver, or device busy)"); return null }
+        DiagnosticLogger.i("USB", "Opened $id")
+        logDescriptors(h)
         return LibUsbConnection(h)
     }
+}
+
+/** Logs interface / endpoint layout of the active configuration (descriptor data only). */
+private fun logDescriptors(h: DeviceHandle) {
+    runCatching {
+        val cfg = ConfigDescriptor()
+        if (LibUsb.getActiveConfigDescriptor(LibUsb.getDevice(h), cfg) != 0) { DiagnosticLogger.w("USB", "No active configuration descriptor"); return }
+        try {
+            for (itf in cfg.iface()) for (alt in itf.altsetting()) {
+                val eps = alt.endpoint().joinToString { ep ->
+                    val a = ep.bEndpointAddress().toInt() and 0xFF
+                    val type = when (ep.bmAttributes().toInt() and 3) { 0 -> "ctrl"; 1 -> "isoc"; 2 -> "bulk"; else -> "int" }
+                    "0x${a.toString(16)} $type ${if (a and 0x80 != 0) "IN" else "OUT"} maxPacket=${ep.wMaxPacketSize().toInt() and 0xFFFF}"
+                }
+                DiagnosticLogger.i("USB", "Interface ${alt.bInterfaceNumber().toInt()} alt ${alt.bAlternateSetting().toInt()} class=${alt.bInterfaceClass().toInt() and 0xFF} endpoints=${alt.bNumEndpoints().toInt()}" + if (eps.isNotEmpty()) " [$eps]" else "")
+            }
+        } finally { LibUsb.freeConfigDescriptor(cfg) }
+    }.onFailure { DiagnosticLogger.w("USB", "Could not read interface descriptors", it) }
 }
 
 private class LibUsbConnection(private val h: DeviceHandle) : UsbConnection {
@@ -41,14 +67,23 @@ private class LibUsbConnection(private val h: DeviceHandle) : UsbConnection {
         LibUsb.setConfiguration(h, 1) // ignore failure: may already be configured
     }
 
-    override fun claimInterface(number: Int) = LibUsb.claimInterface(h, number) == 0
-    override fun setAlternateSetting(number: Int, alternate: Int) = LibUsb.setInterfaceAltSetting(h, number, alternate) == 0
+    override fun claimInterface(number: Int): Boolean {
+        val r = LibUsb.claimInterface(h, number)
+        DiagnosticLogger.i("USB", "claimInterface($number) " + if (r == 0) "ok" else "FAILED: ${LibUsb.strError(r)}")
+        return r == 0
+    }
+    override fun setAlternateSetting(number: Int, alternate: Int): Boolean {
+        val r = LibUsb.setInterfaceAltSetting(h, number, alternate)
+        DiagnosticLogger.i("USB", "setInterface($number alt $alternate) " + if (r == 0) "ok" else "FAILED: ${LibUsb.strError(r)}")
+        return r == 0
+    }
 
     override fun controlTransfer(requestType: Int, request: Int, value: Int, index: Int, data: ByteArray?, length: Int, timeoutMs: Int): Int {
         val buf = BufferUtils.allocateByteBuffer(maxOf(length, 1))
         val isIn = requestType and 0x80 != 0
         if (!isIn && data != null) { buf.put(data, 0, length); buf.rewind() }
         val r = LibUsb.controlTransfer(h, requestType.toByte(), request.toByte(), value.toShort(), index.toShort(), buf, timeoutMs.toLong())
+        if (r < 0) DiagnosticLogger.w("USB", "controlTransfer type=0x${requestType.toString(16)} req=0x${request.toString(16)} failed: ${LibUsb.strError(r)}")
         if (r > 0 && isIn && data != null) { buf.rewind(); buf.get(data, 0, minOf(r, data.size)) }
         return r
     }
@@ -67,6 +102,7 @@ private class LibUsbConnection(private val h: DeviceHandle) : UsbConnection {
     override fun clearHalt(endpoint: Int) { LibUsb.clearHalt(h, endpoint.toByte()) }
 
     override fun close() {
+        DiagnosticLogger.i("USB", "Closing connection")
         LibUsb.releaseInterface(h, 1); LibUsb.releaseInterface(h, 0)
         LibUsb.close(h)
     }

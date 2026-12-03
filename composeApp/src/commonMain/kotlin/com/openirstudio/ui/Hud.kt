@@ -87,7 +87,7 @@ fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = 
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
 @Composable
-fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onOpenGallery: () -> Unit) {
+fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onOpenFiles: () -> Unit) {
     val s = state.settings
     val status by state.camera.status.collectAsState()
     val cameraPresent by state.camera.cameraPresent.collectAsState()
@@ -153,7 +153,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("NUC", false, prof?.supportsShutter == true) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof != null && prof.gainModes.size > 1) { state.setGain(!s.gainHigh) },
             Action("Spots", s.showSpots, true) { s.showSpots = !s.showSpots },
-            Action("Gallery", false, true, onOpenGallery),
+            Action("Files", false, true, onOpenFiles),
             Action("Settings", false, true, onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         )
