@@ -153,7 +153,7 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
             Action("NUC", false, prof?.supportsShutter == true) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof != null && prof.gainModes.size > 1) { state.setGain(!s.gainHigh) },
-            Action("Spots", s.showSpots, true) { s.showSpots = !s.showSpots },
+            Action("Spots", s.showSpots, true) { state.toggleSpots() },
             Action("Files", false, true, onOpenFiles),
             Action("Settings", false, true, onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },

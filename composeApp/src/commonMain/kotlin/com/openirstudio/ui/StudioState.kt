@@ -40,6 +40,8 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     var spanLo by mutableStateOf(0); private set
     var spanHi by mutableStateOf(1); private set
     var toast by mutableStateOf<String?>(null)
+    /** The single custom spot, normalised (0..1) in displayed thermal-frame space (already flip-corrected); null = none. */
+    var customSpot by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     /** Last time a genuine frame arrived (ms, from the frame pump); drives the NUC indicator. */
     var lastFrameMs by mutableStateOf(0L); private set
 
@@ -187,6 +189,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         if (settings.flip180 == on) return
         settings.flip180 = on
         denoiser.reset()
+        customSpot = customSpot?.let { androidx.compose.ui.geometry.Offset(1f - it.x, 1f - it.y) }
         val p = rawFrame?.profile
         if (p != null && settings.userSpotX >= 0) setUserSpot(p.width - 1 - settings.userSpotX, p.height - 1 - settings.userSpotY)
     }
@@ -213,6 +216,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
+    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) customSpot = null }
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         val all = com.openirstudio.core.Palette.entries

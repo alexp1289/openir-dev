@@ -73,6 +73,7 @@ internal fun renderSnapshotSized(
         if (overlays) {
             val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot && s.showSpots, s.showColdSpot && s.showSpots, s.showAverage, unitPx)
             drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
+            if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, s.environment.emissivity, measurer) }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
                 drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
