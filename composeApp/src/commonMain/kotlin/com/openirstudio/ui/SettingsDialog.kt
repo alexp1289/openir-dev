@@ -91,7 +91,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-                HelpGuide()
+                HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
                 Section("Appearance")
                 ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
@@ -99,6 +99,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
 
                 Section("Display")
                 ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
+                SwitchRow("Flip image 180° (camera mounted upside-down)", s.flip180) { state.setFlip(it) }
                 SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
                 SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
                 SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
@@ -149,6 +150,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                         }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
                     }
                 }
+
+                SupportedCameras()
 
                 state.services.windowsDriver?.let { helper ->
                     Section("USB driver (Windows)")
@@ -219,4 +222,22 @@ private fun WindowsDriverDialog(helper: com.openirstudio.platform.WindowsDriverH
         },
         confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
     )
+}
+
+private fun hex4(v: Int) = "0x" + v.toString(16).uppercase().padStart(4, '0')
+
+/** Cameras this build can talk to, read straight from the registered camera profiles. */
+@Composable
+private fun SupportedCameras() {
+    Section("Supported cameras")
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(12.dp)) {
+            listOf(com.openirstudio.device.CameraDeviceProfile.ThermalMasterP3, com.openirstudio.device.CameraDeviceProfile.ThermalMasterP1).forEach { p ->
+                Text(p.displayName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+                Text("USB ${hex4(p.vendorId)}:${hex4(p.productId)} · ${p.width}×${p.height} · ${p.nativeFps} Hz · raw radiometric stream", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
+            }
+            Text("Other cameras: Open IR Studio reads the sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

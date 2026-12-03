@@ -73,6 +73,13 @@ data class Environment(
 
     companion object {
         const val FACTORY_EMISSIVITY = 0.95
+        /** Beginner quick-picks: (menu name, short chip label, emissivity). */
+        val quickPresets = listOf(
+            Triple("Matte / Skin / Tape", "Matte", 0.95),
+            Triple("Painted Wall / Wood", "Wall", 0.90),
+            Triple("Concrete / Asphalt", "Concrete", 0.93),
+            Triple("Bare Shiny Metal", "Metal", 0.20),
+        )
         val presets = listOf("Matte Tape / PCB" to 0.95, "Skin" to 0.98, "Oxidized Metal" to 0.80, "Bare Solder / Copper" to 0.15)
     }
 }

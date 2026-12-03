@@ -68,6 +68,10 @@ class AppSettings(private val store: Settings = Settings()) {
     var captureVideo by boolPref("captureVideo", false)
     var recordOverlay by boolPref("recordOverlay", true)
     var recordRadiometric by boolPref("recordRadiometric", false)
+    /** One-time Quick-Start card: true once the user tapped "Got it". */
+    var welcomeSeen by boolPref("welcomeSeen", false)
+    /** Rotate the whole thermal feed 180 degrees (camera mounted upside-down). */
+    var flip180 by boolPref("flip180", false)
     var gainHigh by boolPref("gainHigh", true)
     var spanLocked by boolPref("spanLocked", false)
     var userSpotX by intPref("userSpotX", -1)

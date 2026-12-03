@@ -1,6 +1,8 @@
 package com.openirstudio.ui
 
 import androidx.compose.foundation.background
+import com.openirstudio.core.Environment
+import com.openirstudio.core.formatFixed
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -96,9 +98,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     when (val st = status) {
                         is CameraStatus.Demo -> {
-                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                            val p = st.profile
-                            Text("No camera attached · simulated ${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
+                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                            Text("Simulated heat is shown until a camera is attached", fontSize = 12.sp)
                         }
                         is CameraStatus.Live -> {
                             val p = st.profile
@@ -112,6 +113,12 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SurfaceChip(state, hud)
+                        StatusChip("Flip 180°", s.flip180) { state.setFlip(!s.flip180) }
+                    }
                 }
             }
         }
@@ -215,5 +222,32 @@ fun Toast(text: String?, modifier: Modifier = Modifier) {
     if (text == null) return
     Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
         Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 32.dp).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** Active surface type (emissivity) with a quick-pick popover for beginners; the last item opens full Calibration. */
+@Composable
+private fun SurfaceChip(state: StudioState, hud: HudController) {
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
+    val s = state.settings
+    val match = Environment.quickPresets.firstOrNull { kotlin.math.abs(it.third - s.emissivity) < 0.005 }
+    Box {
+        StatusChip("ε ${formatFixed(s.emissivity, 2)} ${match?.second ?: "Custom"}", false) { open = true }
+        DropdownMenu(open, { open = false }) {
+            Environment.quickPresets.forEach { (name, _, e) ->
+                DropdownMenuItem({ Text("$name  ·  ${formatFixed(e, 2)}") }, { s.emissivity = e; open = false })
+            }
+            DropdownMenuItem({ Text("Full calibration…") }, { open = false; state.screen = Screen.CALIBRATION })
+        }
     }
 }

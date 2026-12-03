@@ -41,6 +41,8 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 
 Settings opens with a collapsible **Controls & Help Guide** (plain-language cards with a "When to use it" tip for every control). Tapping the colour bar cycles palettes.
 
+**Beginner aids:** a one-time Quick-Start welcome card (re-openable from Settings → Controls & Help Guide); a tappable surface chip (`ε 0.95 Matte`) in the top status pill with quick presets; a *High Temp — Switch to Low Gain* hint near the High Gain ceiling; a *Flip 180°* toggle (status pill and Settings) for upside-down mounting; Demo Mode banner ("Plug in a thermal camera via USB"); and Settings → *Supported cameras*.
+
 Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes the HUD.
 
 ### Notes and limits

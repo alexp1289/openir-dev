@@ -99,7 +99,10 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     val customCorrectionActive: Boolean get() = (frame?.profile ?: camera.status.value.profile)?.let { settings.hasCustomCorrection(it.id) } ?: !settings.environment.isDefault
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
-    fun consume(raw: ThermalFrame, nowMs: Long) {
+    fun consume(incoming: ThermalFrame, nowMs: Long) {
+        // 180 degree flip = reversing the row-major matrix: lossless, and every downstream consumer
+        // (markers, snapshots, video, 3D, clicks) then agrees on orientation.
+        val raw = if (settings.flip180) ThermalFrame(incoming.profile, incoming.gain, incoming.raw.reversedArray(), incoming.serial) else incoming
         // A NUC pause or gain change invalidates the averaging history (no ghosting across the shutter).
         if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
@@ -167,6 +170,23 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }
+
+    /** Flips the feed 180 degrees and moves S1 so it stays on the same physical spot. */
+    fun setFlip(on: Boolean) {
+        if (settings.flip180 == on) return
+        settings.flip180 = on
+        denoiser.reset()
+        val p = rawFrame?.profile
+        if (p != null && settings.userSpotX >= 0) setUserSpot(p.width - 1 - settings.userSpotX, p.height - 1 - settings.userSpotY)
+    }
+
+    /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */
+    val highTempHint: Boolean get() {
+        val a = analysis ?: return false
+        val f = a.frame
+        if (f.gain != GainMode.HIGH || f.profile.gainModes.size < 2) return false
+        return f.profile.rawToCelsius(a.max.raw, f.gain) >= f.profile.rangeCelsius(GainMode.HIGH).endInclusive - 10.0
+    }
 
     fun toggleSpanLock() { settings.spanLocked = !settings.spanLocked }
 
