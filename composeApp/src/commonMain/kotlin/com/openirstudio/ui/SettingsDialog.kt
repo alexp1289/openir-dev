@@ -88,9 +88,9 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("← Back") }
                 Text("Settings", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Done") }
+                // Android relies on the system Back button/gesture; desktop keeps one close button (Esc also works).
+                if (!caps.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {

@@ -87,7 +87,7 @@ private fun Studio(state: StudioState) {
     PlatformLiveEffects(s.brightnessBoost)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) state.screen = state.screen.parent else state.pipPanelOpen = false
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
     }
     LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS) { state.refreshPermissions(); delay(800) } }
 

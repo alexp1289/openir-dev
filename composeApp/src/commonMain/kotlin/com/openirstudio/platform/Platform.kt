@@ -77,6 +77,8 @@ class PlatformCapabilities(
     val brightnessBoost: Boolean = false,
     val hotkeys: Boolean = false,
     val canInstallUsbPermissions: Boolean = false,
+    /** True where the OS provides a system Back button/gesture (Android), so screens omit their own Back/Done buttons. */
+    val systemBack: Boolean = false,
 )
 
 class PlatformServices(
