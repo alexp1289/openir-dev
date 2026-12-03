@@ -1,0 +1,66 @@
+package com.openirstudio.platform
+
+import io.github.vinceglb.filekit.core.FileKit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.awt.Desktop
+import java.io.File
+
+object DesktopServices {
+    private val isLinux = System.getProperty("os.name").lowercase().contains("linux")
+
+    fun create() = PlatformServices(
+        usb = Usb4JavaTransport(),
+        storage = DesktopStorage(),
+        folderPicker = DesktopFolderPicker(),
+        capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux),
+        installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
+    )
+
+    const val UDEV_RULES = """# Open IR Studio: allow non-root access to Thermal Master P3 / P1
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
+"""
+
+    private suspend fun installUdevRule(): String = withContext(Dispatchers.IO) {
+        val tmp = File.createTempFile("99-openir-studio", ".rules").apply { writeText(UDEV_RULES); deleteOnExit() }
+        val cmd = "cp '${tmp.absolutePath}' /etc/udev/rules.d/99-openir-studio.rules && udevadm control --reload-rules && udevadm trigger"
+        val p = ProcessBuilder("pkexec", "sh", "-c", cmd).redirectErrorStream(true).start()
+        if (p.waitFor() == 0) "USB permissions installed. Re-plug the camera." else "Could not install USB permissions (cancelled or pkexec missing)."
+    }
+}
+
+class DesktopStorage : StorageService {
+    private fun defaultDir(kind: FileKind): File {
+        val home = File(System.getProperty("user.home"))
+        return if (kind == FileKind.VIDEO) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
+    }
+    private fun dir(location: String?, kind: FileKind) = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
+
+    override fun defaultFolderLabel(kind: FileKind) = defaultDir(kind).path
+    override fun describe(location: String?, kind: FileKind) = dir(location, kind).path
+
+    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val d = dir(location, kind).also { it.mkdirs() }
+                val f = File(d, fileName)
+                f.writeBytes(bytes)
+                SaveResult.Saved("Saved ${f.path}") as SaveResult
+            }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
+        }
+
+    override fun openFolder(location: String?, kind: FileKind): Boolean {
+        val d = dir(location, kind).also { it.mkdirs() }
+        return runCatching {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)
+            else ProcessBuilder("xdg-open", d.path).start()
+            true
+        }.getOrDefault(false)
+    }
+}
+
+/** Native Explorer / portal folder picker (FileKit): browse any drive, SD reader or network share and create folders. */
+class DesktopFolderPicker : FolderPicker {
+    override suspend fun pickFolder(): String? = runCatching { FileKit.pickDirectory(title = "Choose save folder")?.path }.getOrNull()
+}

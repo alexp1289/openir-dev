@@ -1,0 +1,91 @@
+package com.openirstudio.ui
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import com.openirstudio.core.FrameAnalysis
+import com.openirstudio.device.CameraDeviceProfile
+import com.openirstudio.device.GainMode
+import com.openirstudio.platform.FileKind
+import com.openirstudio.platform.SaveResult
+import com.openirstudio.platform.encodePng
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.Clock
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+
+private const val SNAP_SCALE = 4 // integer nearest-neighbour: every output pixel is a real sensor pixel
+
+fun timestampName(): String {
+    val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
+    fun p(v: Int) = v.toString().padStart(2, '0')
+    return "OpenIR_${t.year}-${p(t.monthNumber)}-${p(t.dayOfMonth)}_${p(t.hour)}-${p(t.minute)}-${p(t.second)}"
+}
+
+/** Renders the current view to a PNG (optionally with overlays + scale bar) and saves it. */
+suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: Density): SaveResult {
+    val a = state.analysis ?: return SaveResult.Failed("No frame yet")
+    val img = state.image ?: return SaveResult.Failed("No frame yet")
+    val s = state.settings
+    val w = a.frame.profile.width * SNAP_SCALE; val h = a.frame.profile.height * SNAP_SCALE
+    val pixels = renderSnapshot(state, a, img, w, h, measurer, density)
+    val name = timestampName()
+    val png = withContext(Dispatchers.Default) { encodePng(w, h, pixels) }
+    val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png)
+    if (res is SaveResult.Saved && s.saveRawSidecar) {
+        val oir = OirFile.encode(a.frame.profile, a.frame.gain, a.frame.raw)
+        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir)
+    }
+    return res
+}
+
+private fun renderSnapshot(state: StudioState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density): IntArray {
+    val s = state.settings
+    val barW = if (s.snapshotOverlays && s.showScaleBar) (w * 0.16f).toInt() else 0
+    val total = IntSize(w + barW, h)
+    val out = ImageBitmap(total.width, total.height)
+    val scope = CanvasDrawScope()
+    val unitPx = w / 640f // overlays scale with output size
+    scope.draw(density, LayoutDirection.Ltr, Canvas(out), Size(total.width.toFloat(), total.height.toFloat())) {
+        drawRect(androidx.compose.ui.graphics.Color.Black)
+        drawImage(img, dstOffset = IntOffset.Zero, dstSize = IntSize(w, h), filterQuality = FilterQuality.None)
+        if (s.snapshotOverlays) {
+            val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot, s.showColdSpot, s.showAverage, unitPx)
+            drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
+            if (barW > 0) {
+                val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
+                drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
+            }
+        }
+    }
+    val px = IntArray(total.width * total.height)
+    out.readPixels(px, 0, 0, total.width, total.height)
+    return px
+}
+
+/** `.oir` raw radiometric sidecar: "OIR1" | model id | width | height | gain | uint16-LE matrix. */
+object OirFile {
+    fun encode(profile: CameraDeviceProfile, gain: GainMode, raw: IntArray): ByteArray {
+        val id = profile.id.encodeToByteArray()
+        val header = ByteArray(4 + 1 + id.size + 2 + 2 + 1)
+        "OIR1".encodeToByteArray().copyInto(header)
+        header[4] = id.size.toByte(); id.copyInto(header, 5)
+        var o = 5 + id.size
+        header[o++] = profile.width.toByte(); header[o++] = (profile.width shr 8).toByte()
+        header[o++] = profile.height.toByte(); header[o++] = (profile.height shr 8).toByte()
+        header[o] = gain.ordinal.toByte()
+        val body = ByteArray(raw.size * 2)
+        for (i in raw.indices) { body[2 * i] = raw[i].toByte(); body[2 * i + 1] = (raw[i] shr 8).toByte() }
+        return header + body
+    }
+}
