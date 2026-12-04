@@ -139,7 +139,7 @@ interface VideoEncoder {
 @Composable expect fun platformColorScheme(dark: Boolean, dynamic: Boolean): ColorScheme
 
 /** Platform side effects while live: keep-screen-on / optional brightness boost. */
-@Composable expect fun PlatformLiveEffects(brightnessBoost: Boolean)
+@Composable expect fun PlatformLiveEffects(brightnessBoost: Boolean, overlayOpen: Boolean)
 
 /** Builds an ImageBitmap from packed ARGB pixels. */
 expect fun argbToImageBitmap(width: Int, height: Int, argb: IntArray): ImageBitmap

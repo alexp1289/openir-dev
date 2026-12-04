@@ -9,9 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
+import com.openirstudio.platform.hideSystemBars
 import com.openirstudio.diag.AndroidLogStore
 import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.diag.installCrashHandler
@@ -52,7 +50,7 @@ class MainActivity : ComponentActivity() {
 
     /** Timestamped diagnostic log (+ crash handler) with non-identifying environment info. Never logs images or personal data. */
     private fun startDiagnostics() {
-        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "unknown"
+        val version = AppInfo.VERSION
         val appResources = applicationContext.resources // not the Activity: no leak, still tracks rotation
         DiagnosticLogger.headerProvider = {
             listOf(
@@ -80,13 +78,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /** True immersive mode: bars stay hidden while viewing; a swipe from the edge shows them transiently. */
-    private fun hideSystemBars() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        WindowInsetsControllerCompat(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
-    }
+    private fun hideSystemBars() = window.hideSystemBars()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)

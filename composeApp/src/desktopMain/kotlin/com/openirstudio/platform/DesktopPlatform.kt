@@ -29,7 +29,7 @@ import javax.imageio.ImageIO
 actual fun platformColorScheme(dark: Boolean, dynamic: Boolean): ColorScheme = if (dark) darkColorScheme() else lightColorScheme()
 
 @Composable
-actual fun PlatformLiveEffects(brightnessBoost: Boolean) { /* desktop: nothing to do */ }
+actual fun PlatformLiveEffects(brightnessBoost: Boolean, overlayOpen: Boolean) { /* desktop: nothing to do */ }
 
 actual fun argbToImageBitmap(width: Int, height: Int, argb: IntArray): ImageBitmap {
     val bytes = ByteArray(width * height * 4)
