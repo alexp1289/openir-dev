@@ -151,8 +151,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
             Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
-            Action("NUC", false, prof?.supportsShutter == true) { state.triggerShutter() },
-            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof != null && prof.gainModes.size > 1) { state.setGain(!s.gainHigh) },
+            Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
+            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
             Action("Files", false, true, onOpenFiles),
             Action("Settings", false, true, onOpenSettings),

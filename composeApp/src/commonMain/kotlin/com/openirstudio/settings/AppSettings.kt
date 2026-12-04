@@ -30,11 +30,40 @@ internal class Pref<T>(
     override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) { state = value; store.putString(key, encode(value)) }
 }
 
+/**
+ * A setting stored once per camera model (key `cam.<cameraId>.<name>`), so tuning one camera never touches another's saved values.
+ * Reads and writes follow [AppSettings.activeCameraId]; Compose observes both the active id and the value.
+ */
+internal class CameraPref<T>(
+    private val name: String, private val default: T, private val encode: (T) -> String, private val decode: (String) -> T?,
+    private val store: Settings, private val active: () -> String, private val registry: MutableList<() -> Unit>,
+) : ReadWriteProperty<Any?, T> {
+    private val cache = mutableStateMapOf<String, T>()
+    init { registry.add { cache.clear() } }
+    private fun key(id: String) = AppSettings.cameraKey(id, name)
+    override fun getValue(thisRef: Any?, property: KProperty<*>): T {
+        val id = active()
+        return cache[id] ?: (store.getStringOrNull(key(id))?.let(decode) ?: default).also { cache[id] = it }
+    }
+    override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
+        val id = active()
+        cache[id] = value; store.putString(key(id), encode(value))
+    }
+    /** Moves a pre-per-camera global value (the old unscoped key) onto [id], unless that camera already has its own. */
+    fun adoptLegacy(legacyKey: String, id: String) {
+        val v = store.getStringOrNull(legacyKey) ?: return
+        if (store.getStringOrNull(key(id)) == null) store.putString(key(id), v)
+        store.remove(legacyKey); cache.remove(id)
+    }
+}
+
 /** Every user setting, persisted automatically (Multiplatform Settings) and observable from Compose. */
 class AppSettings(private val store: Settings = Settings()) {
     companion object {
         /** Storage key of the user's save folder; the diagnostic log reads it before the UI exists. */
         const val KEY_PHOTO_FOLDER = "photoFolder"
+        /** Storage key of a per-camera setting. */
+        fun cameraKey(cameraId: String, name: String) = "cam.$cameraId.$name"
     }
     private val reloaders = mutableListOf<() -> Unit>()
     private val persisters = mutableListOf<() -> Unit>()
@@ -46,6 +75,33 @@ class AppSettings(private val store: Settings = Settings()) {
     private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store, reloaders, persisters)
     private fun doublePref(key: String, default: Double) = Pref(key, default, { it.toString() }, { it.toDoubleOrNull() }, store, reloaders, persisters)
     private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store, reloaders, persisters)
+
+    private fun cameraBool(name: String, default: Boolean) = CameraPref(name, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, { activeCameraId }, reloaders)
+    private fun cameraDouble(name: String, default: Double) = CameraPref(name, default, { it.toString() }, { it.toDoubleOrNull() }, store, { activeCameraId }, reloaders)
+
+    private var activeCameraIdState by mutableStateOf("")
+    private var activeIsSimulated = true
+    /** Profile id of the camera whose hardware-specific preferences (flip, gain, emissivity / environment) are currently in effect. */
+    val activeCameraId: String get() = activeCameraIdState
+
+    private val legacyKeys = listOf("flip180", "gainHigh", "env.emissivity", "env.reflectedC", "env.distanceM", "env.humidityPct")
+
+    /**
+     * Switches the per-camera settings to [cameraId] (called on plug-in / swap / Demo toggle). Settings saved before they were
+     * scoped per camera move onto the first real (non-simulated) camera that connects afterwards; every other camera starts from defaults.
+     */
+    fun activateCamera(cameraId: String, simulated: Boolean) {
+        activeCameraIdState = cameraId; activeIsSimulated = simulated
+        adoptLegacySettings()
+    }
+
+    private fun adoptLegacySettings() {
+        val id = activeCameraIdState
+        if (id.isEmpty() || activeIsSimulated || legacyKeys.none { store.getStringOrNull(it) != null }) return
+        flipPref.adoptLegacy("flip180", id); gainPref.adoptLegacy("gainHigh", id)
+        emissivityPref.adoptLegacy("env.emissivity", id); reflectedPref.adoptLegacy("env.reflectedC", id)
+        distancePref.adoptLegacy("env.distanceM", id); humidityPref.adoptLegacy("env.humidityPct", id)
+    }
 
     var themeMode by enumPref("themeMode", ThemeMode.SYSTEM)
     var brightnessBoost by boolPref("brightnessBoost", false)
@@ -82,17 +138,25 @@ class AppSettings(private val store: Settings = Settings()) {
     /** One-time Quick-Start card: true once the user tapped "Got it". */
     var welcomeSeen by boolPref("welcomeSeen", false)
     /** Rotate the whole thermal feed 180 degrees (camera mounted upside-down). */
-    var flip180 by boolPref("flip180", false)
-    var gainHigh by boolPref("gainHigh", true)
+    private val flipPref = cameraBool("flip180", false)
+    var flip180 by flipPref
+    private val gainPref = cameraBool("gainHigh", true)
+    /** Last selected gain mode of the active camera (true = High Gain). */
+    var gainHigh by gainPref
     var spanLocked by boolPref("spanLocked", false)
     var userSpotX by intPref("userSpotX", -1)
     var userSpotY by intPref("userSpotY", -1)
 
     // Emissivity & environment compensation (defaults = factory assumption: no compensation).
-    var emissivity by doublePref("env.emissivity", Environment.FACTORY_EMISSIVITY)
-    var reflectedC by doublePref("env.reflectedC", 20.0)
-    var distanceM by doublePref("env.distanceM", 1.0)
-    var humidityPct by doublePref("env.humidityPct", 50.0)
+    // Stored per camera model: a new camera starts at the factory assumption and never changes another camera's values.
+    private val emissivityPref = cameraDouble("env.emissivity", Environment.FACTORY_EMISSIVITY)
+    var emissivity by emissivityPref
+    private val reflectedPref = cameraDouble("env.reflectedC", 20.0)
+    var reflectedC by reflectedPref
+    private val distancePref = cameraDouble("env.distanceM", 1.0)
+    var distanceM by distancePref
+    private val humidityPref = cameraDouble("env.humidityPct", 50.0)
+    var humidityPct by humidityPref
     val environment get() = Environment(emissivity, reflectedC, distanceM, humidityPct)
     fun resetEnvironment() { val d = Environment(); emissivity = d.emissivity; reflectedC = d.reflectedC; distanceM = d.distanceM; humidityPct = d.humidityPct }
 
@@ -140,6 +204,7 @@ class AppSettings(private val store: Settings = Settings()) {
         map.forEach { (k, v) -> store.putString(k, v) }
         reloaders.forEach { it() }
         calibrations.clear()
+        adoptLegacySettings() // an old (pre per-camera) profile moves onto the active camera
         return map.size
     }
 

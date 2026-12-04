@@ -21,7 +21,7 @@ data class ConnectedCameraDetails(
     val height: Int,
     val nativeFps: Int,
     val gainRanges: List<Pair<GainMode, ClosedFloatingPointRange<Double>>>,
-    val supportsShutter: Boolean,
+    val capabilities: CameraCapabilities,
     val autoNucIntervalSeconds: Int?,
     val driverName: String,
     val protocolName: String,
@@ -48,7 +48,7 @@ data class ConnectedCameraDetails(
             vendorId = profile.vendorId, productId = profile.productId,
             width = profile.width, height = profile.height, nativeFps = profile.nativeFps,
             gainRanges = profile.gainModes.map { it to profile.rangeCelsius(it) },
-            supportsShutter = profile.supportsShutter, autoNucIntervalSeconds = profile.autoNucIntervalSeconds,
+            capabilities = profile.capabilities, autoNucIntervalSeconds = profile.autoNucIntervalSeconds,
             driverName = profile.driverName, protocolName = profile.protocolName, connectionState = state,
             firmwareVersion = firmwareVersion, serialNumber = serialNumber, extras = extras,
         )

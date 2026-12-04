@@ -1,5 +1,6 @@
 package com.openirstudio
 
+import com.openirstudio.device.CameraCapabilities
 import com.openirstudio.device.CameraConnectionState
 import com.openirstudio.device.CameraDeviceProfile
 import com.openirstudio.device.CameraDriverRegistry
@@ -23,7 +24,7 @@ private object FakeFactory : ThermalCameraDriverFactory {
     val Hires = CameraDeviceProfile(
         id = "fake-640", displayName = "Fake 640", manufacturer = "Acme", driverName = "Fake driver", protocolName = "Fake",
         vendorId = 0x1234, productId = 0x0001, width = 640, height = 512, nativeFps = 30,
-        gainModes = listOf(GainMode.HIGH), supportsShutter = false, isSimulated = false, autoNucIntervalSeconds = null,
+        gainModes = listOf(GainMode.HIGH), capabilities = CameraCapabilities.Minimal, isSimulated = false, autoNucIntervalSeconds = null,
         highGainRange = -40.0..550.0, lowGainRange = -40.0..550.0, factoryRawToCelsius = { raw, _ -> raw / 100.0 - 100.0 },
     )
     override val id = "fake"
@@ -83,7 +84,7 @@ class CameraRegistryTest {
         assertEquals(0x1234, d.vendorId); assertEquals("Fake driver", d.driverName)
         assertEquals(listOf(GainMode.HIGH to (-40.0..550.0)), d.gainRanges)
         assertNull(d.firmwareVersion)
-        assertTrue(!d.supportsShutter)
+        assertTrue(!d.capabilities.manualShutter)
     }
 
     @Test fun demoIsNeverMatchedByUsb() {

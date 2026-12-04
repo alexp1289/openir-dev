@@ -193,7 +193,7 @@ fun buildUsbReport(
     devices.forEach { d ->
         val p = matchedProfile(d)
         if (p != null) {
-            appendLine("${d.vidPid}: matches ${p.displayName} (${p.width}x${p.height} @ ${p.nativeFps} Hz, gains ${p.gainModes.joinToString { it.label }}, shutter=${p.supportsShutter})")
+            appendLine("${d.vidPid}: matches ${p.displayName} (${p.width}x${p.height} @ ${p.nativeFps} Hz, gains ${p.gainModes.joinToString { it.label }}, shutter=${p.capabilities.manualShutter})")
         } else {
             val bulkIn = d.allInterfaces.flatMap { itf -> itf.endpoints.filter { it.directionIn && it.type == "BULK" }.map { itf.id to it } }
             val video = d.allInterfaces.any { it.interfaceClass == CLASS_VIDEO }

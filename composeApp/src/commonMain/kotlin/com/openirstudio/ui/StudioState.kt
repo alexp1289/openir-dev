@@ -101,6 +101,19 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         frame = null; analysis = null; image = null; rawFrame = null; spanInit = false
     }
 
+    init {
+        // Hardware-specific preferences (flip, gain, emissivity / environment) follow whichever camera model is active.
+        scope.launch {
+            camera.status.collect { st ->
+                val p = st.profile ?: return@collect
+                if (p.id != settings.activeCameraId) {
+                    settings.activateCamera(p.id, p.isSimulated)
+                    camera.setGain(if (settings.gainHigh) GainMode.HIGH else GainMode.LOW) // camera.setGain ignores cameras without gain switching
+                }
+            }
+        }
+    }
+
     fun start() = camera.start(scope)
     fun stop() { stopRecording(); camera.stop() }
 
@@ -253,7 +266,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     val highTempHint: Boolean get() {
         val a = analysis ?: return false
         val f = a.frame
-        if (f.gain != GainMode.HIGH || f.profile.gainModes.size < 2) return false
+        if (f.gain != GainMode.HIGH || !f.profile.capabilities.gainSwitching) return false
         return f.profile.rawToCelsius(a.max.raw, f.gain) >= f.profile.rangeCelsius(GainMode.HIGH).endInclusive - 10.0
     }
 

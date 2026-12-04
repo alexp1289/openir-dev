@@ -20,6 +20,12 @@ concrete camera, resolution, VID/PID or command byte.
 | `CameraDriverRegistry` | The single list of registered drivers. It resolves a USB VID/PID to its profile and factory, and also feeds the Linux udev rule, the Windows driver helper, USB diagnostics and the *Supported cameras* list, so nothing else needs editing. |
 | `CameraManager` | Scans USB every 2 s. When a camera is plugged in, unplugged or swapped for another model it releases the old session (driver closed, buffers dropped) and loads the matching driver, sensor size and capabilities for the new one. Demo Mode runs whenever nothing is attached. |
 
+**Hardening guarantees:**
+- `CameraCapabilities` (manual NUC shutter, gain switching, hardware emissivity / offset registers) are declared per camera; the HUD and hotkeys enable only what the active camera supports and the manager never sends an undeclared command.
+- Drivers hand the core a uniform `ThermalFrame` (native-grid raw counts plus factory °C and dimensions); packet unpacking and the raw → °C equation never leave the driver module, and the viewport renders every camera identically.
+- Flip, gain, emissivity / environment and calibration are saved per camera model, so tuning a new camera never changes the Thermal Master P3's settings (pre-existing global values move to the first real camera that connects).
+- `DriverContractTest` runs every registered driver against a simulated device; a new driver must ship a `DeviceFixture` for it. PRs for one camera stay inside that camera's driver package and the registry line.
+
 **Adding a camera:** write a driver module (profiles + `ThermalCameraDriver` + `ThermalCameraDriverFactory`) and add its factory to
 `CameraDriverRegistry.Default`. Fixing or extending one driver cannot change how any other camera behaves.
 

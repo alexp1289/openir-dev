@@ -63,16 +63,29 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
         DiagnosticLogger.i(TAG, "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "")
-        try { driver?.setGain(gain) }
+        try { driver?.takeIf { it.capabilities.gainSwitching && gain in it.profile.gainModes }?.setGain(gain) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "Gain command failed", e) }
     }
 
     suspend fun triggerShutter() {
         DiagnosticLogger.i(TAG, "NUC shutter command" + if (driver == null) " (ignored, no active driver)" else "")
-        try { driver?.triggerShutter() }
+        try { driver?.takeIf { it.capabilities.manualShutter }?.triggerShutter() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "NUC shutter command failed", e) }
+    }
+
+    /** Pushes the emissivity to the camera's own register, only if this camera has one. Returns whether it was sent. */
+    suspend fun setHardwareEmissivity(emissivity: Double): Boolean = sendIfSupported("Hardware emissivity", { it.hardwareEmissivity }) { it.setHardwareEmissivity(emissivity) }
+
+    /** Pushes a temperature offset (deg C) to the camera's own register, only if this camera has one. Returns whether it was sent. */
+    suspend fun setHardwareOffset(offsetC: Double): Boolean = sendIfSupported("Hardware offset", { it.hardwareOffset }) { it.setHardwareOffset(offsetC) }
+
+    private suspend fun sendIfSupported(what: String, supported: (CameraCapabilities) -> Boolean, send: suspend (ThermalCameraDriver) -> Unit): Boolean {
+        val d = driver?.takeIf { supported(it.capabilities) } ?: return false
+        return try { send(d); true }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DiagnosticLogger.e(TAG, "$what command failed", e); false }
     }
 
     /** User override of Demo Mode for the current plug state. Null = automatic (on only while no camera is attached). */
@@ -167,7 +180,7 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
         val d = registry.createDriver(profile, conn) // fresh driver per plug-in / swap: no state leaks between cameras
         var streaming = false
         try {
-            withContext(Dispatchers.IO) { d.open(); d.setGain(requestedGain) }
+            withContext(Dispatchers.IO) { d.open(); if (d.capabilities.gainSwitching) d.setGain(requestedGain) }
             driver = d
             _details.value = d.describe(CameraConnectionState.STREAMING)
             _status.value = CameraStatus.Live(profile)
@@ -187,7 +200,7 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
 
     private suspend fun runDemo(reconnecting: Boolean) = coroutineScope {
         val demo = DemoCameraDriver()
-        demo.open(); demo.setGain(requestedGain)
+        demo.open(); if (demo.capabilities.gainSwitching) demo.setGain(requestedGain)
         driver = demo
         DiagnosticLogger.i(TAG, "Demo Mode started" + if (reconnecting) " (camera lost, reconnecting)" else "")
         _status.value = CameraStatus.Demo(reconnecting && demoOverride == null)

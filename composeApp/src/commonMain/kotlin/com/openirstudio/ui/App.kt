@@ -93,7 +93,6 @@ private fun Studio(state: StudioState) {
 
     DisposableEffect(state) {
         state.start()
-        state.scope.launch { state.camera.setGain(if (s.gainHigh) GainMode.HIGH else GainMode.LOW) }
         onDispose { state.stop() }
     }
     // Frame pump: picks up each *new* genuine frame (at most once) from the lock-free triple buffer.
