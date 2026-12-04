@@ -21,6 +21,8 @@ class ThermalMasterDriver(
     private var serial = 0L
     private var consecutiveTimeouts = 0
     private var modelRegister: String? = null
+    /** Armed after open() and setGain(): the next valid frame logs its markers + metadata rows once. */
+    private var dumpNextFrame = true
 
     // ---- command / status / response helpers (control transfers share one state machine; keep serial) ----
     private fun send(cmd: ByteArray) {
@@ -55,6 +57,7 @@ class ThermalMasterDriver(
         connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
         info("Handshake 7/7: final start-stream command")
         read(P.startStream(), 1)                        // final start
+        dumpNextFrame = true
         info("Handshake complete")
     }
 
@@ -86,10 +89,22 @@ class ThermalMasterDriver(
             return null
         }
         if (resynced) return null // first complete frame after a shutter resync is dropped to stay glitch-free
+        if (dumpNextFrame) { dumpNextFrame = false; logHeaderDump() }
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
         return ThermalFrame(profile, gain, raw, serial++)
+    }
+
+    /** One-shot diagnostic: start marker, metadata rows (h..h+1) and end marker as hex, to verify gain telemetry. No pixel data. */
+    private fun logHeaderDump() {
+        fun hex(from: Int, len: Int) = (from until from + len).joinToString(" ") { "%02x".format(frameBuf[it].toInt() and 0xFF) }
+        val metaStart = P.MARKER_SIZE + 2 * h * w
+        val rowBytes = 2 * w
+        val msg = "Frame dump (gain=$gain, serial=$serial): start=[${hex(0, P.MARKER_SIZE)}] " +
+            "row$h=[${hex(metaStart, rowBytes)}] row${h + 1}=[${hex(metaStart + rowBytes, rowBytes)}] " +
+            "end=[${hex(total - P.MARKER_SIZE, P.MARKER_SIZE)}]"
+        OpenIrLogger.i(TAG, msg, meta())
     }
 
     /** ASCII text if the register looks like a string, otherwise null (never shows binary noise to the user). */
@@ -105,7 +120,7 @@ class ThermalMasterDriver(
     private fun le32(b: ByteArray, o: Int) =
         (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
 
-    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; info("Gain set to $gain") }
+    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; dumpNextFrame = true; info("Gain set to $gain") }
     override suspend fun triggerShutter() { send(P.shutter()); info("NUC shutter command sent") }
 
     override fun close() {
