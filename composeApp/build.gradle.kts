@@ -30,7 +30,7 @@ kotlin {
                 implementation(libs.coroutines.swing)
                 implementation(libs.usb4java)
                 implementation(libs.filekit.core)
-                // MP4 / H.264 recording on Windows + Linux (FFmpeg natives for those two platforms only).
+                // MP4 recording on Windows + Linux. LGPL-only FFmpeg natives (no "-gpl" classifier => no libx264); H.264 = libopenh264, MJPEG fallback.
                 implementation(libs.javacv)
                 implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:linux-x86_64")
                 implementation("org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:windows-x86_64")
@@ -59,3 +59,25 @@ compose.desktop {
         }
     }
 }
+
+// --- Licensing guard + legal files for packages ---------------------------------------------------------
+// FFmpeg must stay the LGPL-only Bytedeco build (never the "-gpl" classifier, which bundles libx264).
+// H.264 is encoded with libopenh264 (BSD-2-Clause) that is built into that LGPL build; see THIRD_PARTY_NOTICES.md.
+val verifyNoGplNatives by tasks.registering {
+    group = "verification"
+    description = "Fails if any GPL FFmpeg/x264 artifact is on the desktop runtime classpath."
+    val cp = configurations.matching { it.name == "desktopRuntimeClasspath" }
+    doLast {
+        val bad = cp.flatMap { it.resolvedConfiguration.lenientConfiguration.artifacts }
+            .map { it.file.name }.filter { n -> n.contains("-gpl", true) || n.contains("x264", true) }
+        check(bad.isEmpty()) { "GPL native artifacts are not allowed: $bad" }
+    }
+}
+tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyNoGplNatives) }
+
+// Ship LICENSE + THIRD_PARTY_NOTICES.md inside the installers (copied into the app resources dir; git-ignored).
+val copyLegalResources by tasks.registering(Copy::class) {
+    from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"))
+    into(rootProject.layout.projectDirectory.dir("packaging/resources/common"))
+}
+tasks.matching { it.name.startsWith("prepareAppResources") }.configureEach { dependsOn(copyLegalResources) }
