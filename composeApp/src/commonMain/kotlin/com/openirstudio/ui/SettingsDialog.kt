@@ -97,6 +97,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                ConnectedCameraCard(state)
+
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
                 Section("Demo Mode")
@@ -229,7 +231,7 @@ private fun WindowsDriverDialog(helper: com.openirstudio.platform.WindowsDriverH
                 st?.let { Text(it.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
                 result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp)) }
                 if (!helper.bundledWdiAvailable) {
-                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select the Thermal Master camera (USB ID 3474:45A2 or 3474:45C2), pick WinUSB and press Install Driver.",
+                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select your thermal camera (USB ID ${com.openirstudio.device.CameraDriverRegistry.Default.usbIds.joinToString(" or ") { (v, p) -> hex4(v).drop(2) + ":" + hex4(p).drop(2) }}), pick WinUSB and press Install Driver.",
                         fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -249,8 +251,7 @@ private fun hex4(v: Int) = "0x" + v.toString(16).uppercase().padStart(4, '0')
 @Composable
 private fun SettingsFooter() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val p3 = com.openirstudio.device.CameraDeviceProfile.ThermalMasterP3.displayName
-    val p1 = com.openirstudio.device.CameraDeviceProfile.ThermalMasterP1.displayName
+    val supported = com.openirstudio.device.CameraDriverRegistry.Default.profiles.joinToString(", ") { it.displayName }
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -258,7 +259,7 @@ private fun SettingsFooter() {
     ) {
         Text("OpenIR v${com.openirstudio.AppInfo.VERSION}", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
         Text("Fully offline: no accounts, cloud sync or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
-        Text("Compatible with $p3 and $p1 over USB.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+        Text("Compatible over USB with: $supported.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
         Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
             style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.7f), textAlign = TextAlign.Center)
     }
@@ -270,7 +271,7 @@ private fun SupportedCameras() {
     Section("Supported cameras")
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(12.dp)) {
-            listOf(com.openirstudio.device.CameraDeviceProfile.ThermalMasterP3, com.openirstudio.device.CameraDeviceProfile.ThermalMasterP1).forEach { p ->
+            com.openirstudio.device.CameraDriverRegistry.Default.profiles.forEach { p ->
                 Text(p.displayName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                 Text("USB ${hex4(p.vendorId)}:${hex4(p.productId)} · ${p.width}×${p.height} · ${p.nativeFps} Hz · raw radiometric stream", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
             }

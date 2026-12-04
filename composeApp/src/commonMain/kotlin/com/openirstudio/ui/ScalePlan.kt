@@ -52,3 +52,15 @@ fun clampSpotToVisible(x: Int, y: Int, dst: Rect, viewWidthPx: Float, rightReser
     val maxX = (((usableRight - dst.left) / dst.width * srcW).toInt() - 1).coerceIn(0, srcW - 1)
     return x.coerceIn(0, maxX) to y.coerceIn(0, srcH - 1)
 }
+
+/** Sensor pixel (column, row) under a view-space point, or null when the point is in the letterbox / pillarbox bars. */
+fun ScalePlan.viewToSensor(p: Offset, srcW: Int, srcH: Int): Pair<Int, Int>? {
+    if (!dst.contains(p)) return null
+    val x = ((p.x - dst.left) / dst.width * srcW).toInt().coerceIn(0, srcW - 1)
+    val y = ((p.y - dst.top) / dst.height * srcH).toInt().coerceIn(0, srcH - 1)
+    return x to y
+}
+
+/** View-space centre of sensor pixel (x, y): the inverse of [viewToSensor], used to place overlays pixel-accurately. */
+fun ScalePlan.sensorToView(x: Int, y: Int, srcW: Int, srcH: Int): Offset =
+    Offset(dst.left + (x + 0.5f) / srcW * dst.width, dst.top + (y + 0.5f) / srcH * dst.height)

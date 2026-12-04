@@ -1,7 +1,6 @@
 package com.openirstudio.device
 
 import com.openirstudio.diag.DiagnosticLogger
-import com.openirstudio.protocol.ThermalMasterProtocol as P
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,7 +18,7 @@ sealed interface CameraStatus {
     val profile: CameraDeviceProfile?
     data object Starting : CameraStatus { override val profile: CameraDeviceProfile? = null }
     /** Demo Mode: no physical camera attached. [reconnecting] is true if a real camera was just lost. */
-    data class Demo(val reconnecting: Boolean) : CameraStatus { override val profile = CameraDeviceProfile.Demo }
+    data class Demo(val reconnecting: Boolean) : CameraStatus { override val profile = DemoProfile }
     /** Demo Mode switched off with no camera attached: nothing is streaming (idle "No thermal camera connected" screen). */
     data object Idle : CameraStatus { override val profile: CameraDeviceProfile? = null }
     data class Connecting(override val profile: CameraDeviceProfile) : CameraStatus
@@ -32,13 +31,20 @@ private const val TAG = "Camera"
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
  * hands genuine frames to the UI through a lock-free [TripleBuffer].
  */
-class CameraManager(private val usb: UsbTransport) {
+class CameraManager(private val usb: UsbTransport, private val registry: CameraDriverRegistry = CameraDriverRegistry.Default) {
     val frames = TripleBuffer<ThermalFrame>()
     private val _status = MutableStateFlow<CameraStatus>(CameraStatus.Starting)
     val status: StateFlow<CameraStatus> = _status
     private val _lastError = MutableStateFlow<String?>(null)
     /** Most recent connection / stream failure (cleared when a stream starts); shown in Diagnostics. */
     val lastError: StateFlow<String?> = _lastError
+
+    private val _details = MutableStateFlow<ConnectedCameraDetails?>(null)
+    /**
+     * Hardware / protocol details of the physical camera on the bus (null when none is attached). Rebuilt from the
+     * driver of whichever camera is attached, so plugging in or swapping models updates it without any UI change.
+     */
+    val cameraDetails: StateFlow<ConnectedCameraDetails?> = _details
 
     /** True while the OS denied access to an attached camera (Linux udev rule missing); drives the "Grant USB Access" dialog. */
     val usbAccessDenied: StateFlow<Boolean> get() = usb.accessDenied
@@ -87,7 +93,7 @@ class CameraManager(private val usb: UsbTransport) {
 
     private fun findCamera(): UsbDeviceDescriptor? {
         val found = try {
-            usb.listDevices().firstOrNull { it.vendorId == P.VENDOR_ID && ThermalMasterDriver.profileFor(it.productId) != null }
+            usb.listDevices().firstOrNull { registry.profileFor(it.vendorId, it.productId) != null }
                 .also { scanFailing = false }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
@@ -97,10 +103,12 @@ class CameraManager(private val usb: UsbTransport) {
         }
         val id = found?.let { (it.vendorId shl 16) or it.productId } ?: -1
         if (id != lastSeenId) {
-            if (found != null) DiagnosticLogger.i(TAG, "USB camera attached: VID ${hex4(found.vendorId)} PID ${hex4(found.productId)} (${ThermalMasterDriver.profileFor(found.productId)?.displayName})")
+            if (found != null) DiagnosticLogger.i(TAG, "USB camera attached: VID ${hex4(found.vendorId)} PID ${hex4(found.productId)} (${registry.profileFor(found.vendorId, found.productId)?.displayName})")
             else DiagnosticLogger.i(TAG, "USB camera detached (was VID ${hex4(lastSeenId ushr 16)} PID ${hex4(lastSeenId and 0xFFFF)})")
             lastSeenId = id
         }
+        // No session is active while scanning, so the card shows the camera as merely detected (or clears when unplugged).
+        _details.value = found?.let { d -> registry.profileFor(d.vendorId, d.productId)?.let { p -> ConnectedCameraDetails.from(p, CameraConnectionState.DETECTED) } }
         return found
     }
 
@@ -148,18 +156,20 @@ class CameraManager(private val usb: UsbTransport) {
 
     /** Returns when the camera session ended: lost / failed, or the user switched Demo Mode on. */
     private suspend fun runReal(dev: UsbDeviceDescriptor) {
-        val profile = ThermalMasterDriver.profileFor(dev.productId) ?: return
+        val profile = registry.profileFor(dev.vendorId, dev.productId) ?: return
         _status.value = CameraStatus.Connecting(profile)
+        _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.CONNECTING)
         DiagnosticLogger.i(TAG, "Connecting to ${profile.displayName} (VID ${hex4(dev.vendorId)} PID ${hex4(dev.productId)})")
         val conn = try { usb.open(dev) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "USB open threw", e); null }
         if (conn == null) { _lastError.value = "Could not open the USB device (permission denied?)"; DiagnosticLogger.e(TAG, "Could not open ${profile.displayName}; will retry"); return }
-        val d = ThermalMasterDriver(conn, profile)
+        val d = registry.createDriver(profile, conn) // fresh driver per plug-in / swap: no state leaks between cameras
         var streaming = false
         try {
             withContext(Dispatchers.IO) { d.open(); d.setGain(requestedGain) }
             driver = d
+            _details.value = d.describe(CameraConnectionState.STREAMING)
             _status.value = CameraStatus.Live(profile)
             _lastError.value = null
             streaming = true
@@ -172,7 +182,7 @@ class CameraManager(private val usb: UsbTransport) {
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
             _lastError.value = e.message ?: e::class.simpleName
             DiagnosticLogger.e(TAG, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", e)
-        } finally { driver = null; d.close() }
+        } finally { driver = null; d.close(); _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
     }
 
     private suspend fun runDemo(reconnecting: Boolean) = coroutineScope {

@@ -14,6 +14,7 @@ import com.openirstudio.platform.FileKind
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import com.openirstudio.device.CameraManager
+import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.device.GainMode
 import com.openirstudio.device.ThermalFrame
 import com.openirstudio.platform.PlatformServices
@@ -132,6 +133,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
     fun consume(incoming: ThermalFrame, nowMs: Long) {
+        rawFrame?.profile?.let { prev -> if (prev.id != incoming.profile.id) onCameraChanged(prev, incoming.profile) }
         // 180 degree flip = reversing the row-major matrix: lossless, and every downstream consumer
         // (markers, snapshots, video, 3D, clicks) then agrees on orientation.
         val raw = if (settings.flip180) ThermalFrame(incoming.profile, incoming.gain, incoming.raw.reversedArray(), incoming.serial) else incoming
@@ -154,6 +156,24 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         frame = f; analysis = a
         render()
         recording?.let { feedRecording(it, raw, a, nowMs) }
+    }
+
+    /**
+     * A different camera model is now streaming (plug / unplug / swap / Demo toggle): drop everything that is tied to the
+     * old sensor geometry so nothing is drawn or measured against stale dimensions. The image / ARGB buffers re-allocate
+     * on the next [render] because they are sized from the new profile.
+     */
+    private fun onCameraChanged(old: com.openirstudio.device.CameraDeviceProfile, new: com.openirstudio.device.CameraDeviceProfile) {
+        DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}")
+        denoiser.reset(); spanInit = false; nucActive = false
+        if (old.width != new.width || old.height != new.height) {
+            // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
+            if (settings.userSpotX >= 0) setUserSpot(
+                (settings.userSpotX * new.width / old.width).coerceIn(0, new.width - 1),
+                (settings.userSpotY * new.height / old.height).coerceIn(0, new.height - 1),
+            )
+        }
+        if (recording != null) stopRecording() // an MP4 / .oirs stream has one fixed resolution
     }
 
     private fun feedRecording(r: RecordingSession, raw: ThermalFrame, a: FrameAnalysis, nowMs: Long) {
