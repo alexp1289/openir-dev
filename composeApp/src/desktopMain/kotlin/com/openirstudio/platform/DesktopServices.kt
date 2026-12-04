@@ -24,6 +24,7 @@ object DesktopServices {
         usbAccessHelper = if (isLinux) LinuxUsbAccess else null,
         logStore = logStore,
         usbInspector = DesktopUsbInspector(),
+        alertSound = { runCatching { java.awt.Toolkit.getDefaultToolkit().beep() } },
     )
 }
 

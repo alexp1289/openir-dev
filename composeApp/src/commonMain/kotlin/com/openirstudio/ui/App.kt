@@ -29,6 +29,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -168,6 +169,7 @@ private fun Studio(state: StudioState) {
         }
         FlashOverlay(state.flashCount)
         if (!multiWindow && state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
+        if (!multiWindow && state.screen == Screen.LIVE && (state.alarmHigh || state.alarmLow)) AlarmBadge(state, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         if (!multiWindow && state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
@@ -244,6 +246,20 @@ private fun RecordingBadge(elapsedMs: Long, modifier: Modifier = Modifier) {
 private fun CorrectionBadge(modifier: Modifier, calibrationOnly: Boolean) {
     Text(if (calibrationOnly) "CAL" else "CAL · ENV", modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
         color = Color(0xFFFFD54F), fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+}
+
+/** Subtle high / low temperature alarm indicator; stays visible when the HUD auto-hides. */
+@Composable
+private fun AlarmBadge(state: StudioState, modifier: Modifier) {
+    val s = state.settings; val a = state.analysis ?: return
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition(label = "alarm")
+    val alpha by pulse.animateFloat(0.55f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(700), androidx.compose.animation.core.RepeatMode.Reverse), label = "alarmAlpha")
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state.alarmHigh) Text("▲ HIGH  ${s.unit.format(state.celsius(a.max.raw), s.decimals)} ≥ ${s.unit.format(s.alarmHighC, s.decimals)}", Modifier.background(Color(0xFFD32F2F).copy(alpha = alpha), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            color = Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        if (state.alarmLow) Text("▼ LOW  ${s.unit.format(state.celsius(a.min.raw), s.decimals)} ≤ ${s.unit.format(s.alarmLowC, s.decimals)}", Modifier.background(Color(0xFF1976D2).copy(alpha = alpha), RoundedCornerShape(4.dp)).padding(horizontal = 10.dp, vertical = 4.dp),
+            color = Color.White, fontSize = 13.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+    }
 }
 
 /** Brief white flash after a still capture. Never intercepts input. */

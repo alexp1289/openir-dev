@@ -28,7 +28,7 @@ object CaptureNames {
     /** Capture file extensions shown in the Files screen. */
     val captureExtensions = setOf("png", "mp4")
     /** Companion files that follow a capture when it is renamed. */
-    val companionExtensions = listOf("oir", "oirs", "meta.json")
+    val companionExtensions = listOf("oir", "oirs", "meta.json", "radiometric.json")
     const val META_SUFFIX = ".meta.json"
     val quickTags = listOf("Board / PCB", "Short / Hot Spot", "Automotive", "Before", "After")
 

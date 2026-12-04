@@ -35,6 +35,20 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 - **Per-camera settings:** hardware-specific preferences (flip, gain, emissivity / reflected / distance / humidity, calibration slope & offset) are stored per camera model id (`cam.<id>.*` keys / `calibration(cameraId, gain)`), never globally, so tuning one camera can never change another camera's saved values. New hardware-specific settings must use `CameraPref` in `AppSettings`.
 - **Contract tests:** `DriverContractTest` iterates every driver in `CameraDriverRegistry.Default` (profile / details / capabilities validity, fresh instance per plug-in, open → read → close lifecycle, exact raw unpacking, finite in-range °C, consecutive serials). Each driver must register a `DeviceFixture` in that test (a missing fixture fails the build). `CapabilityGateTest` verifies no undeclared command is sent. Both must stay green for every PR.
 
+### Adding a New Camera Driver (Checklist)
+Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately **not** in `CameraDriverRegistry.Default`). Every camera follows this exact pattern:
+1. Copy the template to its own package `device/<vendor>/`; rename the types. All camera-specific facts live there and nowhere else.
+2. Fill in the `CameraDeviceProfile`(s): real VID/PID, native `width × height`, frame rate, gain ranges, the factory raw → °C equation and **honest** `CameraCapabilities`.
+3. Implement `open()` / `readFrame()` / `setGain` / `triggerShutter` / idempotent `close()`. Return genuine frames only (no interpolation); `close()` must be callable from another thread to unblock a hung read (the stream watchdog does this).
+4. Add the factory with one line in `CameraDriverRegistry.Default`; add the VID:PID to `packaging/linux/99-openir-studio.rules`.
+5. Add a `DeviceFixture` for the factory id in `DriverContractTest` and make `DriverContractTest` + `CapabilityGateTest` pass.
+6. Keep the PR inside the driver package, the registry line, the udev lines and the fixture. Run `:composeApp:compileKotlinDesktop`, `:composeApp:compileTestKotlinDesktop`, `:composeApp:verify64BitOnly` and the tests.
+
+### Stream Watchdog & Field Tools (Camera-Agnostic)
+- **Watchdog:** `CameraManager` resets a stream that delivers no frame for `watchdogTimeoutMs` (3 s): it closes the driver (unblocking the read), then the supervisor reopens it with a fresh driver. Drivers must not swallow this: `close()` has to make a blocked `readFrame()` fail. The UI keeps the last frame, spots and settings during the reset.
+- **Unknown devices:** attached video / imaging / vendor-specific USB devices with no registered driver are surfaced in Settings with VID:PID and a *Copy USB Diagnostic Report* action. Never auto-open or send commands to them.
+- **Orientation, S2/ΔT, alarms, sidecar:** rotation (0/90/180/270) and mirrors are applied once to the raw matrix (`core/Orientation`) and saved per camera; S1/S2, ΔT (`SpotDelta`), threshold alarms (`ThresholdAlarm`) and the `<name>.radiometric.json` sidecar (`RadiometricSidecar`, Celsius matrix + camera / emissivity metadata) operate only on the standardized oriented frame, never on camera-specific data.
+
 ## Material 3 Theme, Dynamic Color & System Brightness
 - **Automatic System Dark/Light Theme (`commonMain`):** Use Compose Material 3 (`MaterialTheme`) driven by `isSystemInDarkTheme()` by default so all floating HUD pills, dialogs, graphs, and settings panels automatically switch between Light and Dark themes in sync with the OS (with a persisted Settings override: `Follow System`, `Dark`, or `Light`).
 - **Android Material You Dynamic Color (`androidMain` via `expect/actual`):** On Android 12+ (`Build.VERSION.SDK_INT >= 31`), supply `dynamicDarkColorScheme(context)` and `dynamicLightColorScheme(context)` so UI controls adapt to the user's Material You system palette (with a persisted toggle to use neutral M3 fallback colors instead).

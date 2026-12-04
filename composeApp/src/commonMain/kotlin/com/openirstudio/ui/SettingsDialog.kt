@@ -101,6 +101,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 val registry = com.openirstudio.device.CameraDriverRegistry.Default
                 val brands = registry.manufacturers.size; val models = registry.manufacturers.sumOf { registry.modelsOf(it).size }
                 NavCard("Supported Cameras", "$brands ${if (brands == 1) "manufacturer" else "manufacturers"} · $models ${if (models == 1) "model" else "models"}") { state.screen = Screen.SUPPORTED_CAMERAS }
+                UnknownUsbNotice(state)
 
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
@@ -114,15 +115,29 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
                 if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
 
+                Section("Orientation (saved for this camera)")
+                Text("Rotate or mirror the image for right-angle USB-C adapters or an upside-down mount. Spots and taps follow the image.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                ChoiceRow(com.openirstudio.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) }
+                SwitchRow("Mirror horizontally", s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
+                SwitchRow("Mirror vertically", s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
+
                 Section("Display")
                 ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
-                SwitchRow("Flip image 180° (camera mounted upside-down)", s.flip180) { state.setFlip(it) }
                 SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
                 SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
                 SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
                 SwitchRow("Auto hot spot", s.showHotSpot) { s.showHotSpot = it }
                 SwitchRow("Auto cold spot", s.showColdSpot) { s.showColdSpot = it }
-                Text("Tap the image to place spot S1; long-press to remove it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                SwitchRow("Second spot S2 with ΔT readout", s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
+                Text("Tap the image to place spot S1 (then S2 when enabled); tap a marker or long-press to remove it. ΔT = |S1 − S2|.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                Section("Temperature alarms")
+                SwitchRow("High temperature alarm", s.alarmHighEnabled) { s.alarmHighEnabled = it }
+                if (s.alarmHighEnabled) ThresholdRow("Alert above", s.alarmHighC, s.unit) { s.alarmHighC = it }
+                SwitchRow("Low temperature alarm", s.alarmLowEnabled) { s.alarmLowEnabled = it }
+                if (s.alarmLowEnabled) ThresholdRow("Alert below", s.alarmLowC, s.unit) { s.alarmLowC = it }
+                SwitchRow("Audible alert (beep)", s.alarmSound) { s.alarmSound = it }
+                Text("A banner shows while the hottest / coldest pixel crosses a limit.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Section("Controls")
                 Text("Auto-hide controls after", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
@@ -139,6 +154,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Section("Photos & storage")
                 SwitchRow("Draw overlays + scale bar on photos", s.snapshotOverlays) { s.snapshotOverlays = it }
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
+                SwitchRow("Also save temperatures (.radiometric.json)", s.saveRadiometricJson) { s.saveRadiometricJson = it }
                 SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
                 SwitchRow("Separate photo and video folders", s.separateFolders) { s.separateFolders = it }
                 FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
@@ -194,6 +210,17 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
     }
     // The Settings page covers the live view, so confirmations (e.g. "Cleared 3 log files") are drawn here.
     Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 24.dp, start = 16.dp, end = 16.dp))
+    }
+}
+
+/** Limit editor: shows the limit in the display unit; steps are in whole degrees Celsius. */
+@Composable
+private fun ThresholdRow(label: String, limitC: Double, unit: com.openirstudio.core.TempUnit, onChange: (Double) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("$label ${unit.format(limitC, 0)}", Modifier.weight(1f), fontSize = 14.sp)
+        listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
+            OutlinedButton({ onChange((limitC + d).coerceIn(-100.0, 1000.0)) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
+        }
     }
 }
 

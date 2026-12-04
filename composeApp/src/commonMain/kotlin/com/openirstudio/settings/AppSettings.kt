@@ -49,6 +49,8 @@ internal class CameraPref<T>(
         val id = active()
         cache[id] = value; store.putString(key(id), encode(value))
     }
+    /** Drops the cached value for [id] (after its stored key was changed behind the property's back). */
+    fun forget(id: String) { cache.remove(id) }
     /** Moves a pre-per-camera global value (the old unscoped key) onto [id], unless that camera already has its own. */
     fun adoptLegacy(legacyKey: String, id: String) {
         val v = store.getStringOrNull(legacyKey) ?: return
@@ -93,12 +95,21 @@ class AppSettings(private val store: Settings = Settings()) {
     fun activateCamera(cameraId: String, simulated: Boolean) {
         activeCameraIdState = cameraId; activeIsSimulated = simulated
         adoptLegacySettings()
+        migrateFlip(cameraId)
+    }
+
+    /** The old "flip 180" switch became rotation = 180 degrees (per camera). */
+    private fun migrateFlip(id: String) {
+        val k = cameraKey(id, "flip180")
+        val flipped = store.getStringOrNull(k) ?: return
+        if (flipped == "true" && store.getStringOrNull(cameraKey(id, "rotation")) == null) store.putString(cameraKey(id, "rotation"), "180")
+        store.remove(k); rotationPref.forget(id)
     }
 
     private fun adoptLegacySettings() {
         val id = activeCameraIdState
         if (id.isEmpty() || activeIsSimulated || legacyKeys.none { store.getStringOrNull(it) != null }) return
-        flipPref.adoptLegacy("flip180", id); gainPref.adoptLegacy("gainHigh", id)
+        legacyFlipPref.adoptLegacy("flip180", id); gainPref.adoptLegacy("gainHigh", id)
         emissivityPref.adoptLegacy("env.emissivity", id); reflectedPref.adoptLegacy("env.reflectedC", id)
         distancePref.adoptLegacy("env.distanceM", id); humidityPref.adoptLegacy("env.humidityPct", id)
     }
@@ -138,12 +149,32 @@ class AppSettings(private val store: Settings = Settings()) {
     /** One-time Quick-Start card: true once the user tapped "Got it". */
     var welcomeSeen by boolPref("welcomeSeen", false)
     /** Rotate the whole thermal feed 180 degrees (camera mounted upside-down). */
-    private val flipPref = cameraBool("flip180", false)
-    var flip180 by flipPref
+    /** Only used to carry the pre-rotation global/per-camera "flip180" value over to [rotationDeg]. */
+    private val legacyFlipPref = cameraBool("flip180", false)
+    private val rotationPref = CameraPref("rotation", 0, { it.toString() }, { it.toIntOrNull() }, store, { activeCameraId }, reloaders)
+    /** Clockwise display rotation of the active camera: 0, 90, 180 or 270. */
+    var rotationDeg by rotationPref
+    private val mirrorHPref = cameraBool("mirrorH", false)
+    var mirrorH by mirrorHPref
+    private val mirrorVPref = cameraBool("mirrorV", false)
+    var mirrorV by mirrorVPref
+    /** Display orientation of the active camera (rotation + mirrors), saved per camera model. */
+    val orientation: com.openirstudio.core.Orientation get() = com.openirstudio.core.Orientation(com.openirstudio.core.Rotation.fromDegrees(rotationDeg), mirrorH, mirrorV)
+    fun setOrientation(o: com.openirstudio.core.Orientation) { rotationDeg = o.rotation.degrees; mirrorH = o.mirrorH; mirrorV = o.mirrorV }
     private val gainPref = cameraBool("gainHigh", true)
     /** Last selected gain mode of the active camera (true = High Gain). */
     var gainHigh by gainPref
     var spanLocked by boolPref("spanLocked", false)
+    /** Second spot S2 (and the dT readout against S1). */
+    var spot2Enabled by boolPref("spot2Enabled", false)
+    // Temperature alarms (limits are stored in Celsius whatever the display unit is).
+    var alarmHighEnabled by boolPref("alarm.highEnabled", false)
+    var alarmHighC by doublePref("alarm.highC", 100.0)
+    var alarmLowEnabled by boolPref("alarm.lowEnabled", false)
+    var alarmLowC by doublePref("alarm.lowC", 0.0)
+    var alarmSound by boolPref("alarm.sound", false)
+    /** Save `<name>.radiometric.json` (full Celsius matrix + metadata) beside every PNG snapshot. */
+    var saveRadiometricJson by boolPref("saveRadiometricJson", true)
     var userSpotX by intPref("userSpotX", -1)
     var userSpotY by intPref("userSpotY", -1)
 
@@ -205,6 +236,7 @@ class AppSettings(private val store: Settings = Settings()) {
         reloaders.forEach { it() }
         calibrations.clear()
         adoptLegacySettings() // an old (pre per-camera) profile moves onto the active camera
+        activeCameraId.takeIf { it.isNotEmpty() }?.let { migrateFlip(it) }
         return map.size
     }
 

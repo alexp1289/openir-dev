@@ -50,6 +50,14 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     private var recordingFileName: String? = null
     /** The single custom spot, normalised (0..1) in displayed thermal-frame space (already flip-corrected); null = none. */
     var customSpot by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** Second spot S2, normalised like [customSpot]; null = not placed. dT = |S1 - S2| is shown when both exist. */
+    var customSpot2 by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    /** True while the scene max / min is beyond the configured high / low alarm limits. */
+    var alarmHigh by mutableStateOf(false); private set
+    var alarmLow by mutableStateOf(false); private set
+    private val alarm = com.openirstudio.core.ThresholdAlarm()
+    private var lastAlertMs = 0L
+    private val orientedProfiles = HashMap<String, com.openirstudio.device.CameraDeviceProfile>()
     /** Per-spot emissivity override for S1; null = follow the global surface setting. */
     var customSpotEmissivity by mutableStateOf<Double?>(null)
     /** Which surface-finish picker is open (null = closed). */
@@ -58,6 +66,22 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     val spotEmissivity: Double get() = customSpotEmissivity ?: settings.environment.emissivity
     fun placeCustomSpot(p: androidx.compose.ui.geometry.Offset) { customSpot = p; customSpotEmissivity = null }
     fun dismissCustomSpot() { customSpot = null; customSpotEmissivity = null; if (surfacePicker == SurfaceTarget.SPOT) surfacePicker = null }
+    fun placeSpot2(p: androidx.compose.ui.geometry.Offset) { customSpot2 = p }
+    fun dismissSpot2() { customSpot2 = null }
+
+    /** Factory-corrected raw word under a normalised spot of the current (displayed) frame. */
+    private fun rawAt(spot: androidx.compose.ui.geometry.Offset): Int? {
+        val a = analysis ?: return null
+        val w = a.frame.profile.width; val h = a.frame.profile.height
+        return a.frame.raw[(spot.y * h).toInt().coerceIn(0, h - 1) * w + (spot.x * w).toInt().coerceIn(0, w - 1)]
+    }
+    /** Live dT = |S1 - S2| in Celsius (each spot with its own emissivity), or null unless S2 is enabled and both spots are placed. */
+    val spotDeltaC: Double? get() {
+        if (!settings.spot2Enabled) return null
+        val r1 = customSpot?.let(::rawAt) ?: return null
+        val r2 = customSpot2?.let(::rawAt) ?: return null
+        return com.openirstudio.core.SpotDelta.delta(spotCelsius(r1), celsius(r2))
+    }
     /** Last time a genuine frame arrived (ms, from the frame pump); drives the NUC indicator. */
     var lastFrameMs by mutableStateOf(0L); private set
 
@@ -150,10 +174,14 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
     fun consume(incoming: ThermalFrame, nowMs: Long) {
-        rawFrame?.profile?.let { prev -> if (prev.id != incoming.profile.id) onCameraChanged(prev, incoming.profile) }
-        // 180 degree flip = reversing the row-major matrix: lossless, and every downstream consumer
-        // (markers, snapshots, video, 3D, clicks) then agrees on orientation.
-        val raw = if (settings.flip180) ThermalFrame(incoming.profile, incoming.gain, incoming.raw.reversedArray(), incoming.serial) else incoming
+        // Orientation (rotate / mirror) is applied once to the raw matrix: lossless, and every downstream consumer
+        // (markers, snapshots, video, 3D, clicks) then agrees on orientation. A 90 / 270 turn swaps width and height.
+        val o = settings.orientation
+        val raw = if (o.isIdentity) incoming else ThermalFrame(
+            if (o.swapsAxes) orientedProfiles.getOrPut(incoming.profile.id) { incoming.profile.transposed() } else incoming.profile,
+            incoming.gain, o.apply(incoming.raw, incoming.profile.width, incoming.profile.height), incoming.serial,
+        )
+        rawFrame?.profile?.let { prev -> if (prev.id != raw.profile.id) onCameraChanged(prev, raw.profile) }
         // A NUC pause or gain change invalidates the averaging history (no ghosting across the shutter).
         if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
@@ -171,6 +199,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
             spanLo = lo; spanHi = hi
         }
         frame = f; analysis = a
+        updateAlarm(a, nowMs)
         render()
         recording?.let { feedRecording(it, raw, a, nowMs) }
     }
@@ -191,6 +220,18 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
             )
         }
         if (recording != null) stopRecording() // an MP4 / .oirs stream has one fixed resolution
+    }
+
+    private fun updateAlarm(a: FrameAnalysis, nowMs: Long) {
+        val s = settings
+        val rising = alarm.update(
+            celsius(a.max.raw), celsius(a.min.raw),
+            if (s.alarmHighEnabled) s.alarmHighC else null, if (s.alarmLowEnabled) s.alarmLowC else null,
+        )
+        alarmHigh = alarm.highActive; alarmLow = alarm.lowActive
+        if (s.alarmSound && (alarmHigh || alarmLow) && (rising || nowMs - lastAlertMs > ALERT_REPEAT_MS)) {
+            lastAlertMs = nowMs; services.alertSound?.invoke()
+        }
     }
 
     private fun feedRecording(r: RecordingSession, raw: ThermalFrame, a: FrameAnalysis, nowMs: Long) {
@@ -252,14 +293,24 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }
 
-    /** Flips the feed 180 degrees and moves S1 so it stays on the same physical spot. */
-    fun setFlip(on: Boolean) {
-        if (settings.flip180 == on) return
-        settings.flip180 = on
-        denoiser.reset()
-        customSpot = customSpot?.let { androidx.compose.ui.geometry.Offset(1f - it.x, 1f - it.y) }
+    /**
+     * Changes the display orientation of the active camera (saved per camera model) and carries S1 / S2 along so they stay on the
+     * same physical spot. An MP4 has one fixed resolution, so an active recording is stopped.
+     */
+    fun setOrientation(new: com.openirstudio.core.Orientation) {
+        val old = settings.orientation
+        if (old == new) return
         val p = rawFrame?.profile
-        if (p != null && settings.userSpotX >= 0) setUserSpot(p.width - 1 - settings.userSpotX, p.height - 1 - settings.userSpotY)
+        fun remap(o: androidx.compose.ui.geometry.Offset?) = o?.let { old.remapNormalized(it.x, it.y, new).let { (x, y) -> androidx.compose.ui.geometry.Offset(x, y) } }
+        customSpot = remap(customSpot); customSpot2 = remap(customSpot2)
+        if (p != null && settings.userSpotX >= 0) {
+            val (nw, nh) = if (old.swapsAxes) p.height to p.width else p.width to p.height
+            val (x, y) = old.remapPixel(settings.userSpotX.coerceIn(0, p.width - 1), settings.userSpotY.coerceIn(0, p.height - 1), nw, nh, new)
+            setUserSpot(x, y)
+        }
+        settings.setOrientation(new)
+        denoiser.reset(); spanInit = false
+        if (recording != null) { stopRecording(); toast = "Recording stopped: orientation changed" }
     }
 
     /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */
@@ -291,5 +342,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
         settings.palette = all[(settings.palette.ordinal + 1) % all.size]; render()
     }
 }
+
+private const val ALERT_REPEAT_MS = 5_000L
 
 enum class SurfaceTarget { GLOBAL, SPOT }
