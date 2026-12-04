@@ -49,6 +49,25 @@ fun cameraDot(details: CameraConnectionState?): CameraDot = when (details) {
     null -> CameraDot.DISCONNECTED
 }
 
+/** Title + subtitle of the card; always matches [cameraDot]. */
+data class CameraHeadline(val title: String, val subtitle: String)
+
+/** [demoMode]: Demo Mode is currently showing simulated frames (so an attached camera is not the active stream). */
+fun cameraHeadline(d: ConnectedCameraDetails?, demoMode: Boolean): CameraHeadline = when (cameraDot(d?.connectionState)) {
+    CameraDot.DISCONNECTED -> CameraHeadline(
+        "No Camera Connected",
+        "Plug in a supported thermal camera via USB. Until then OpenIR can show simulated heat in Demo Mode.",
+    )
+    CameraDot.CHECKING -> CameraHeadline(
+        "Connecting to Camera...",
+        "${d!!.modelName} · " + if (demoMode) "Paused in Demo Mode" else "Initializing stream",
+    )
+    CameraDot.CONNECTED -> CameraHeadline(
+        "Connected to Camera",
+        "${d!!.modelName} · ${d.resolutionLabel} · ${d.nativeFps} Hz · Tap for details",
+    )
+}
+
 private val DotGreen = Color(0xFF388E3C)
 private val DotAmber = Color(0xFFF57C00)
 private val DotRed = Color(0xFFD32F2F)
@@ -61,6 +80,7 @@ private val DotRed = Color(0xFFD32F2F)
 fun ConnectedCameraCard(state: StudioState) {
     val details by state.camera.cameraDetails.collectAsState()
     val lastError by state.camera.lastError.collectAsState()
+    val demoMode by state.camera.demoMode.collectAsState()
     var open by remember { mutableStateOf(false) }
     val d = details
     val unit = state.settings.unit
@@ -74,15 +94,10 @@ fun ConnectedCameraCard(state: StudioState) {
             Box(Modifier.size(12.dp).background(dot, CircleShape))
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
-                if (d == null) {
-                    Text("No Camera Connected", style = MaterialTheme.typography.titleMedium)
-                    Text("Plug in a supported thermal camera via USB. Until then OpenIR can show simulated heat in Demo Mode.", fontSize = 12.sp, color = muted)
-                } else {
-                    Text(d.modelName, style = MaterialTheme.typography.titleMedium)
-                    Text(d.connectionState.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("${d.resolutionLabel} · ${d.nativeFps} Hz · ${rangeSummary(d, unit)}", fontSize = 12.sp, color = muted)
-                    if (d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) Text("Last error: $lastError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-                }
+                val h = cameraHeadline(d, demoMode)
+                Text(h.title, style = MaterialTheme.typography.titleMedium)
+                Text(h.subtitle, fontSize = 12.sp, color = muted)
+                if (d != null && d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) Text("Last error: $lastError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             }
             if (d != null) Text("Details ›", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
         }
