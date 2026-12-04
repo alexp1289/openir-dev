@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -86,15 +88,15 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
     val storage = state.services.storage
     Box(Modifier.fillMaxSize()) {
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxSize()) { // header paints edge-to-edge; content below applies its own insets
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Settings", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
                 // Android relies on the system Back button/gesture; desktop keeps one close button (Esc also works).
                 if (!caps.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
-            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
+            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
                 Section("Demo Mode")
