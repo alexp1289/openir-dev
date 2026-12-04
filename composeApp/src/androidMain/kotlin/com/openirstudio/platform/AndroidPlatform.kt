@@ -8,8 +8,16 @@ import android.graphics.BitmapShader
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
+import android.view.Window
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -43,9 +51,26 @@ actual fun platformColorScheme(dark: Boolean, dynamic: Boolean): ColorScheme {
     }
 }
 
+/** True immersive mode: bars stay hidden while viewing; a swipe from the edge shows them transiently. */
+fun Window.hideSystemBars() {
+    WindowCompat.setDecorFitsSystemWindows(this, false)
+    WindowCompat.getInsetsController(this, decorView).apply {
+        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        hide(WindowInsetsCompat.Type.systemBars())
+    }
+}
+
 @Composable
-actual fun PlatformLiveEffects(brightnessBoost: Boolean) {
+actual fun PlatformLiveEffects(brightnessBoost: Boolean, overlayOpen: Boolean) {
     val activity = LocalContext.current.findActivity()
+    // Dialogs / pickers can bring the system bars back: re-hide when an overlay closes and on every resume.
+    LaunchedEffect(activity, overlayOpen) { if (!overlayOpen) activity?.window?.hideSystemBars() }
+    DisposableEffect(activity) {
+        val owner = activity as? LifecycleOwner
+        val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) activity?.window?.hideSystemBars() }
+        owner?.lifecycle?.addObserver(observer)
+        onDispose { owner?.lifecycle?.removeObserver(observer) }
+    }
     DisposableEffect(activity, brightnessBoost) {
         val w = activity?.window
         w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

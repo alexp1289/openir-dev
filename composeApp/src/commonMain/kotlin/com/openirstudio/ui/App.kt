@@ -84,7 +84,7 @@ private fun Studio(state: StudioState) {
     val focus = remember { FocusRequester() }
     var askAllFiles by remember { mutableStateOf(state.services.allFilesAccess != null && !s.allFilesPrompted && !state.allFilesGranted) }
 
-    PlatformLiveEffects(s.brightnessBoost)
+    PlatformLiveEffects(s.brightnessBoost, overlayOpen = state.screen != Screen.LIVE)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
         if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
