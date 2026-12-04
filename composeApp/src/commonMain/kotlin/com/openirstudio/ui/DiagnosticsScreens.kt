@@ -106,7 +106,7 @@ internal fun SubPage(
 }
 
 /** Opens the given diagnostics folder via the same helper as the HUD Files button; toasts the full path on failure. */
-private fun openSaveFolder(state: StudioState, kind: FileKind) {
+internal fun openSaveFolder(state: StudioState, kind: FileKind) {
     val s = state.settings
     val storage = state.services.storage
     // diagnostics/ first, then the parent save folder, then a toast with the full path.
@@ -122,7 +122,7 @@ private fun saveFolderPath(state: StudioState, kind: FileKind): String {
 @Composable
 fun DiagnosticsScreen(state: StudioState, hud: HudController) {
     SubPage(state, hud, "Diagnostics & Logs", { state.screen = Screen.SETTINGS }) {
-        NavCard("Debug Logs", "Capture a log, save a background log, or send saved logs") { state.screen = Screen.DEBUG_LOGS }
+        NavCard("Debug Logs", "Capture a log or save a background log") { state.screen = Screen.DEBUG_LOGS }
         NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras & export descriptors") { state.screen = Screen.USB_INFO }
     }
 }
@@ -136,13 +136,6 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
         if (store == null) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubPage
-        }
-        OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
-        Row(Modifier.padding(top = 8.dp)) {
-            OutlinedButton({
-                val n = DiagnosticLogger.clear() + (state.services.reportStore?.clearReports() ?: 0)
-                state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
-            }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
         }
     }
 }

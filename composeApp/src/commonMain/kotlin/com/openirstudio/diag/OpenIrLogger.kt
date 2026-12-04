@@ -182,6 +182,9 @@ object OpenIrLogger {
         }
     }
 
+    /** Empties the in-memory background buffer; the next WARN/ERROR starts a fresh crash file. */
+    fun clearBackground() = lock.withLock { ring.clear(); errorFile = null; errorBytes = 0 }
+
     /** Copy of the rolling ring buffer, oldest first. */
     fun snapshot(): List<LogEntry> = lock.withLock { ring.toList() }
 
