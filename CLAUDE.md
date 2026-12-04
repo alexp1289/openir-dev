@@ -20,7 +20,7 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 - **`androidMain` (Android Target):** Implement `UsbTransport` using Android's native `UsbManager` / `UsbDeviceConnection` API without altering `commonMain`.
 
 ## Camera Driver Isolation & Hot-Swap Guardrails (Mandatory)
-- **One camera = one isolated driver module.** All camera-specific knowledge lives only in that camera's driver module (its `CameraDeviceProfile`s, `ThermalCameraDriver`, `ThermalCameraDriverFactory`, protocol object, and driver tests): VID/PIDs, native resolution, frame rate, gain/temperature ranges, raw-to-°C equations, command bytes, handshake sequence, frame layout/offsets, and shutter/NUC timing.
+- **One camera = one isolated driver module.** All camera-specific knowledge lives only in that camera's driver module (its per-model `CameraDeviceProfile`s and drivers under `device/<brand>/<model>/`, the brand `ThermalCameraDriverFactory`, protocol object, and driver tests): VID/PIDs, native resolution, frame rate, gain/temperature ranges, raw-to-°C equations, command bytes, handshake sequence, frame layout/offsets, and shutter/NUC timing.
 - **Forbidden outside a driver module** (shared UI, `CameraManager`, GPU shaders / Skia effects, viewport & coordinate math, analysis, recording, snapshots, diagnostics, settings, platform `UsbTransport`s, installers): hardcoded sensor sizes (e.g. `256`, `192`, `160`, `120`, `4:3`), VID/PIDs, command bytes, or references to a concrete driver / `ThermalMasterProtocol`. Read `frame.profile.width/height/nativeFps/rangeCelsius(...)` and `ConnectedCameraDetails` instead. Never branch on camera model in shared code; add a capability to `CameraDeviceProfile` instead.
 - **Registry-only registration:** a new camera is added by registering its `ThermalCameraDriverFactory` in `CameraDriverRegistry.Default`. Everything that needs the list of supported cameras (detection, the Linux udev rule, Windows `wdi` binding, USB diagnostics, the Settings *Supported cameras* list) must derive it from the registry. If you touch `packaging/linux/99-openir-studio.rules`, keep it in sync (`UdevRuleTest` enforces this).
 - **Isolation guarantee:** a bug fix or new driver for one camera must never alter another working camera's code path. Each plug-in creates a **fresh driver instance** via the factory (no shared mutable state); do not add cross-driver helpers except in vendor-neutral `commonMain` code.
@@ -35,14 +35,33 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 - **Per-camera settings:** hardware-specific preferences (flip, gain, emissivity / reflected / distance / humidity, calibration slope & offset) are stored per camera model id (`cam.<id>.*` keys / `calibration(cameraId, gain)`), never globally, so tuning one camera can never change another camera's saved values. New hardware-specific settings must use `CameraPref` in `AppSettings`.
 - **Contract tests:** `DriverContractTest` iterates every driver in `CameraDriverRegistry.Default` (profile / details / capabilities validity, fresh instance per plug-in, open → read → close lifecycle, exact raw unpacking, finite in-range °C, consecutive serials). Each driver must register a `DeviceFixture` in that test (a missing fixture fails the build). `CapabilityGateTest` verifies no undeclared command is sent. Both must stay green for every PR.
 
+### Two-Tier Driver Package Layout (Mandatory)
+Every manufacturer follows this exact layout under `composeApp/src/commonMain/kotlin/com/openirstudio/device/`:
+
+```
+device/<brand>/                      ← brand package (shared by that brand's models only)
+    <Brand>Protocol.kt               shared protocol constants + command builders / CRC (e.g. ThermalMasterProtocol.kt)
+    <Brand>BulkDriver.kt             internal transport / framing engine (e.g. `internal abstract class ThermalMasterBulkDriver`)
+    <Brand>Model.kt                  brand-level model interface (e.g. `internal interface ThermalMasterModel`: profile + createDriver)
+    <Brand>DriverFactory.kt          the ONE ThermalCameraDriverFactory, registered in CameraDriverRegistry.Default
+    <model>/                         ← one subpackage per distinct camera model
+        <Brand><Model>.kt            that model's full, self-contained CameraDeviceProfile + its driver class
+```
+
+Reference implementation: `device/thermalmaster/` with `p3/ThermalMasterP3.kt` (`0x3474:0x45A2`, 256×192) and `p1/ThermalMasterP1.kt` (`0x3474:0x45C2`, 160×120).
+- **Brand tier:** only what every model of that brand genuinely shares (protocol constants, command builders, framing / transport helpers). Helpers are `internal`, so nothing outside `device/<brand>/` can depend on them. The brand factory lists its models and delegates by profile id; it is the only brand entry in `CameraDriverRegistry.Default`.
+- **Model tier:** each model owns its complete `CameraDeviceProfile` (VID/PID, resolution, frame rate, gain ranges, raw → °C equation, capabilities) and its driver class (a thin subclass of the brand engine, or a fully separate implementation for a different transport such as a UVC model). Profiles are written out in full per model: **no shared mutable state and no auto-generated / shared profile builders across models**, so editing one sensor, calibration or resolution can never regress another model.
+- **New model of an existing brand:** add `device/<brand>/<model>/` plus one entry in the brand factory's model list. Nothing in other model packages changes.
+- **New manufacturer:** the same pattern, `device/<newbrand>/<model>/`, started from `device/template/TemplateCameraDriver.kt`, plus one factory line in `CameraDriverRegistry.Default`.
+
 ### Adding a New Camera Driver (Checklist)
 Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately **not** in `CameraDriverRegistry.Default`). Every camera follows this exact pattern:
-1. Copy the template to its own package `device/<vendor>/`; rename the types. All camera-specific facts live there and nowhere else.
-2. Fill in the `CameraDeviceProfile`(s): real VID/PID, native `width × height`, frame rate, gain ranges, the factory raw → °C equation and **honest** `CameraCapabilities`.
+1. Copy the template into the two-tier layout above: brand files in `device/<brand>/` and the model's profile + driver in `device/<brand>/<model>/`; rename the types. All camera-specific facts live there and nowhere else.
+2. Fill in the model's own `CameraDeviceProfile`: real VID/PID, native `width × height`, frame rate, gain ranges, the factory raw → °C equation and **honest** `CameraCapabilities`.
 3. Implement `open()` / `readFrame()` / `setGain` / `triggerShutter` / idempotent `close()`. Return genuine frames only (no interpolation); `close()` must be callable from another thread to unblock a hung read (the stream watchdog does this).
-4. Add the factory with one line in `CameraDriverRegistry.Default`; add the VID:PID to `packaging/linux/99-openir-studio.rules`.
+4. Add the brand factory with one line in `CameraDriverRegistry.Default` (a new model of an existing brand only extends that brand factory's model list); add the VID:PID to `packaging/linux/99-openir-studio.rules`.
 5. Add a `DeviceFixture` for the factory id in `DriverContractTest` and make `DriverContractTest` + `CapabilityGateTest` pass.
-6. Keep the PR inside the driver package, the registry line, the udev lines and the fixture. Run `:composeApp:compileKotlinDesktop`, `:composeApp:compileTestKotlinDesktop`, `:composeApp:verify64BitOnly` and the tests.
+6. Keep the PR inside the brand / model package, the registry line, the udev lines and the fixture. Run `:composeApp:compileKotlinDesktop`, `:composeApp:compileTestKotlinDesktop`, `:composeApp:verify64BitOnly` and the tests.
 
 ### Diagnostic Logging via `OpenIrLogger` (Mandatory for Every Driver)
 - **All current and future camera drivers** must emit lifecycle events, protocol errors and throttled frame anomalies through `OpenIrLogger` (`diag/OpenIrLogger.kt`), tagged with their `driverId` (the factory `id`) and the structured `LogMeta` fields that apply (`vidPid`, `frameSerial`, `gainMode`, `usbEndpoint`). Do not use `println`, `android.util.Log` or `DiagnosticLogger` directly in a driver.

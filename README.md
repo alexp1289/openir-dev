@@ -30,8 +30,18 @@ concrete camera, resolution, VID/PID or command byte.
 
 **Reliability:** a stream watchdog resets a camera that stops delivering frames (loose OTG cable, USB glitch) without freezing the UI or clearing spots, and Settings shows a notice with a one-tap *Copy USB Diagnostic Report* for attached imaging devices that have no driver yet.
 
-**Adding a camera:** write a driver module (profiles + `ThermalCameraDriver` + `ThermalCameraDriverFactory`) and add its factory to
-`CameraDriverRegistry.Default`. Fixing or extending one driver cannot change how any other camera behaves.
+**Driver layout:** every manufacturer has a brand package and one subpackage per model, under `composeApp/src/commonMain/kotlin/com/openirstudio/device/`:
+
+```
+device/<brand>/                 shared protocol constants + command builders, internal transport/framing helpers,
+                                a brand-level model interface and the ONE ThermalCameraDriverFactory
+device/<brand>/<model>/         that model's full, self-contained CameraDeviceProfile (VID/PID, resolution, gain ranges,
+                                raw → °C equation) and its driver class: nothing shared or mutable across models
+```
+
+Today: `device/thermalmaster/` (`ThermalMasterProtocol`, internal `ThermalMasterBulkDriver`, `ThermalMasterModel`, `ThermalMasterDriverFactory`) with `p3/ThermalMasterP3.kt` (256×192) and `p1/ThermalMasterP1.kt` (160×120).
+
+**Adding a camera:** copy `device/template/TemplateCameraDriver.kt` into `device/<brand>/<model>/` and fill in the profile and driver. For a new manufacturer also add its brand factory with one line in `CameraDriverRegistry.Default`; for a new model of an existing brand, add the model to that brand factory's list. Fixing or extending one model cannot change how any other camera behaves. See `CLAUDE.md` for the full checklist.
 
 **Automatic resolution and aspect-ratio scaling:** the thermal view fits the active camera's exact `width : height` inside the
 window or screen (centred, black letterbox / pillarbox bars, never stretched or cropped) and re-plans on window resize, Android
@@ -49,7 +59,7 @@ driver read from the device.
 
 ## Features
 
-**Phase 1:** driver architecture (`ThermalMasterDriver`, `DemoCameraDriver`, lock-free triple buffer, 2 s auto-reconnect),
+**Phase 1:** driver architecture (`device/thermalmaster/` P3 / P1 model packages, `DemoCameraDriver`, lock-free triple buffer, 2 s auto-reconnect),
 Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge HUD (10 s default), nine palettes + invert,
 °C/°F/K, spot / min / max markers, PNG snapshots (+ optional `.oir` raw sidecar), persisted settings, folder pickers.
 
