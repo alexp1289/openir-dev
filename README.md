@@ -52,24 +52,64 @@ Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes th
 - Desktop video uses the LGPL-only FFmpeg build with OpenH264 (H.264, 6 Mbps) and falls back to Motion-JPEG if OpenH264 is unavailable; no GPL code is bundled. See `THIRD_PARTY_NOTICES.md`.
 - The webcam overlay, Windows driver helper and Android recorder/camera paths are implemented from the platform APIs and verified by compilation in CI, but have not been tested against real hardware yet.
 
-## Build
+## Download and install
+
+Download the file for your system from the latest [Actions run](../../actions/workflows/build.yml) or the
+[latest-dev release](../../releases/tag/latest-dev). Each is a single, self-contained file (no `.zip`, nothing else to install).
+`<version>` below is the app version, for example `0.1.0`.
+
+### Supported platforms
+OpenIR is **64-bit only** and needs a **GPU with working graphics drivers** (software rendering is not supported).
+
+| Platform | Architecture | File |
+|---|---|---|
+| **Android** | ARM64 / x86_64 | `OpenIR-<version>.apk` |
+| **Windows** | x86_64 | `OpenIR-<version>.exe` |
+| **Linux** | x86_64 | `OpenIR-<version>.AppImage` |
+
+macOS and iOS are not supported.
+
+### Android
+Sideload `OpenIR-<version>.apk` (allow *Install unknown apps*), and tap **Open settings** when the first-launch prompt asks for All Files Access to use `/OpenIR`. Skipping it is fine: files then go to `Pictures/OpenIR`. Open the app manually: it does not auto-launch (or show an app chooser) when a camera is plugged in. While it is open it detects an attached supported camera within about 2 s and asks for USB permission in-app.
+
+### Windows
+Run `OpenIR-<version>.exe`. If the camera is not recognised open *Settings → USB driver helper…*.
+
+### Linux (Ubuntu, Linux Mint, Debian)
+1. Right-click `OpenIR-<version>.AppImage` → **Properties** → **Permissions** → enable **Allow executing file as program**
+   (or open a terminal in that folder and run `chmod +x OpenIR-<version>.AppImage`), then **double-click** it to launch.
+2. Plug in your Thermal Master P3. The first time, OpenIR shows a **Grant USB Access** button: click it and enter your password.
+   No terminal needed, and it only has to be done once.
+
+**If double-clicking doesn't open OpenIR (Ubuntu 22.04 / 24.04+)**
+
+AppImages need a small system library called FUSE. Pick one:
+
+- Enable double-clicking permanently:
+  ```
+  sudo apt update && sudo apt install -y libfuse2t64 || sudo apt install -y libfuse2
+  ```
+- Run it right now without installing anything (replace `<version>` with your file's version):
+  ```
+  ./OpenIR-<version>.AppImage --appimage-extract-and-run
+  ```
+
+**If *Grant USB Access* cannot open a password prompt** (`pkexec` missing), OpenIR shows the exact `udev` rule and a shell command
+with a **Copy Command** button; paste it into a terminal. The rule is also in `packaging/linux/99-openir-studio.rules`.
+
+## Build from source
 ```
 ./gradlew :composeApp:run                  # desktop
 ./gradlew :composeApp:assembleDebug        # Android (needs an Android SDK; auto-detected)
 ./gradlew build
-./gradlew :composeApp:packageDistributionForCurrentOS
+./gradlew :composeApp:packageExe           # Windows installer (on Windows)
+./gradlew :composeApp:createDistributable  # Linux app image (CI wraps it into the .AppImage)
+./gradlew -q :composeApp:printVersionName  # prints the version used in OpenIR-<version>.*
 ```
 The Android target is enabled automatically when `ANDROID_HOME`/`local.properties` is present
-(override with `-Popenir.android=false`). CI (`.github/workflows/build.yml`) uploads the APK, Windows
-`.exe`/`.msi`, and Linux `.deb`/`.AppImage` as artifacts on every push.
-
-## Install
-- **Android:** download the `OpenIR-android-apk` artifact from the latest Actions run, sideload the APK (allow *Install unknown apps*), and tap **Open settings** when the first-launch prompt asks for All Files Access to use `/OpenIR`. Skipping it is fine: files then go to `Pictures/OpenIR`. Open the app manually: it does not auto-launch (or show an app chooser) when a camera is plugged in. While it is open it detects an attached supported camera within about 2 s and asks for USB permission in-app.
-- **Windows:** run the `.exe` / `.msi` from the `OpenIR-windows` artifact; if the camera is not recognised open *Settings → USB driver helper…*.
-- **Linux:** install the `.deb` or run the `.AppImage` from the `OpenIR-linux` artifact, then use *Settings → Install USB permissions*.
-
-## Linux USB permissions
-Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).
+(override with `-Popenir.android=false`). CI (`.github/workflows/build.yml`) reads the version from Gradle and uploads
+`OpenIR-<version>.apk`, `OpenIR-<version>.exe` and `OpenIR-<version>.AppImage` as direct, un-zipped artifacts on every push.
+The Linux AppImage bundles a 64-bit Java runtime plus the Skia (Skiko) OpenGL and `libusb4java` native libraries.
 
 ## Protocol references & acknowledgements
 OpenIR's Thermal Master P3 / P1 driver was written from scratch. The community reverse-engineering notes and

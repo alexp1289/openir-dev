@@ -5,6 +5,8 @@ class UsbDeviceDescriptor(val vendorId: Int, val productId: Int, val name: Strin
 
 /** Raw USB access, implemented by usb4java (desktop) and Android UsbManager. */
 interface UsbTransport {
+    /** True while the OS refused to open the camera for lack of USB access rights (Linux `LIBUSB_ERROR_ACCESS`). Cleared by the next successful open. */
+    val accessDenied: kotlinx.coroutines.flow.StateFlow<Boolean> get() = NeverDenied
     fun listDevices(): List<UsbDeviceDescriptor>
     /** Opens the device (requesting permission when the platform needs it). Returns null on failure. */
     suspend fun open(device: UsbDeviceDescriptor): UsbConnection?
@@ -24,3 +26,5 @@ interface UsbConnection {
 }
 
 class UsbIoException(message: String) : Exception(message)
+
+private val NeverDenied: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false)

@@ -87,6 +87,8 @@ class PlatformServices(
     val folderPicker: FolderPicker,
     val capabilities: PlatformCapabilities,
     val installUsbPermissions: (suspend () -> String)? = null,
+    /** Linux only: backs the in-app "Grant USB Access" dialog. */
+    val usbAccessHelper: UsbAccessHelper? = null,
     val allFilesAccess: AllFilesAccess? = null,
     /** Hardware-accelerated H.264/MP4 encoder factory (MediaCodec on Android, FFmpeg on desktop). */
     val videoEncoder: (() -> VideoEncoder)? = null,
@@ -103,6 +105,16 @@ class PlatformServices(
     /** True while the host window is in split-screen / multi-window mode (Android only; always false on desktop). */
     val multiWindow: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
 )
+
+/** Linux one-time USB permission setup (udev rule), shown when the camera is attached but the OS denies access. */
+interface UsbAccessHelper {
+    /** Exact udev rule text that grants access. */
+    val rule: String
+    /** Copy-paste terminal command that installs [rule] and applies it immediately. */
+    val manualCommand: String
+    /** Runs the setup through the native graphical password prompt (pkexec). Returns null on success, or a short reason on failure. */
+    suspend fun grant(): String?
+}
 
 interface VisibleCamera {
     /** Display names of the available visible-light cameras; empty when none. */

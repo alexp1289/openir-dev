@@ -19,6 +19,9 @@ class Usb4JavaTransport : UsbTransport {
         .onFailure { DiagnosticLogger.e("USB", "libusb failed to initialise: no USB cameras will be found", it) }
         .getOrNull()
 
+    private val _accessDenied = kotlinx.coroutines.flow.MutableStateFlow(false)
+    override val accessDenied: kotlinx.coroutines.flow.StateFlow<Boolean> = _accessDenied
+
     override fun listDevices(): List<UsbDeviceDescriptor> {
         val c = ctx ?: return emptyList()
         val list = DeviceList()
@@ -35,12 +38,35 @@ class Usb4JavaTransport : UsbTransport {
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {
         val c = ctx ?: return null
         val id = "VID 0x${device.vendorId.toString(16).padStart(4, '0')} PID 0x${device.productId.toString(16).padStart(4, '0')}"
-        val h = LibUsb.openDeviceWithVidPid(c, device.vendorId.toShort(), device.productId.toShort())
-        if (h == null) { DiagnosticLogger.e("USB", "Could not open $id (missing udev rule / WinUSB driver, or device busy)"); return null }
+        val (h, err) = openByVidPid(c, device.vendorId, device.productId)
+        if (h == null) {
+            // LIBUSB_ERROR_ACCESS on Linux = missing udev rule: lets the UI offer the one-click "Grant USB Access" setup.
+            _accessDenied.value = err == LibUsb.ERROR_ACCESS
+            DiagnosticLogger.e("USB", "Could not open $id: ${if (err == 0) "device not found" else LibUsb.strError(err)} (missing udev rule / WinUSB driver, or device busy)")
+            return null
+        }
+        _accessDenied.value = false
         DiagnosticLogger.i("USB", "Opened $id")
         logDescriptors(h)
         return LibUsbConnection(h)
     }
+}
+
+/** Like `LibUsb.openDeviceWithVidPid` but also returns the libusb error code (0 = device not found). */
+private fun openByVidPid(c: Context, vid: Int, pid: Int): Pair<DeviceHandle?, Int> {
+    val list = DeviceList()
+    if (LibUsb.getDeviceList(c, list) < 0) return null to 0
+    try {
+        for (dev in list) {
+            val d = DeviceDescriptor()
+            if (LibUsb.getDeviceDescriptor(dev, d) != 0) continue
+            if ((d.idVendor().toInt() and 0xFFFF) != vid || (d.idProduct().toInt() and 0xFFFF) != pid) continue
+            val handle = DeviceHandle()
+            val r = LibUsb.open(dev, handle)
+            return if (r == 0) handle to 0 else null to r
+        }
+        return null to 0
+    } finally { LibUsb.freeDeviceList(list, true) }
 }
 
 /** Logs interface / endpoint layout of the active configuration (descriptor data only). */
