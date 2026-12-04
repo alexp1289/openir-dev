@@ -15,7 +15,7 @@ import java.io.FileOutputStream
  * Log files live where exports go, inside a `diagnostics/logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
  * else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
  */
-class AndroidLogStore(context: Context, private val customLocation: () -> String?) : LogStore {
+class AndroidLogStore(context: Context, private val customLocation: () -> String?) : LogStore, ReportStore {
     private val context = context.applicationContext
 
     private fun isLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
@@ -91,12 +91,12 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
     private fun deleteAny(fileName: String) = dirs().map { runCatching { it.delete(fileName) }.getOrDefault(false) }.any { it }
 
     // ---- ReportStore: openir-log-*.md / openir-crash-*.md live beside the text logs ----
-    override fun describeReportLocation() = describeLocation()
-    override fun appendReport(fileName: String, text: String) = DiagnosticReports.isReport(fileName) && append(fileName, text)
+    override fun describeReportLocation(): String = describeLocation()
+    override fun appendReport(fileName: String, text: String): Boolean = DiagnosticReports.isReport(fileName) && append(fileName, text)
     override fun listReports(): List<String> = allNames().filter(DiagnosticReports::isReport)
     override fun readReport(fileName: String): String? =
         if (!DiagnosticReports.isReport(fileName)) null else dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() }?.decodeToString()
-    override fun deleteReport(fileName: String) = DiagnosticReports.isReport(fileName) && deleteAny(fileName)
+    override fun deleteReport(fileName: String): Boolean = DiagnosticReports.isReport(fileName) && deleteAny(fileName)
     override fun shareReport(fileName: String, subject: String): String? {
         val data = readReport(fileName)?.encodeToByteArray() ?: return "Log file not found"
         return shareTextFile(context, fileName, data, subject)
