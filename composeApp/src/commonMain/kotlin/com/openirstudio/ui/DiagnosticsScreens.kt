@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.openirstudio.diag.OpenIrLogger
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -120,8 +122,9 @@ private fun saveFolderPath(state: StudioState, kind: FileKind): String {
 @Composable
 fun DiagnosticsScreen(state: StudioState, hud: HudController) {
     SubPage(state, hud, "Diagnostics & Logs", { state.screen = Screen.SETTINGS }) {
-        DiagnosticsLogsPanel(state)
-        NavCard("Debug Logs", "Send or clear runtime diagnostic logs") { state.screen = Screen.DEBUG_LOGS }
+        val logCapture by OpenIrLogger.captureState.collectAsState()
+        if (logCapture.active) Text("\u25cf REC LOG \u00b7 recording (${logCapture.eventCount} events)", Modifier.padding(vertical = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
+        NavCard("Debug Logs", "Capture a log, save a background log, or send saved logs") { state.screen = Screen.DEBUG_LOGS }
         NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras & export descriptors") { state.screen = Screen.USB_INFO }
     }
 }
@@ -132,10 +135,12 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
     val store = state.services.logStore
     var issueDescription by remember { mutableStateOf("") }
     SubPage(state, hud, "Debug Logs", { state.screen = Screen.DIAGNOSTICS }) {
+        DiagnosticsLogsPanel(state)
         if (store == null) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubPage
         }
+        Text("Share Debug Log", Modifier.padding(top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
         Text("OpenIR keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)}. Send it if something isn't working.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         OutlinedTextField(

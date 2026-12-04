@@ -79,7 +79,7 @@ internal fun captureHeader(state: StudioState): List<String> {
 
 private fun fmtElapsed(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "${(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}" }
 
-/** The Start Log / End Log / Save Log flow, the Saved Logs list and the background export, at the top of Diagnostics & Logs. */
+/** Debug Logs content: Capture a Log (reproducible), Save Background Log (one-off) and the Saved Logs list. */
 @Composable
 fun DiagnosticsLogsPanel(state: StudioState) {
     val store = state.services.reportStore
@@ -103,33 +103,43 @@ fun DiagnosticsLogsPanel(state: StudioState) {
         return
     }
 
+    // Scenario A: reproducible issue.
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(14.dp)) {
             Text("Capture a Log", style = MaterialTheme.typography.titleMedium)
+            Text("Use this if you can make the issue happen on demand.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
             if (!cap.active) {
-                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("1. Tap Start Log.", fontSize = 13.sp)
                     Text("2. Reproduce the issue (plug in camera, grant USB access, etc.).", fontSize = 13.sp)
-                    Text("3. Tap End Log to add a note and save.", fontSize = 13.sp)
+                    Text("3. Tap End Log to describe what happened and save.", fontSize = 13.sp)
                 }
-                Text("Records USB & driver activity only \u2014 never images or personal data.",
-                    Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
                 Button({
                     description = ""
                     if (OpenIrLogger.startCapture(captureHeader(state))) state.toast = "Recording log"
                 }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Start Log") }
             } else {
-                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).background(RecRed, CircleShape))
                     Text("REC LOG", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold, color = RecRed, fontSize = 13.sp)
-                    Text("  ${fmtElapsed(now - cap.startedAtMs)} · ${cap.eventCount} events", fontSize = 13.sp)
+                    Text("  ${fmtElapsed(now - cap.startedAtMs)} \u00b7 ${cap.eventCount} events", fontSize = 13.sp)
                 }
                 Text("Recording continues if the app is paused (for example by the Android USB permission dialog). Tap End Log when done.", Modifier.padding(top = 4.dp), fontSize = 12.sp, color = sub)
                 Button({ OpenIrLogger.endCapture() }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("End Log") }
             }
-            OutlinedButton({ backgroundDescription = ""; backgroundDialog = true }, Modifier.padding(top = 8.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Copy / Export Recent Background Log") }
         }
     }
+
+    // Scenario B: random / one-off issue.
+    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Save Background Log", style = MaterialTheme.typography.titleMedium)
+            Text("Use this if an issue just happened unexpectedly and you can't reliably reproduce it.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
+            OutlinedButton({ backgroundDescription = ""; backgroundDialog = true }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Save Background Log") }
+        }
+    }
+
+    Text("Records USB & driver activity only \u2014 never images or personal data.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = sub)
 
     Text("Saved Logs", Modifier.padding(top = 14.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
     Text("Saved to ${store.describeReportLocation()}", fontSize = 12.sp, color = sub)
@@ -189,13 +199,14 @@ fun DiagnosticsLogsPanel(state: StudioState) {
 
     if (backgroundDialog) AlertDialog(
         onDismissRequest = { backgroundDialog = false }, shape = RoundedCornerShape(4.dp),
-        title = { Text("Recent Background Log") },
+        title = { Text("Save Background Log") },
         text = {
             Column {
-                Text("The last ${OpenIrLogger.RING_CAPACITY} events OpenIR recorded in the background. Use this if you did not start a capture beforehand.", fontSize = 12.sp, color = sub)
+                Text("The last ${OpenIrLogger.RING_CAPACITY} events OpenIR recorded in the background. Describe what you noticed, then save it to Saved Logs.", fontSize = 12.sp, color = sub)
                 OutlinedTextField(
                     backgroundDescription, { backgroundDescription = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Description (optional)") }, minLines = 2, maxLines = 5,
+                    label = { Text("Description (required to save)") },
+                    placeholder = { Text("Describe what you noticed...") }, minLines = 2, maxLines = 5,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
             }
@@ -205,7 +216,7 @@ fun DiagnosticsLogsPanel(state: StudioState) {
                 TextButton({
                     clipboard.setText(AnnotatedString(OpenIrLogger.backgroundReportText(backgroundDescription, captureHeader(state))))
                     state.toast = "Copied. Paste it into Claude"; backgroundDialog = false
-                }, shape = RoundedCornerShape(2.dp)) { Text("Copy") }
+                }, shape = RoundedCornerShape(2.dp)) { Text("Quick Copy") }
                 TextButton({
                     val desc = backgroundDescription; backgroundDialog = false
                     state.scope.launch {
@@ -214,7 +225,7 @@ fun DiagnosticsLogsPanel(state: StudioState) {
                         state.toast = when (outcome) { is SaveOutcome.Saved -> "Saved ${outcome.fileName}"; is SaveOutcome.Failed -> outcome.message; else -> null }
                         refresh()
                     }
-                }, shape = RoundedCornerShape(2.dp)) { Text("Save File") }
+                }, enabled = backgroundDescription.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Log") }
             }
         },
         dismissButton = { TextButton({ backgroundDialog = false }, shape = RoundedCornerShape(2.dp)) { Text("Cancel") } },
