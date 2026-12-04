@@ -74,8 +74,13 @@ interface ReportStore {
     fun listReports(): List<SavedReport>
     fun readReport(report: SavedReport): String?
     fun deleteReport(report: SavedReport): Boolean
-    /** Deletes every saved report in all subfolders (the folders stay) and returns how many were removed. */
-    fun clearReports(): Int = listReports().count { deleteReport(it) }
+    /** Creates `manual/`, `background/` and `crashes/` (`mkdirs`) so the logs folder always holds exactly those three. Called on init and after clearing. */
+    fun prepareFolders()
+    /**
+     * Deletes every saved report in all subfolders, plus any stray files left in the logs root by older versions
+     * (the three subfolders stay or are recreated), and returns how many files were removed.
+     */
+    fun clearReports(): Int
     /** Android: share sheet. Desktop: reveals the folder. Returns a message to show, or null. */
     fun shareReport(report: SavedReport, subject: String): String?
 }

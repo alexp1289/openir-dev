@@ -24,6 +24,9 @@ private class MemStore : ReportStore {
     /** Keyed by `<subfolder>/<file name>`, like the real folder layout. */
     val paths = LinkedHashMap<String, String>()
     val files: Map<String, String> get() = paths.mapKeys { it.key.substringAfterLast('/') }
+    var prepared = 0
+    override fun prepareFolders() { prepared++ }
+    override fun clearReports(): Int { val n = paths.size; paths.clear(); prepareFolders(); return n }
     private fun key(r: SavedReport) = (if (r.subDir.isEmpty()) "" else r.subDir + "/") + r.fileName
     override fun describeReportLocation() = "mem"
     override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean { val k = category.dir + "/" + fileName; paths[k] = (paths[k] ?: "") + text; return true }
@@ -97,6 +100,13 @@ class OpenIrLoggerTest {
         val text = store.files.values.single()
         assertTrue(text.indexOf("Camera not detected after plugging in") < text.indexOf("## Session header"), "description comes first")
         assertEquals("Camera not detected after plugging in", DiagnosticReports.extractDescription(text))
+    }
+
+    @Test fun initAndClearPrepareAllSubfolders() {
+        val store = MemStore(); OpenIrLogger.init(store)
+        assertEquals(1, store.prepared, "folders are created when the store is attached")
+        store.clearReports()
+        assertEquals(2, store.prepared, "and again after clearing")
     }
 
     @Test fun reportsAreRoutedToCategorySubfolders() {

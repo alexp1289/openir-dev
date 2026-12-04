@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import com.openirstudio.device.UsbTransport
-import com.openirstudio.diag.LogStore
 import com.openirstudio.diag.UsbInspector
 
 /** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS_LOGS] / [DIAGNOSTICS_USB] = debug logs and USB IR camera reports, kept in `diagnostics/logs` and `diagnostics/usb` inside the save folder. */
@@ -98,10 +97,7 @@ class PlatformServices(
     val textFilePicker: TextFilePicker? = null,
     /** Windows-only WinUSB driver binding helper. */
     val windowsDriver: WindowsDriverHelper? = null,
-    /** Timestamped diagnostic log files (Settings → Diagnostics). */
-    val logStore: LogStore? = null,
-    /** Markdown diagnostic reports (`openir-log-*.md`, `openir-crash-*.md`); usually the same object as [logStore]. */
-    val reportStore: com.openirstudio.diag.ReportStore? = logStore as? com.openirstudio.diag.ReportStore,
+    val reportStore: com.openirstudio.diag.ReportStore? = null,
     /** USB device inspection for Settings → Diagnostics → USB IR Camera Info. */
     val usbInspector: UsbInspector? = null,
     /** Short audible alert for temperature alarms (null when the platform has none). */

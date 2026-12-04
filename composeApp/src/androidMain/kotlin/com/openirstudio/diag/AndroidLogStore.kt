@@ -15,15 +15,18 @@ import java.io.FileOutputStream
  * Log files live where exports go, inside a `diagnostics/logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
  * else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
  */
-class AndroidLogStore(context: Context, private val customLocation: () -> String?) : LogStore, ReportStore {
+class AndroidLogStore(context: Context, private val customLocation: () -> String?) : ReportStore {
     private val context = context.applicationContext
 
-    private fun isLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
+    /** `OpenIR_Log_*.txt` files written by older versions into the logs root. */
+    private fun isOldTextLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
 
     private interface Dir {
         fun label(): String
         /** File names in [sub] (a folder relative to the logs root; empty = the root itself). */
         fun names(sub: String): List<String>
+        /** Creates the [sub] folder when missing. */
+        fun ensure(sub: String)
         fun append(sub: String, name: String, text: String): Boolean
         fun read(sub: String, name: String): ByteArray?
         fun delete(sub: String, name: String): Boolean
@@ -33,9 +36,10 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         override fun label() = dir.path
         private fun at(sub: String) = if (sub.isEmpty()) dir else File(dir, sub)
         override fun names(sub: String) = at(sub).list()?.toList() ?: emptyList()
+        override fun ensure(sub: String) { val d = at(sub); check(d.isDirectory || d.mkdirs()) { "Cannot create ${d.path}" } }
         override fun append(sub: String, name: String, text: String): Boolean {
+            ensure(sub)
             val d = at(sub)
-            check(d.isDirectory || d.mkdirs()) { "Cannot create ${d.path}" }
             FileOutputStream(File(d, name), true).use { it.write(text.encodeToByteArray()) }
             return true
         }
@@ -56,6 +60,7 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
             return cur
         }
         override fun names(sub: String) = diag(sub, false)?.listFiles()?.filter { it.isFile }?.mapNotNull { it.name } ?: emptyList()
+        override fun ensure(sub: String) { diag(sub, true) }
         override fun append(sub: String, name: String, text: String): Boolean {
             val r = diag(sub, true) ?: return false
             val f = r.findFile(name) ?: r.createFile(if (name.endsWith(".md")) "text/markdown" else "text/plain", name) ?: return false
@@ -80,17 +85,20 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     override fun describeLocation() = dirs().first().label()
 
-    override fun append(fileName: String, text: String): Boolean =
-        dirs().any { runCatching { it.append("", fileName, text) }.getOrDefault(false) }
-
-    override fun listLogs(): List<String> =
-        dirs().flatMap { runCatching { it.names("") }.getOrDefault(emptyList()) }.distinct().sorted().filter(::isLog)
-
-    override fun delete(fileName: String): Boolean =
-        isLog(fileName) && dirs().map { runCatching { it.delete("", fileName) }.getOrDefault(false) }.any { it }
-
     // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
     override fun describeReportLocation(): String = describeLocation()
+
+    override fun prepareFolders() {
+        dirs().forEach { d -> ReportCategory.entries.forEach { c -> runCatching { d.ensure(c.dir) } } }
+    }
+
+    override fun clearReports(): Int {
+        val n = listReports().count { deleteReport(it) } + dirs().sumOf { d ->
+            runCatching { d.names("").filter(::isOldTextLog).count { d.delete("", it) } }.getOrDefault(0)
+        }
+        prepareFolders()
+        return n
+    }
 
     override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean =
         DiagnosticReports.isReport(fileName) && dirs().any { runCatching { it.append(category.dir, fileName, text) }.getOrDefault(false) }
@@ -112,11 +120,6 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
     override fun shareReport(report: SavedReport, subject: String): String? {
         val data = readReport(report)?.encodeToByteArray() ?: return "Log file not found"
         return shareTextFile(context, report.fileName, data, subject)
-    }
-
-    override fun share(fileName: String, subject: String): String? {
-        val data = dirs().firstNotNullOfOrNull { runCatching { it.read("", fileName) }.getOrNull() } ?: return "No log file to send yet"
-        return shareTextFile(context, fileName, data, subject)
     }
 }
 

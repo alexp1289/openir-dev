@@ -39,8 +39,6 @@ object OpenIrLogger {
     @Volatile var clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
     /** Platform console / Logcat output. */
     @Volatile var consoleSink: ((LogEntry) -> Unit)? = null
-    /** Mirrors entries into the legacy rolling text log; set by [DiagnosticLogger]. */
-    @Volatile internal var legacyFileSink: ((LogEntry) -> Unit)? = null
     /** Environment lines (app version, OS, device) for automatic reports. */
     @Volatile var environment: () -> List<String> = { DiagnosticLogger.headerProvider() }
     /** Lowest level recorded outside a manual capture (a capture temporarily records everything). */
@@ -68,7 +66,7 @@ object OpenIrLogger {
     val pendingCapture: StateFlow<FrozenCapture?> = _pending
 
     /** Attaches the report storage. Entries logged earlier stay in the ring buffer and are included in the first report. */
-    fun init(store: ReportStore?) = lock.withLock { this.store = store }
+    fun init(store: ReportStore?) = lock.withLock { this.store = store; runCatching { store?.prepareFolders() } }
 
     fun isLoggable(level: LogLevel) = level >= (if (captureActive) LogLevel.VERBOSE else baseLevel)
 
@@ -79,7 +77,7 @@ object OpenIrLogger {
     fun e(tag: String, message: String, meta: Map<String, String> = emptyMap(), t: Throwable? = null) = log(LogLevel.ERROR, tag, message, meta, t)
 
     fun log(level: LogLevel, tag: String, message: String, meta: Map<String, String> = emptyMap(), t: Throwable? = null) =
-        record(level, tag, message, meta, t, toLegacy = true)
+        record(level, tag, message, meta, t)
 
     /** Hot-path variant: at most one event per [key] every [intervalMs]; the next one reports how many were suppressed. */
     fun throttled(level: LogLevel, tag: String, key: String, message: String, meta: Map<String, String> = emptyMap(), intervalMs: Long = DEFAULT_THROTTLE_MS): Boolean {
@@ -98,16 +96,16 @@ object OpenIrLogger {
         return true
     }
 
-    /** Entry point of the legacy [DiagnosticLogger]: same pipeline, without echoing back into its own file. */
+    /** Entry point of the [DiagnosticLogger] facade: same pipeline. */
     internal fun fromLegacy(level: LogLevel, tag: String, message: String, t: Throwable?) =
-        record(level, tag, message, emptyMap(), t, toLegacy = false)
+        record(level, tag, message, emptyMap(), t)
 
     private sealed interface Persist {
         class NewFile(val name: String, val text: String) : Persist
         class Append(val name: String, val text: String) : Persist
     }
 
-    private fun record(level: LogLevel, tag: String, message: String, meta: Map<String, String>, t: Throwable?, toLegacy: Boolean) {
+    private fun record(level: LogLevel, tag: String, message: String, meta: Map<String, String>, t: Throwable?) {
         val entry = try {
             if (!isLoggable(level)) return
             LogEntry(clock(), level, tag, message, meta, t?.stackTraceToString())
@@ -126,7 +124,6 @@ object OpenIrLogger {
             }
         }
         runCatching { consoleSink?.invoke(entry) }
-        if (toLegacy) runCatching { legacyFileSink?.invoke(entry) }
         persist?.let { p -> runCatching { executePersist(p) } }
     }
 

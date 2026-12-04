@@ -4,40 +4,30 @@ import com.openirstudio.platform.DIAGNOSTICS_LOGS_PATH
 import java.awt.Desktop
 import java.io.File
 
-/** Desktop log files: `diagnostics/logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
-class DesktopLogStore(private val customFolder: () -> String?) : LogStore, ReportStore {
+/** Desktop diagnostic reports: `diagnostics/logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
+class DesktopLogStore(private val customFolder: () -> String?) : ReportStore {
     private fun dir(): File {
         val custom = customFolder()?.takeIf { it.isNotBlank() }
         return File(if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR"), DIAGNOSTICS_LOGS_PATH)
     }
-    private fun isLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
-
-    override fun describeLocation() = dir().path
-
-    override fun append(fileName: String, text: String): Boolean = runCatching {
-        val d = dir().also { it.mkdirs() }
-        File(d, fileName).appendText(text, Charsets.UTF_8)
-        true
-    }.getOrDefault(false)
-
-    override fun listLogs(): List<String> =
-        runCatching { dir().list()?.filter(::isLog)?.sorted() }.getOrNull() ?: emptyList()
-
-    override fun delete(fileName: String): Boolean = runCatching { isLog(fileName) && File(dir(), fileName).delete() }.getOrDefault(false)
-
-    override fun share(fileName: String, subject: String): String? {
-        val d = dir().also { it.mkdirs() }
-        runCatching {
-            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)
-            else ProcessBuilder("xdg-open", d.path).start()
-        }
-        return "Log file: ${File(d, fileName).path}. Attach it to your report."
-    }
+    /** `OpenIR_Log_*.txt` files written by older versions into the logs root. */
+    private fun isOldTextLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
 
     // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
     private fun fileOf(r: SavedReport) = File(if (r.legacy) dir() else File(dir(), r.category.dir), r.fileName)
 
     override fun describeReportLocation() = dir().path
+
+    override fun prepareFolders() {
+        runCatching { ReportCategory.entries.forEach { File(dir(), it.dir).mkdirs() } }
+    }
+
+    override fun clearReports(): Int {
+        val n = listReports().count { deleteReport(it) } +
+            (runCatching { dir().listFiles()?.filter { it.isFile && isOldTextLog(it.name) }?.count { it.delete() } }.getOrNull() ?: 0)
+        prepareFolders()
+        return n
+    }
 
     override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean = runCatching {
         if (!DiagnosticReports.isReport(fileName)) return false

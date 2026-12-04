@@ -130,7 +130,7 @@ fun DiagnosticsScreen(state: StudioState, hud: HudController) {
 /** Share / clear the timestamped debug logs. Logs never contain images, thermal data or personal data. */
 @Composable
 fun DebugLogsScreen(state: StudioState, hud: HudController) {
-    val store = state.services.logStore
+    val store = state.services.reportStore
     SubPage(state, hud, "Debug Logs", { state.screen = Screen.DIAGNOSTICS }) {
         DiagnosticsLogsPanel(state)
         if (store == null) {
