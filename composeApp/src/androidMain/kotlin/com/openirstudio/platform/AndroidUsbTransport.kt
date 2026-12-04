@@ -66,6 +66,7 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
     }
 
     private fun logDescriptors(dev: UsbDevice) {
+        DiagnosticLogger.i("USB", "Descriptor summary: ${vidPid(dev)} manufacturer=\"${dev.manufacturerName ?: "?"}\" product=\"${dev.productName ?: "?"}\"")
         for (i in 0 until dev.interfaceCount) {
             val itf = dev.getInterface(i)
             val eps = (0 until itf.endpointCount).joinToString { e ->

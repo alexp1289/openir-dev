@@ -112,6 +112,14 @@ private fun openByVidPid(c: Context, vid: Int, pid: Int): Pair<DeviceHandle?, In
 /** Logs interface / endpoint layout of the active configuration (descriptor data only). */
 private fun logDescriptors(h: DeviceHandle) {
     runCatching {
+        val dd = DeviceDescriptor()
+        if (LibUsb.getDeviceDescriptor(LibUsb.getDevice(h), dd) == 0) {
+            val vid = dd.idVendor().toInt() and 0xFFFF
+            val pid = dd.idProduct().toInt() and 0xFFFF
+            val product = runCatching { LibUsb.getStringDescriptor(h, dd.iProduct()) }.getOrNull()
+            val maker = runCatching { LibUsb.getStringDescriptor(h, dd.iManufacturer()) }.getOrNull()
+            DiagnosticLogger.i("USB", "Descriptor summary: VID 0x${vid.toString(16).padStart(4, '0')} PID 0x${pid.toString(16).padStart(4, '0')} manufacturer=\"${maker ?: "?"}\" product=\"${product ?: "?"}\"")
+        }
         val cfg = ConfigDescriptor()
         if (LibUsb.getActiveConfigDescriptor(LibUsb.getDevice(h), cfg) != 0) { DiagnosticLogger.w("USB", "No active configuration descriptor"); return }
         try {
