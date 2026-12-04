@@ -28,7 +28,12 @@ kotlin {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 implementation(libs.coroutines.swing)
-                implementation(libs.usb4java)
+                // usb4java's POM drags in 32-bit libusb natives (linux-x86, win32-x86, linux-arm): exclude them and
+                // add back only the 64-bit Windows/Linux (x86_64) ones. OpenIR is 64-bit only.
+                implementation("org.usb4java:usb4java:${libs.versions.usb4java.get()}") { exclude(group = "org.usb4java", module = "libusb4java") }
+                implementation("org.usb4java:libusb4java:${libs.versions.usb4java.get()}")
+                implementation("org.usb4java:libusb4java:${libs.versions.usb4java.get()}:linux-x86-64")
+                implementation("org.usb4java:libusb4java:${libs.versions.usb4java.get()}:win32-x86-64")
                 implementation(libs.filekit.core)
                 // MP4 recording on Windows + Linux. LGPL-only FFmpeg natives (no "-gpl" classifier => no libx264); H.264 = libopenh264, MJPEG fallback.
                 implementation(libs.javacv)
@@ -44,9 +49,12 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "com.openirstudio.MainKt"
+        // Hardware GPU only: no Skiko software rasteriser fallback (also enforced in HardwareGuard at startup).
+        jvmArgs += "-Dskiko.fallbackToSoftware=false"
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             includeAllModules = true
+            // 64-bit only: jpackage builds for the host JDK architecture, which the guard below requires to be x86_64 / aarch64.
             packageName = "OpenIR"
             packageVersion = openirVersion
             description = "Open, offline thermal imaging studio"
@@ -74,6 +82,22 @@ val verifyNoGplNatives by tasks.registering {
     }
 }
 tasks.matching { it.name == "check" }.configureEach { dependsOn(verifyNoGplNatives) }
+
+// 64-bit only: no 32-bit native artifacts (x86 / armhf / i386) may be bundled, and the packaging JDK must be 64-bit.
+val verify64BitOnly by tasks.registering {
+    group = "verification"
+    description = "Fails if a 32-bit native artifact is on the desktop runtime classpath or the packaging JDK is 32-bit."
+    val cp = configurations.matching { it.name == "desktopRuntimeClasspath" }
+    doLast {
+        val arch = System.getProperty("os.arch")
+        check(arch.contains("64")) { "Packaging JDK must be 64-bit (os.arch=$arch)" }
+        val bad = cp.flatMap { it.resolvedConfiguration.lenientConfiguration.artifacts }
+            .map { it.file.name }.filter { Regex("(-|_)(x86|i386|i686|armhf|arm)(?!-?64)(\\.|-)").containsMatchIn(it) }
+        check(bad.isEmpty()) { "32-bit native artifacts are not allowed: $bad" }
+    }
+}
+tasks.matching { it.name == "check" || it.name.startsWith("package") || it.name.startsWith("createDistributable") }
+    .configureEach { dependsOn(verify64BitOnly) }
 
 // Ship LICENSE + THIRD_PARTY_NOTICES.md inside the installers (copied into the app resources dir; git-ignored).
 val copyLegalResources by tasks.registering(Copy::class) {

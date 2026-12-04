@@ -39,6 +39,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val services = AndroidServices.create(this, logStore, multiWindow)
         setContent { App(services) }
+        logHardwareAcceleration()
         multiWindow.value = isInMultiWindowMode
         hideSystemBars()
     }
@@ -63,6 +64,18 @@ class MainActivity : ComponentActivity() {
         DiagnosticLogger.init(logStore)
         installCrashHandler()
         DiagnosticLogger.i("App", "OpenIR $version started")
+    }
+
+    /** Logs 64-bit ABI and window hardware-acceleration status; the manifest forces it on and no view uses LAYER_TYPE_SOFTWARE. */
+    private fun logHardwareAcceleration() {
+        val abi = Build.SUPPORTED_64_BIT_ABIS.firstOrNull() ?: "none"
+        DiagnosticLogger.i("Render", "64-bit ABIs=${Build.SUPPORTED_64_BIT_ABIS.joinToString()} (using $abi), " +
+            "manifest hardwareAccelerated=true")
+        window.decorView.post {
+            val hw = window.decorView.isHardwareAccelerated
+            DiagnosticLogger.i("Render", "Window hardware accelerated: $hw")
+            if (!hw) DiagnosticLogger.e("Render", "Window is NOT hardware accelerated; OpenIR requires GPU rendering.")
+        }
     }
 
     private fun orientationName(c: Configuration) = when (c.orientation) {
