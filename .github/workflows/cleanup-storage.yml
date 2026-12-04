@@ -1,7 +1,13 @@
 name: Cleanup Old Artifacts & Caches
 
 on:
+  schedule:
+    - cron: '17 3 * * *' # daily, catches artifacts left behind by cancelled or partial runs
   workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: Delete artifacts and caches older than this many hours
+        default: '48'
 
 permissions:
   actions: write
@@ -9,47 +15,38 @@ permissions:
 
 jobs:
   cleanup:
-    name: Delete old artifacts and all caches
+    name: Delete artifacts and caches older than 48 hours
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v8
+        env:
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '48' }}
         with:
           script: |
             const { owner, repo } = context.repo;
+            const cutoff = Date.now() - Number(process.env.MAX_AGE_HOURS) * 3600 * 1000;
+            const mb = (b) => (b / 1048576).toFixed(1);
 
-            // --- Artifacts: keep only the newest per name ---
+            // --- Artifacts older than the cutoff ---
             const artifacts = await github.paginate(
               github.rest.actions.listArtifactsForRepo, { owner, repo, per_page: 100 });
-
-            const byName = new Map();
+            let deletedArtifacts = 0, freedBytes = 0;
             for (const a of artifacts) {
-              if (!byName.has(a.name)) byName.set(a.name, []);
-              byName.get(a.name).push(a);
-            }
-
-            let deletedArtifacts = 0;
-            let keptArtifacts = 0;
-            for (const [name, list] of byName) {
-              list.sort((x, y) => new Date(y.created_at) - new Date(x.created_at));
-              const [newest, ...older] = list;
-              keptArtifacts++;
-              core.info(`Keeping newest "${name}" (id ${newest.id}, ${newest.created_at})`);
-              for (const a of older) {
-                try {
-                  await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: a.id });
-                  deletedArtifacts++;
-                } catch (e) {
-                  core.warning(`Failed to delete artifact ${a.id} (${name}): ${e.message}`);
-                }
+              if (new Date(a.created_at).getTime() >= cutoff) continue;
+              try {
+                await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: a.id });
+                deletedArtifacts++; freedBytes += a.size_in_bytes;
+              } catch (e) {
+                core.warning(`Failed to delete artifact ${a.id} (${a.name}): ${e.message}`);
               }
             }
 
-            // --- Caches: delete all ---
+            // --- Caches not used since the cutoff ---
             const caches = await github.paginate(
               github.rest.actions.getActionsCacheList, { owner, repo, per_page: 100 });
-
             let deletedCaches = 0;
             for (const c of caches) {
+              if (new Date(c.last_accessed_at).getTime() >= cutoff) continue;
               try {
                 await github.rest.actions.deleteActionsCacheById({ owner, repo, cache_id: c.id });
                 deletedCaches++;
@@ -63,8 +60,7 @@ jobs:
               .addTable([
                 [{ data: 'Item', header: true }, { data: 'Count', header: true }],
                 ['Artifacts found', String(artifacts.length)],
-                ['Artifacts kept (newest per name)', String(keptArtifacts)],
-                ['Artifacts deleted', String(deletedArtifacts)],
+                ['Artifacts deleted', `${deletedArtifacts} (${mb(freedBytes)} MB)`],
                 ['Caches deleted', `${deletedCaches} of ${caches.length}`],
               ])
               .write();
