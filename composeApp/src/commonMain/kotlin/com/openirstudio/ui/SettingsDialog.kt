@@ -182,7 +182,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 Text("OpenIR is fully offline: no accounts, cloud sync or telemetry.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by Thermal Master.",
+                Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
                     Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 32.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), textAlign = TextAlign.Center)
             }
