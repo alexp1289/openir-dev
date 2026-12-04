@@ -131,7 +131,7 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubPage
         }
-        Text("Open IR Studio keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)}. Send it if something isn't working.",
+        Text("OpenIR keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)}. Send it if something isn't working.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         OutlinedTextField(
             value = issueDescription, onValueChange = { issueDescription = it },
@@ -149,7 +149,7 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
                 DiagnosticLogger.i("Diag", "Generate & Share Debug Log requested")
                 DiagnosticLogger.logUserIssueDescription(issueDescription)
                 val file = DiagnosticLogger.currentFileName
-                state.toast = if (file == null) "No debug log yet" else store.share(file, "Open IR Studio Debug Log")
+                state.toast = if (file == null) "No debug log yet" else store.share(file, "OpenIR Debug Log")
                 issueDescription = ""
             }, enabled = DiagnosticInput.isIssueDescriptionValid(issueDescription), shape = RoundedCornerShape(2.dp)) { Text("Generate & Share Debug Log") }
             OutlinedButton({
@@ -204,7 +204,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                     is SaveResult.Failed -> { DiagnosticLogger.e("USB", "USB IR camera report export failed: ${res.message}"); res.message }
                 }
                 if (res is SaveResult.Saved && inspector?.canShare == true) {
-                    inspector.share(name, text.encodeToByteArray(), "Open IR Studio USB IR Camera Info")?.let { state.toast = it }
+                    inspector.share(name, text.encodeToByteArray(), "OpenIR USB IR Camera Info")?.let { state.toast = it }
                 }
                 cameraMakeModel = ""
             } finally { busy = false }
@@ -230,7 +230,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
             OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_USB) }, Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
         },
     ) {
-        Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in Open IR Studio. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
+        Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in OpenIR. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         when {
             !live -> Text("Live USB IR camera inspection is only available on Android", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

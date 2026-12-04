@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 
-/** Open IR Studio icon (thermal bullseye, lime heat-wave, white reticle), drawn on a 1932-unit reference grid. */
+/** OpenIR icon (thermal bullseye, lime heat-wave, white reticle), drawn on a 1932-unit reference grid. */
 class RetroWaveIconPainter : Painter() {
     override val intrinsicSize: Size = Size(256f, 256f)
 

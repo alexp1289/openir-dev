@@ -181,7 +181,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Section("Support")
                 NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
-                Text("Open IR Studio is fully offline: no accounts, cloud sync or telemetry.", Modifier.padding(top = 8.dp, bottom = 16.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("OpenIR is fully offline: no accounts, cloud sync or telemetry.", Modifier.padding(top = 8.dp, bottom = 16.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -251,7 +251,7 @@ private fun SupportedCameras() {
                 Text(p.displayName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
                 Text("USB ${hex4(p.vendorId)}:${hex4(p.productId)} · ${p.width}×${p.height} · ${p.nativeFps} Hz · raw radiometric stream", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
             }
-            Text("Other cameras: Open IR Studio reads the sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
+            Text("Other cameras: OpenIR reads the sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

@@ -42,7 +42,7 @@ class UsbInspectionTest {
     @Test fun malformedDescriptorsDoNotThrow() { summarizeDescriptors(byteArrayOf(9, 4, 1)); summarizeDescriptors(ByteArray(0)) }
 
     @Test fun reportOmitsSerialAndSkipsRawWithoutPermission() {
-        val r = buildUsbReport(listOf("Open IR Studio 0"), "FEATURE_USB_HOST: true", true, listOf(device(0x3474, 0x45A2, 0xFF, permission = false)), CameraStatus.Idle, null)
+        val r = buildUsbReport(listOf("OpenIR 0"), "FEATURE_USB_HOST: true", true, listOf(device(0x3474, 0x45A2, 0xFF, permission = false)), CameraStatus.Idle, null)
         assertTrue("Thermal Master P3" in r && "Candidate CameraDeviceProfile Summary" in r)
         assertTrue("skipped (USB permission not granted)" in r)
         assertFalse("serial" in r.lowercase())

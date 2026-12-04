@@ -23,8 +23,8 @@ object SettingsJson {
     /** Returns the "settings" object of a profile. Throws IllegalArgumentException for anything else. */
     fun decode(text: String): Map<String, String> {
         val p = Parser(text)
-        val root = p.value() as? Map<*, *> ?: throw IllegalArgumentException("Not an Open IR Studio settings file")
-        if (root["format"] != "openir-settings") throw IllegalArgumentException("Not an Open IR Studio settings file")
+        val root = p.value() as? Map<*, *> ?: throw IllegalArgumentException("Not an OpenIR settings file")
+        if (root["format"] != "openir-settings") throw IllegalArgumentException("Not an OpenIR settings file")
         val settings = root["settings"] as? Map<*, *> ?: throw IllegalArgumentException("Missing settings")
         return settings.entries.associate { (k, v) -> k.toString() to (v?.toString() ?: "") }
     }
