@@ -34,14 +34,41 @@ class DesktopLogStore(private val customFolder: () -> String?) : LogStore, Repor
         return "Log file: ${File(d, fileName).path}. Attach it to your report."
     }
 
-    // ---- ReportStore: openir-log-*.md / openir-crash-*.md live beside the text logs ----
+    // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
+    private fun fileOf(r: SavedReport) = File(if (r.legacy) dir() else File(dir(), r.category.dir), r.fileName)
+
     override fun describeReportLocation() = dir().path
-    override fun appendReport(fileName: String, text: String): Boolean = DiagnosticReports.isReport(fileName) && append(fileName, text)
-    override fun listReports(): List<String> =
-        runCatching { dir().list()?.filter(DiagnosticReports::isReport)?.sorted() }.getOrNull() ?: emptyList()
-    override fun readReport(fileName: String): String? =
-        runCatching { File(dir(), fileName).takeIf { DiagnosticReports.isReport(fileName) && it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
-    override fun deleteReport(fileName: String): Boolean =
-        runCatching { DiagnosticReports.isReport(fileName) && File(dir(), fileName).delete() }.getOrDefault(false)
-    override fun shareReport(fileName: String, subject: String): String? = share(fileName, subject)
+
+    override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean = runCatching {
+        if (!DiagnosticReports.isReport(fileName)) return false
+        val d = File(dir(), category.dir)
+        check(d.isDirectory || d.mkdirs()) { "Cannot create ${d.path}" }
+        File(d, fileName).appendText(text, Charsets.UTF_8)
+        true
+    }.getOrDefault(false)
+
+    override fun listReports(): List<SavedReport> = runCatching {
+        val root = dir()
+        buildList {
+            for (c in ReportCategory.entries) File(root, c.dir).list()?.filter(DiagnosticReports::isReport)?.forEach { add(SavedReport(c, it)) }
+            root.list()?.filter { DiagnosticReports.isReport(it) && File(root, it).isFile }?.forEach { add(SavedReport(DiagnosticReports.legacyCategory(it), it, legacy = true)) }
+        }
+    }.getOrDefault(emptyList())
+
+    override fun readReport(report: SavedReport): String? =
+        runCatching { fileOf(report).takeIf { DiagnosticReports.isReport(report.fileName) && it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
+
+    override fun deleteReport(report: SavedReport): Boolean =
+        runCatching { DiagnosticReports.isReport(report.fileName) && fileOf(report).delete() }.getOrDefault(false)
+
+    override fun shareReport(report: SavedReport, subject: String): String? {
+        val f = fileOf(report)
+        val d = dir().also { it.mkdirs() }
+        runCatching {
+            val open = f.parentFile?.takeIf { it.isDirectory } ?: d
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(open)
+            else ProcessBuilder("xdg-open", open.path).start()
+        }
+        return "Log file: ${f.path}. Attach it to your report."
+    }
 }

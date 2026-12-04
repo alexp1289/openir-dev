@@ -5,7 +5,9 @@ import com.openirstudio.diag.LogEntry
 import com.openirstudio.diag.LogLevel
 import com.openirstudio.diag.LogMeta
 import com.openirstudio.diag.OpenIrLogger
+import com.openirstudio.diag.ReportCategory
 import com.openirstudio.diag.ReportStore
+import com.openirstudio.diag.SavedReport
 import com.openirstudio.diag.SaveOutcome
 import com.openirstudio.diag.buildSessionHeader
 import kotlinx.datetime.Instant
@@ -19,13 +21,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private class MemStore : ReportStore {
-    val files = LinkedHashMap<String, String>()
+    /** Keyed by `<subfolder>/<file name>`, like the real folder layout. */
+    val paths = LinkedHashMap<String, String>()
+    val files: Map<String, String> get() = paths.mapKeys { it.key.substringAfterLast('/') }
+    private fun key(r: SavedReport) = (if (r.subDir.isEmpty()) "" else r.subDir + "/") + r.fileName
     override fun describeReportLocation() = "mem"
-    override fun appendReport(fileName: String, text: String): Boolean { files[fileName] = (files[fileName] ?: "") + text; return true }
-    override fun listReports() = files.keys.sorted()
-    override fun readReport(fileName: String) = files[fileName]
-    override fun deleteReport(fileName: String) = files.remove(fileName) != null
-    override fun shareReport(fileName: String, subject: String): String? = null
+    override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean { val k = category.dir + "/" + fileName; paths[k] = (paths[k] ?: "") + text; return true }
+    override fun listReports() = paths.keys.map { k ->
+        val dir = k.substringBeforeLast('/', "")
+        val name = k.substringAfterLast('/')
+        if (dir.isEmpty()) SavedReport(DiagnosticReports.legacyCategory(name), name, legacy = true) else SavedReport(ReportCategory.entries.first { it.dir == dir }, name)
+    }
+    override fun readReport(report: SavedReport) = paths[key(report)]
+    override fun deleteReport(report: SavedReport) = paths.remove(key(report)) != null
+    override fun shareReport(report: SavedReport, subject: String): String? = null
 }
 
 class OpenIrLoggerTest {
@@ -88,6 +97,23 @@ class OpenIrLoggerTest {
         val text = store.files.values.single()
         assertTrue(text.indexOf("Camera not detected after plugging in") < text.indexOf("## Session header"), "description comes first")
         assertEquals("Camera not detected after plugging in", DiagnosticReports.extractDescription(text))
+    }
+
+    @Test fun reportsAreRoutedToCategorySubfolders() {
+        val store = MemStore(); OpenIrLogger.init(store)
+        OpenIrLogger.startCapture(emptyList())
+        OpenIrLogger.saveCapture(assertNotNull(OpenIrLogger.endCapture()), "manual one")
+        now += 1000
+        OpenIrLogger.saveBackground("background one", emptyList())
+        now += 1000
+        OpenIrLogger.w("T", "something failed")
+        val stamp = { t: Long -> DiagnosticReports.fileStamp(t) }
+        assertEquals(
+            setOf("manual/openir-log-${stamp(t0)}.md", "background/openir-log-${stamp(t0 + 1000)}.md", "crashes/openir-crash-${stamp(t0 + 2000)}.md"),
+            store.paths.keys,
+        )
+        assertEquals(3, store.clearReports())
+        assertTrue(store.paths.isEmpty())
     }
 
     @Test fun discardDropsThePendingCapture() {

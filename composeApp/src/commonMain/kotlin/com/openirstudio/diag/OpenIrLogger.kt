@@ -135,7 +135,7 @@ object OpenIrLogger {
         val s = store ?: return null
         val name = errorFile
         if (name == null) {
-            val unique = DiagnosticReports.uniqueName(runCatching { s.listReports() }.getOrDefault(emptyList()), entry.epochMs, DiagnosticReports::crashFileName)
+            val unique = DiagnosticReports.uniqueName(runCatching { s.namesIn(ReportCategory.CRASH) }.getOrDefault(emptyList()), entry.epochMs, DiagnosticReports::crashFileName)
             errorFile = unique
             val text = DiagnosticReports.crashReport(
                 "Automatically saved because OpenIR logged a ${entry.level.name}: ${entry.tag}: ${entry.message.lineSequence().first()}",
@@ -153,13 +153,13 @@ object OpenIrLogger {
     private fun executePersist(p: Persist) {
         val s = store ?: return
         when (p) {
-            is Persist.NewFile -> { s.appendReport(p.name, p.text); pruneCrashFiles(s) }
-            is Persist.Append -> s.appendReport(p.name, p.text)
+            is Persist.NewFile -> { s.appendReport(ReportCategory.CRASH, p.name, p.text); pruneCrashFiles(s) }
+            is Persist.Append -> s.appendReport(ReportCategory.CRASH, p.name, p.text)
         }
     }
 
     private fun pruneCrashFiles(s: ReportStore) {
-        val crash = s.listReports().filter { it.startsWith(DiagnosticReports.CRASH_PREFIX) }.sorted()
+        val crash = s.listReports().filter { it.category == ReportCategory.CRASH }.sortedBy { it.fileName }
         if (crash.size > MAX_CRASH_FILES) crash.take(crash.size - MAX_CRASH_FILES).forEach { s.deleteReport(it) }
     }
 
@@ -174,13 +174,16 @@ object OpenIrLogger {
         runCatching { consoleSink?.invoke(entry) }
         runCatching {
             val s = store ?: return
-            val name = DiagnosticReports.uniqueName(s.listReports(), now, DiagnosticReports::crashFileName)
+            val name = DiagnosticReports.uniqueName(s.namesIn(ReportCategory.CRASH), now, DiagnosticReports::crashFileName)
             val description = "OpenIR crashed: ${t::class.simpleName ?: "Throwable"}: ${t.message ?: "(no message)"} on thread \"$threadName\"" +
                 if (capturing) ". A manual log capture was running ($count events)." else ""
-            s.appendReport(name, DiagnosticReports.crashReport(description, runCatching { environment() }.getOrDefault(emptyList()), snapshot, now, fatal = true) + "\n")
+            s.appendReport(ReportCategory.CRASH, name, DiagnosticReports.crashReport(description, runCatching { environment() }.getOrDefault(emptyList()), snapshot, now, fatal = true) + "\n")
             pruneCrashFiles(s)
         }
     }
+
+    /** Empties the in-memory background buffer; the next WARN/ERROR starts a fresh crash file. */
+    fun clearBackground() = lock.withLock { ring.clear(); errorFile = null; errorBytes = 0 }
 
     /** Copy of the rolling ring buffer, oldest first. */
     fun snapshot(): List<LogEntry> = lock.withLock { ring.toList() }
@@ -226,7 +229,7 @@ object OpenIrLogger {
     fun saveCapture(capture: FrozenCapture, description: String): SaveOutcome {
         if (description.isBlank()) return SaveOutcome.DescriptionRequired
         val s = store ?: return SaveOutcome.Failed("Log storage is not available on this platform")
-        val name = saveReport(s, DiagnosticReports.manualReport(description, capture), capture.endedAtMs)
+        val name = saveReport(s, ReportCategory.MANUAL, DiagnosticReports.manualReport(description, capture), capture.endedAtMs)
             ?: return SaveOutcome.Failed("Could not write the log file to ${s.describeReportLocation()}")
         if (_pending.value === capture) _pending.value = null
         return SaveOutcome.Saved(name)
@@ -239,15 +242,17 @@ object OpenIrLogger {
     fun saveBackground(description: String?, header: List<String>): SaveOutcome {
         val s = store ?: return SaveOutcome.Failed("Log storage is not available on this platform")
         val now = clock()
-        val name = saveReport(s, DiagnosticReports.backgroundReport(description, header, snapshot(), now), now)
+        val name = saveReport(s, ReportCategory.BACKGROUND, DiagnosticReports.backgroundReport(description, header, snapshot(), now), now)
             ?: return SaveOutcome.Failed("Could not write the log file to ${s.describeReportLocation()}")
         return SaveOutcome.Saved(name)
     }
 
-    private fun saveReport(s: ReportStore, text: String, at: Long): String? {
-        val name = DiagnosticReports.uniqueName(runCatching { s.listReports() }.getOrDefault(emptyList()), at, DiagnosticReports::logFileName)
-        return if (runCatching { s.appendReport(name, text) }.getOrDefault(false)) name else null
+    private fun saveReport(s: ReportStore, category: ReportCategory, text: String, at: Long): String? {
+        val name = DiagnosticReports.uniqueName(runCatching { s.namesIn(category) }.getOrDefault(emptyList()), at, DiagnosticReports::logFileName)
+        return if (runCatching { s.appendReport(category, name, text) }.getOrDefault(false)) name else null
     }
+
+    private fun ReportStore.namesIn(category: ReportCategory) = listReports().filter { it.category == category }.map { it.fileName }
 
     internal fun resetForTest() = lock.withLock {
         ring.clear(); store = null; errorFile = null; errorBytes = 0; lastEmit.clear(); suppressed.clear()
