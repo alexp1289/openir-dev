@@ -7,7 +7,7 @@ enum class GainMode(val label: String) { HIGH("High Gain"), LOW("Low Gain") }
  * frame rate, temperature range or radiometric equation: everything is read from the active profile.
  *
  * Concrete profiles (VID/PID, resolution, factory equation) live next to their driver, e.g.
- * `ThermalMasterProfiles` in `device/thermalmaster/ThermalMasterDriver.kt`; this class stays vendor-neutral.
+ * the per-model objects in `device/thermalmaster/p3/` and `p1/`; this class stays vendor-neutral.
  */
 class CameraDeviceProfile(
     val id: String,

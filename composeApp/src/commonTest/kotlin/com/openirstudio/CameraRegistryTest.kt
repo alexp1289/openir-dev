@@ -11,7 +11,8 @@ import com.openirstudio.device.ThermalCameraDriver
 import com.openirstudio.device.ThermalCameraDriverFactory
 import com.openirstudio.device.ThermalFrame
 import com.openirstudio.device.thermalmaster.ThermalMasterDriverFactory
-import com.openirstudio.device.thermalmaster.ThermalMasterProfiles
+import com.openirstudio.device.thermalmaster.p1.ThermalMasterP1
+import com.openirstudio.device.thermalmaster.p3.ThermalMasterP3
 import com.openirstudio.device.UsbConnection
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -43,8 +44,8 @@ class CameraRegistryTest {
     private val registry = CameraDriverRegistry(listOf(ThermalMasterDriverFactory, FakeFactory))
 
     @Test fun resolvesEachUsbIdToItsOwnProfile() {
-        assertEquals(ThermalMasterProfiles.P3, registry.profileFor(0x3474, 0x45A2))
-        assertEquals(ThermalMasterProfiles.P1, registry.profileFor(0x3474, 0x45C2))
+        assertEquals(ThermalMasterP3.profile, registry.profileFor(0x3474, 0x45A2))
+        assertEquals(ThermalMasterP1.profile, registry.profileFor(0x3474, 0x45C2))
         assertEquals(FakeFactory.Hires, registry.profileFor(0x1234, 0x0001))
         assertNull(registry.profileFor(0x3474, 0xFFFF))
     }
@@ -53,14 +54,14 @@ class CameraRegistryTest {
         assertEquals(setOf(0x3474 to 0x45A2, 0x3474 to 0x45C2, 0x1234 to 0x0001), registry.usbIds.toSet())
 
     @Test fun profilesKeepTheirOwnNativeGeometry() {
-        assertEquals(256 to 192, ThermalMasterProfiles.P3.width to ThermalMasterProfiles.P3.height)
-        assertEquals(160 to 120, ThermalMasterProfiles.P1.width to ThermalMasterProfiles.P1.height)
+        assertEquals(256 to 192, ThermalMasterP3.profile.width to ThermalMasterP3.profile.height)
+        assertEquals(160 to 120, ThermalMasterP1.profile.width to ThermalMasterP1.profile.height)
         assertEquals(640 to 512, FakeFactory.Hires.width to FakeFactory.Hires.height)
         assertEquals(1.25f, FakeFactory.Hires.aspectRatio)
     }
 
     @Test fun eachProfileUsesItsOwnRadiometricEquation() {
-        assertEquals(26.85, ThermalMasterProfiles.P3.rawToCelsius(300 * 64, GainMode.HIGH), 1e-9)
+        assertEquals(26.85, ThermalMasterP3.profile.rawToCelsius(300 * 64, GainMode.HIGH), 1e-9)
         assertEquals(-90.0, FakeFactory.Hires.rawToCelsius(1000, GainMode.HIGH), 1e-9)
     }
 
@@ -74,7 +75,7 @@ class CameraRegistryTest {
             override fun close() {}
         }
         assertEquals(FakeFactory.Hires, registry.createDriver(FakeFactory.Hires, conn).profile)
-        assertEquals(ThermalMasterProfiles.P1, registry.createDriver(ThermalMasterProfiles.P1, conn).profile)
+        assertEquals(ThermalMasterP1.profile, registry.createDriver(ThermalMasterP1.profile, conn).profile)
     }
 
     @Test fun detailsDescribeTheCameraWithoutHardcodedValues() {
@@ -93,7 +94,7 @@ class CameraRegistryTest {
 
     @Test fun groupsModelsByManufacturer() {
         assertEquals(listOf("Thermal Master", "Acme"), registry.manufacturers)
-        assertEquals(listOf(ThermalMasterProfiles.P3, ThermalMasterProfiles.P1), registry.modelsOf("Thermal Master"))
+        assertEquals(listOf(ThermalMasterP3.profile, ThermalMasterP1.profile), registry.modelsOf("Thermal Master"))
         assertEquals(listOf(FakeFactory.Hires), registry.modelsOf("Acme"))
         assertTrue(registry.modelsOf("Nobody").isEmpty())
     }

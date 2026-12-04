@@ -70,7 +70,7 @@ class OrientationTest {
     } }
 
     @Test fun transposedProfileSwapsDimensionsButKeepsIdentityAndEquation() {
-        val p = com.openirstudio.device.thermalmaster.ThermalMasterProfiles.P3; val t = p.transposed()
+        val p = com.openirstudio.device.thermalmaster.p3.ThermalMasterP3.profile; val t = p.transposed()
         assertEquals(p.height, t.width); assertEquals(p.width, t.height); assertEquals(p.id, t.id)
         assertEquals(p.rawToCelsius(19200, com.openirstudio.device.GainMode.HIGH), t.rawToCelsius(19200, com.openirstudio.device.GainMode.HIGH))
     }
