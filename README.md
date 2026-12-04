@@ -29,6 +29,8 @@ rotation and camera swap, so 160×120, 256×192, 320×240 or 640×512 sensors al
 tap-to-place S1 are mapped through the fitted image rectangle and the sensor's native pixel grid, so they stay pixel-accurate at any
 screen size. Measurements always read the unscaled sensor matrix.
 
+**Supported Cameras menu:** Settings → *Supported Cameras* lists every manufacturer in the registry with its model count; tap a brand to see each model's resolution, refresh rate, temperature range and USB VID:PID, with a *Connected* badge on the model that is streaming. It is generated entirely from `CameraDriverRegistry.Default`, so a newly registered driver appears automatically.
+
 **Connected camera card:** the top of **Settings** shows the attached camera's name, connection state (detected / connecting /
 streaming) and a one-line summary (resolution, frame rate, temperature range), or **No Camera Connected** when nothing is plugged in.
 Tap it for the full hardware view: manufacturer, USB VID:PID, driver and protocol, firmware / serial (when the camera reports

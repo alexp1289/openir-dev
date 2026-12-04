@@ -181,6 +181,8 @@ private fun Studio(state: StudioState) {
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
         Screen.USB_INFO -> UsbInfoScreen(state, hud)
+        Screen.SUPPORTED_CAMERAS -> SupportedCamerasScreen(state, hud)
+        Screen.SUPPORTED_MODELS -> SupportedModelsScreen(state, hud)
         else -> {}
     }
     state.renameTarget?.let { RenameTagDialog(state, hud, it) }

@@ -25,7 +25,9 @@ import kotlinx.coroutines.launch
 enum class Screen(val parentName: String?) {
     LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"), FILES("LIVE"),
     /** Settings → Diagnostics, and its two sub-pages. */
-    DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS");
+    DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS"),
+    /** Settings → Supported Cameras (manufacturers) → models of one manufacturer. */
+    SUPPORTED_CAMERAS("SETTINGS"), SUPPORTED_MODELS("SUPPORTED_CAMERAS");
     /** Where Back / Escape / the top-bar arrow goes: one level up. */
     val parent: Screen get() = parentName?.let { valueOf(it) } ?: LIVE
 }
@@ -71,6 +73,8 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
     var screen by mutableStateOf(Screen.LIVE)
+    /** Manufacturer whose models [Screen.SUPPORTED_MODELS] lists. */
+    var supportedManufacturer by mutableStateOf<String?>(null)
     /** True once the user granted All Files Access (Android). Refreshed while the prompt / Settings are visible. */
     var allFilesGranted by mutableStateOf(services.allFilesAccess?.isGranted() ?: true); private set
     fun refreshPermissions() { allFilesGranted = services.allFilesAccess?.isGranted() ?: true }

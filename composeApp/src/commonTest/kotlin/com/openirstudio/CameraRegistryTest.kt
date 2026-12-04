@@ -89,4 +89,16 @@ class CameraRegistryTest {
     @Test fun demoIsNeverMatchedByUsb() {
         assertNotNull(DemoProfile); assertNull(registry.profileFor(DemoProfile.vendorId, DemoProfile.productId))
     }
+
+    @Test fun groupsModelsByManufacturer() {
+        assertEquals(listOf("Thermal Master", "Acme"), registry.manufacturers)
+        assertEquals(listOf(ThermalMasterProfiles.P3, ThermalMasterProfiles.P1), registry.modelsOf("Thermal Master"))
+        assertEquals(listOf(FakeFactory.Hires), registry.modelsOf("Acme"))
+        assertTrue(registry.modelsOf("Nobody").isEmpty())
+    }
+
+    @Test fun defaultRegistryExcludesDemo() {
+        assertEquals(listOf("Thermal Master"), CameraDriverRegistry.Default.manufacturers)
+        assertTrue(CameraDriverRegistry.Default.profiles.none { it.isSimulated })
+    }
 }
