@@ -18,30 +18,35 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v5
+      - name: Read version from Gradle
+        run: echo "VERSION=$(./gradlew -q :composeApp:printVersionName | tail -n1)" >> "$GITHUB_ENV"
       - name: Build debug APK
         run: ./gradlew :composeApp:assembleDebug --stacktrace
       - name: Full build + tests
         run: ./gradlew build --stacktrace
-      - uses: actions/upload-artifact@v6
+      - name: Name APK OpenIR-${{ env.VERSION }}.apk
+        run: cp composeApp/build/outputs/apk/debug/*-debug.apk "OpenIR-${VERSION}.apk"
+      - uses: actions/upload-artifact@v7
         with:
-          name: OpenIR-android-apk
-          path: |
-            composeApp/build/outputs/apk/debug/*.apk
-            LICENSE
-            THIRD_PARTY_NOTICES.md
+          path: OpenIR-${{ env.VERSION }}.apk
+          archive: false
           if-no-files-found: error
           retention-days: 2
 
   linux:
-    name: Linux (.deb + .AppImage)
+    name: Linux (.AppImage)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v5
+      - name: Read version from Gradle
+        run: echo "VERSION=$(./gradlew -q -Popenir.android=false :composeApp:printVersionName | tail -n1)" >> "$GITHUB_ENV"
+      # `build` runs verify64BitOnly (via `check`); createDistributable depends on it as well.
+      # The app image bundles the 64-bit JRE (includeAllModules) plus the Skiko and libusb4java natives (from the jars).
       - name: Build, test and package
-        run: ./gradlew -Popenir.android=false build :composeApp:packageDeb :composeApp:createDistributable --stacktrace
+        run: ./gradlew -Popenir.android=false build :composeApp:createDistributable --stacktrace
       - name: Assemble AppImage
         run: |
           set -e
@@ -56,37 +61,36 @@ jobs:
           chmod +x AppDir/AppRun
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
-          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir OpenIR-x86_64.AppImage
-      - uses: actions/upload-artifact@v6
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "OpenIR-${VERSION}.AppImage"
+          chmod +x "OpenIR-${VERSION}.AppImage"
+      - uses: actions/upload-artifact@v7
         with:
-          name: OpenIR-linux
-          path: |
-            OpenIR-x86_64.AppImage
-            composeApp/build/compose/binaries/main/deb/*.deb
-            LICENSE
-            THIRD_PARTY_NOTICES.md
+          path: OpenIR-${{ env.VERSION }}.AppImage
+          archive: false
           if-no-files-found: error
           retention-days: 2
 
   windows:
-    name: Windows (.exe + .msi)
+    name: Windows (.exe)
     runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
       - uses: gradle/actions/setup-gradle@v5
+      - name: Read version from Gradle
+        run: echo "VERSION=$(./gradlew -q -Popenir.android=false :composeApp:printVersionName | tail -n1 | tr -d '\r')" >> "$GITHUB_ENV"
       - name: Build, test and package
-        run: ./gradlew -Popenir.android=false build :composeApp:packageExe :composeApp:packageMsi --stacktrace
-        shell: bash
-      - uses: actions/upload-artifact@v6
+        run: ./gradlew -Popenir.android=false build :composeApp:packageExe --stacktrace
+      - name: Name installer OpenIR-${{ env.VERSION }}.exe
+        run: cp composeApp/build/compose/binaries/main/exe/*.exe "OpenIR-${VERSION}.exe"
+      - uses: actions/upload-artifact@v7
         with:
-          name: OpenIR-windows
-          path: |
-            composeApp/build/compose/binaries/main/exe/*.exe
-            composeApp/build/compose/binaries/main/msi/*.msi
-            LICENSE
-            THIRD_PARTY_NOTICES.md
+          path: OpenIR-${{ env.VERSION }}.exe
+          archive: false
           if-no-files-found: error
           retention-days: 2
 
@@ -98,6 +102,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
         with:
           path: dist
@@ -115,15 +120,13 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Latest development build
           body: |
-            Automated build of `main` at ${{ github.sha }}. Contains the Android APK, Windows installer (.exe/.msi), and Linux .AppImage/.deb.
+            Automated build of `main` at ${{ github.sha }}. Contains the Android APK (`OpenIR-<version>.apk`), Windows installer (`OpenIR-<version>.exe`) and Linux `OpenIR-<version>.AppImage`.
           prerelease: true
           overwrite_files: true
           files: |
-            dist/**/*.apk
-            dist/**/*.exe
-            dist/**/*.msi
-            dist/**/*.deb
-            dist/**/*.AppImage
-            dist/**/LICENSE
-            dist/**/THIRD_PARTY_NOTICES.md
+            dist/OpenIR-*.apk
+            dist/OpenIR-*.exe
+            dist/OpenIR-*.AppImage
+            LICENSE
+            THIRD_PARTY_NOTICES.md
           fail_on_unmatched_files: true

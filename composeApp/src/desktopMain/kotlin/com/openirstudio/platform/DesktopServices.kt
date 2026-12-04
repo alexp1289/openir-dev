@@ -20,22 +20,11 @@ object DesktopServices {
         visibleCamera = DesktopVisibleCamera(),
         textFilePicker = DesktopTextFilePicker(),
         windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
-        installUsbPermissions = if (isLinux) ({ installUdevRule() }) else null,
+        installUsbPermissions = if (isLinux) ({ LinuxUsbAccess.grant() ?: "USB permissions installed. Re-plug the camera if it is not detected." }) else null,
+        usbAccessHelper = if (isLinux) LinuxUsbAccess else null,
         logStore = logStore,
         usbInspector = DesktopUsbInspector(),
     )
-
-    const val UDEV_RULES = """# OpenIR: allow non-root access to Thermal Master P3 / P1
-SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
-"""
-
-    private suspend fun installUdevRule(): String = withContext(Dispatchers.IO) {
-        val tmp = File.createTempFile("99-openir-studio", ".rules").apply { writeText(UDEV_RULES); deleteOnExit() }
-        val cmd = "cp '${tmp.absolutePath}' /etc/udev/rules.d/99-openir-studio.rules && udevadm control --reload-rules && udevadm trigger"
-        val p = ProcessBuilder("pkexec", "sh", "-c", cmd).redirectErrorStream(true).start()
-        if (p.waitFor() == 0) "USB permissions installed. Re-plug the camera." else "Could not install USB permissions (cancelled or pkexec missing)."
-    }
 }
 
 class DesktopStorage : StorageService {

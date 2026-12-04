@@ -40,6 +40,9 @@ class CameraManager(private val usb: UsbTransport) {
     /** Most recent connection / stream failure (cleared when a stream starts); shown in Diagnostics. */
     val lastError: StateFlow<String?> = _lastError
 
+    /** True while the OS denied access to an attached camera (Linux udev rule missing); drives the "Grant USB Access" dialog. */
+    val usbAccessDenied: StateFlow<Boolean> get() = usb.accessDenied
+
     @Volatile private var driver: ThermalCameraDriver? = null
     @Volatile private var requestedGain = GainMode.HIGH
     private var job: Job? = null

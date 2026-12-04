@@ -184,6 +184,14 @@ private fun Studio(state: StudioState) {
         else -> {}
     }
     state.renameTarget?.let { RenameTagDialog(state, hud, it) }
+    // Linux: camera attached but the OS denied USB access -> one-click udev setup. "Not now" hides it until the camera is re-plugged.
+    state.services.usbAccessHelper?.let { helper ->
+        val denied by state.camera.usbAccessDenied.collectAsState()
+        val present by state.camera.cameraPresent.collectAsState()
+        var dismissed by remember { mutableStateOf(false) }
+        LaunchedEffect(present) { if (!present) dismissed = false }
+        if (denied && present && !dismissed) UsbAccessDialog(helper, state.camera.usbAccessDenied) { dismissed = true }
+    }
     if (!s.welcomeSeen && !askAllFiles && state.screen == Screen.LIVE) WelcomeCard { s.welcomeSeen = true }
     if (askAllFiles) AllFilesPrompt(
         onGrant = { askAllFiles = false; s.allFilesPrompted = true; state.services.allFilesAccess?.request() },
