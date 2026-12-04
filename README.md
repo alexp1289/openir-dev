@@ -71,9 +71,6 @@ The Android target is enabled automatically when `ANDROID_HOME`/`local.propertie
 ## Linux USB permissions
 Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).
 
-## Licenses
-OpenIR is MIT-licensed. Bundled third-party components (LGPL FFmpeg, OpenH264, libusb, libwdi, JavaCV, Compose, ...) are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); `LICENSE` and that file ship inside every installer and release download.
-
 ## Protocol references & acknowledgements
 OpenIR's Thermal Master P3 / P1 driver was written from scratch. The community reverse-engineering notes and
 open-source projects `p3-ir-camera` and `thermal-master-viewer` were consulted to understand the USB protocol
