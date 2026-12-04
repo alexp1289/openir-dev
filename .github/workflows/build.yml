@@ -25,7 +25,10 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: OpenIR-android-apk
-          path: composeApp/build/outputs/apk/debug/*.apk
+          path: |
+            composeApp/build/outputs/apk/debug/*.apk
+            LICENSE
+            THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 2
 
@@ -46,6 +49,7 @@ jobs:
           rm -rf AppDir && mkdir -p AppDir/usr AppDir/usr/share/openir
           cp -r "$APP"/* AppDir/usr/
           cp packaging/linux/99-openir-studio.rules AppDir/usr/share/openir/
+          cp LICENSE THIRD_PARTY_NOTICES.md AppDir/usr/share/openir/
           cp packaging/linux/openir.desktop AppDir/
           cp packaging/linux/openir.png AppDir/
           printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/OpenIR" "$@"\n' > AppDir/AppRun
@@ -59,6 +63,8 @@ jobs:
           path: |
             OpenIR-x86_64.AppImage
             composeApp/build/compose/binaries/main/deb/*.deb
+            LICENSE
+            THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 2
 
@@ -79,6 +85,8 @@ jobs:
           path: |
             composeApp/build/compose/binaries/main/exe/*.exe
             composeApp/build/compose/binaries/main/msi/*.msi
+            LICENSE
+            THIRD_PARTY_NOTICES.md
           if-no-files-found: error
           retention-days: 2
 
@@ -116,4 +124,6 @@ jobs:
             dist/**/*.msi
             dist/**/*.deb
             dist/**/*.AppImage
+            dist/**/LICENSE
+            dist/**/THIRD_PARTY_NOTICES.md
           fail_on_unmatched_files: true

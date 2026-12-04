@@ -49,7 +49,7 @@ Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes th
 ### Notes and limits
 - **Android All Files Access** (`MANAGE_EXTERNAL_STORAGE`) is meant for personal / sideloaded builds; Google Play restricts it.
 - **Windows wdi-simple.exe** is not committed. Put it in `packaging/resources/windows/` before packaging and it is bundled automatically; without it the helper shows Zadig guidance.
-- The FFmpeg natives that ship with JavaCV are GPL-licensed builds (x264); they are bundled in desktop packages only.
+- Desktop video uses the LGPL-only FFmpeg build with OpenH264 (H.264, 6 Mbps) and falls back to Motion-JPEG if OpenH264 is unavailable; no GPL code is bundled. See `THIRD_PARTY_NOTICES.md`.
 - The webcam overlay, Windows driver helper and Android recorder/camera paths are implemented from the platform APIs and verified by compilation in CI, but have not been tested against real hardware yet.
 
 ## Build
@@ -71,5 +71,12 @@ The Android target is enabled automatically when `ANDROID_HOME`/`local.propertie
 ## Linux USB permissions
 Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).
 
-## Reference material
-`_reference/` is git-ignored: protocol facts were extracted clean-room from public notes; no third-party code is included.
+## Licenses
+OpenIR is MIT-licensed. Bundled third-party components (LGPL FFmpeg, OpenH264, libusb, libwdi, JavaCV, Compose, ...) are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); `LICENSE` and that file ship inside every installer and release download.
+
+## Protocol references & acknowledgements
+OpenIR's Thermal Master P3 / P1 driver was written from scratch. The community reverse-engineering notes and
+open-source projects `p3-ir-camera` and `thermal-master-viewer` were consulted to understand the USB protocol
+(only functional facts such as IDs, command bytes and frame layout), and we are grateful to their authors. No code
+from them is included. The Inferno and Viridis palettes are approximations of the CC0-licensed matplotlib
+colormaps designed by Stéfan van der Walt and Nathaniel Smith. `_reference/` is git-ignored and never committed.
