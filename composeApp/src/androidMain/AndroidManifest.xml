@@ -19,7 +19,7 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:hardwareAccelerated="true"
-        android:label="Open IR"
+        android:label="OpenIR"
         android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.OpenIR">
