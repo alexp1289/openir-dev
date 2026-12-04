@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.openirstudio.device.GainMode
 import com.openirstudio.platform.FileKind
 import com.openirstudio.platform.PlatformBackHandler
+import com.openirstudio.platform.PlatformOverscroll
 import com.openirstudio.platform.PlatformLiveEffects
 import com.openirstudio.platform.PlatformServices
 import com.openirstudio.platform.SaveResult
@@ -175,7 +176,7 @@ private fun Studio(state: StudioState) {
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
     SurfacePickerDialog(state, hud)
-    when (state.screen) {
+    PlatformOverscroll { when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
         Screen.FILES -> FilesScreen(state, hud)
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
@@ -185,7 +186,7 @@ private fun Studio(state: StudioState) {
         Screen.SUPPORTED_CAMERAS -> SupportedCamerasScreen(state, hud)
         Screen.SUPPORTED_MODELS -> SupportedModelsScreen(state, hud)
         else -> {}
-    }
+    } }
     state.renameTarget?.let { RenameTagDialog(state, hud, it) }
     // Linux: camera attached but the OS denied USB access -> one-click udev setup. "Not now" hides it until the camera is re-plugged.
     state.services.usbAccessHelper?.let { helper ->
