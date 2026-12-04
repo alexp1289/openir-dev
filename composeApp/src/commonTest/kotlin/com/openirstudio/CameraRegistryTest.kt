@@ -10,8 +10,8 @@ import com.openirstudio.device.GainMode
 import com.openirstudio.device.ThermalCameraDriver
 import com.openirstudio.device.ThermalCameraDriverFactory
 import com.openirstudio.device.ThermalFrame
-import com.openirstudio.device.ThermalMasterDriverFactory
-import com.openirstudio.device.ThermalMasterProfiles
+import com.openirstudio.device.thermalmaster.ThermalMasterDriverFactory
+import com.openirstudio.device.thermalmaster.ThermalMasterProfiles
 import com.openirstudio.device.UsbConnection
 import kotlin.test.Test
 import kotlin.test.assertEquals

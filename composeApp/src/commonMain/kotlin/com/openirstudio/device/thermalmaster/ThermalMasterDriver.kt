@@ -1,9 +1,10 @@
-package com.openirstudio.device
+package com.openirstudio.device.thermalmaster
 
 import com.openirstudio.diag.LogLevel
 import com.openirstudio.diag.LogMeta
 import com.openirstudio.diag.OpenIrLogger
-import com.openirstudio.protocol.ThermalMasterProtocol as P
+import com.openirstudio.device.*
+import com.openirstudio.device.thermalmaster.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 
 /** Driver for Thermal Master P3 / P1. All vendor-specific protocol handling lives here. */
@@ -135,25 +136,4 @@ class ThermalMasterDriver(
     private fun warn(m: String) = OpenIrLogger.w(TAG, m, meta())
 
     companion object { private const val TAG = "thermalmaster" }
-}
-
-/** Thermal Master camera models (VID/PID, native geometry and factory radiometry); all protocol facts come from [P]. */
-object ThermalMasterProfiles {
-    private fun profile(id: String, name: String, pid: Int, w: Int, h: Int) = CameraDeviceProfile(
-        id = id, displayName = name, manufacturer = "Thermal Master",
-        driverName = "Thermal Master driver", protocolName = "Raw radiometric USB stream (vendor control + bulk)",
-        vendorId = P.VENDOR_ID, productId = pid, width = w, height = h, nativeFps = P.NATIVE_FPS,
-        gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true), isSimulated = false,
-        autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
-        highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
-        factoryRawToCelsius = { raw, _ -> P.rawToCelsius(raw) },
-    )
-    val P3 = profile("thermalmaster-p3", "Thermal Master P3", P.PRODUCT_ID_P3, 256, 192)
-    val P1 = profile("thermalmaster-p1", "Thermal Master P1", P.PRODUCT_ID_P1, 160, 120)
-}
-
-object ThermalMasterDriverFactory : ThermalCameraDriverFactory {
-    override val id = "thermalmaster"
-    override val profiles = listOf(ThermalMasterProfiles.P3, ThermalMasterProfiles.P1)
-    override fun create(connection: UsbConnection, profile: CameraDeviceProfile): ThermalCameraDriver = ThermalMasterDriver(connection, profile)
 }

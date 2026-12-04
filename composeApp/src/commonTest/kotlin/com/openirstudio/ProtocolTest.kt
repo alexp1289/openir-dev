@@ -1,6 +1,6 @@
 package com.openirstudio
 
-import com.openirstudio.protocol.ThermalMasterProtocol as P
+import com.openirstudio.device.thermalmaster.ThermalMasterProtocol as P
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
