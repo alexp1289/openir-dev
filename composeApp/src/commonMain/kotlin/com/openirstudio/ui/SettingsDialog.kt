@@ -98,6 +98,9 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
             Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 ConnectedCameraCard(state)
+                val registry = com.openirstudio.device.CameraDriverRegistry.Default
+                val brands = registry.manufacturers.size; val models = registry.manufacturers.sumOf { registry.modelsOf(it).size }
+                NavCard("Supported Cameras", "$brands ${if (brands == 1) "manufacturer" else "manufacturers"} · $models ${if (models == 1) "model" else "models"}") { state.screen = Screen.SUPPORTED_CAMERAS }
 
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
@@ -165,8 +168,6 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                         }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
                     }
                 }
-
-                SupportedCameras()
 
                 state.services.windowsDriver?.let { helper ->
                     Section("USB driver (Windows)")
@@ -251,7 +252,6 @@ private fun hex4(v: Int) = "0x" + v.toString(16).uppercase().padStart(4, '0')
 @Composable
 private fun SettingsFooter() {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val supported = com.openirstudio.device.CameraDriverRegistry.Default.profiles.joinToString(", ") { it.displayName }
     Column(
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -259,24 +259,7 @@ private fun SettingsFooter() {
     ) {
         Text("OpenIR v${com.openirstudio.AppInfo.VERSION}", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
         Text("Fully offline: no accounts, cloud sync or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
-        Text("Compatible over USB with: $supported.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
         Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
             style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-    }
-}
-
-/** Cameras this build can talk to, read straight from the registered camera profiles. */
-@Composable
-private fun SupportedCameras() {
-    Section("Supported cameras")
-    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(12.dp)) {
-            com.openirstudio.device.CameraDriverRegistry.Default.profiles.forEach { p ->
-                Text(p.displayName, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                Text("USB ${hex4(p.vendorId)}:${hex4(p.productId)} · ${p.width}×${p.height} · ${p.nativeFps} Hz · raw radiometric stream", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 8.dp))
-            }
-            Text("Other cameras: OpenIR reads the sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
-                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
     }
 }

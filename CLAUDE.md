@@ -92,6 +92,8 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 ## Settings: Connected Camera Card
 - The very top of Settings is a prominent **Connected Camera** card driven by `CameraManager.cameraDetails`: camera name, connection state and a quick summary, or **No Camera Connected** when unplugged. Tapping it opens a details dialog showing every `ConnectedCameraDetails` field. Keep it at the top and keep it model-agnostic.
 
+- Right below it is a **Supported Cameras** row → manufacturers → models of that brand (resolution, refresh rate, temperature range, VID:PID, *Connected* badge). It must stay 100% generated from `CameraDriverRegistry.Default` (`manufacturers`, `modelsOf`); never hardcode manufacturer or model names in UI.
+
 ## Initial Hardware Protocol Reference (Thermal Master P3 / P1)
 - Inspect `_reference/p3-ir-camera` (`P3_PROTOCOL.md`, `p3_camera.py`) and `_reference/thermal-master-viewer` for the Thermal Master P3 7-step USB initialization sequence, 197,632-byte frame buffer (rows 0–191 8-bit factory image, rows 192–193 metadata, rows 194–385 16-bit RAW thermal matrix), sync counters, and the ~90-second mechanical shutter NUC cycle (filter out the partial duplicate frame emitted right after shutter click).
 - Encapsulate all Thermal Master P3/P1 protocol details inside a dedicated `ThermalMasterDriver` implementation of `ThermalCameraDriver` so future cameras remain cleanly separated.

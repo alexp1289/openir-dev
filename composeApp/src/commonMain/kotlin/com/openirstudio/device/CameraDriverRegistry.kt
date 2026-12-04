@@ -18,6 +18,12 @@ class CameraDriverRegistry(val factories: List<ThermalCameraDriverFactory>) {
     /** All supported camera profiles, in registration order. */
     val profiles: List<CameraDeviceProfile> get() = factories.flatMap { it.profiles }
 
+    /** Distinct manufacturers of real (non-simulated) cameras, in registration order. */
+    val manufacturers: List<String> get() = profiles.filter { !it.isSimulated }.map { it.manufacturer }.distinct()
+
+    /** Real (non-simulated) camera models made by [manufacturer], in registration order. */
+    fun modelsOf(manufacturer: String): List<CameraDeviceProfile> = profiles.filter { !it.isSimulated && it.manufacturer == manufacturer }
+
     /** Distinct VID/PID pairs of every supported camera (udev rules, Windows driver binding, device filters). */
     val usbIds: List<Pair<Int, Int>> get() = profiles.map { it.vendorId to it.productId }.distinct()
 
