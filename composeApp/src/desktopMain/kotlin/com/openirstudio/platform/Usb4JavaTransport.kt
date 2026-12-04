@@ -35,6 +35,35 @@ class Usb4JavaTransport : UsbTransport {
         } finally { LibUsb.freeDeviceList(list, true) }
     }
 
+    override fun describeDescriptors(device: UsbDeviceDescriptor): List<String> {
+        val c = ctx ?: return emptyList()
+        val list = DeviceList()
+        if (LibUsb.getDeviceList(c, list) < 0) return emptyList()
+        try {
+            for (dev in list) {
+                val d = DeviceDescriptor()
+                if (LibUsb.getDeviceDescriptor(dev, d) != 0) continue
+                if ((d.idVendor().toInt() and 0xFFFF) != device.vendorId || (d.idProduct().toInt() and 0xFFFF) != device.productId) continue
+                val cfg = ConfigDescriptor()
+                if (LibUsb.getActiveConfigDescriptor(dev, cfg) != 0) return listOf("Device class ${d.bDeviceClass().toInt() and 0xFF}; no active configuration descriptor readable")
+                try {
+                    return buildList {
+                        add("Device class ${d.bDeviceClass().toInt() and 0xFF} subclass ${d.bDeviceSubClass().toInt() and 0xFF} protocol ${d.bDeviceProtocol().toInt() and 0xFF}, ${cfg.bNumInterfaces().toInt()} interface(s)")
+                        for (itf in cfg.iface()) for (alt in itf.altsetting()) {
+                            val eps = alt.endpoint().joinToString { ep ->
+                                val a = ep.bEndpointAddress().toInt() and 0xFF
+                                val type = when (ep.bmAttributes().toInt() and 3) { 0 -> "ctrl"; 1 -> "isoc"; 2 -> "bulk"; else -> "int" }
+                                "0x${a.toString(16)} $type ${if (a and 0x80 != 0) "IN" else "OUT"} maxPacket=${ep.wMaxPacketSize().toInt() and 0xFFFF}"
+                            }
+                            add("Interface ${alt.bInterfaceNumber().toInt()} alt ${alt.bAlternateSetting().toInt()} class=${alt.bInterfaceClass().toInt() and 0xFF} subclass=${alt.bInterfaceSubClass().toInt() and 0xFF} endpoints=${alt.bNumEndpoints().toInt()}" + if (eps.isNotEmpty()) " [$eps]" else "")
+                        }
+                    }
+                } finally { LibUsb.freeConfigDescriptor(cfg) }
+            }
+        } finally { LibUsb.freeDeviceList(list, true) }
+        return emptyList()
+    }
+
     /** Interface classes of the active configuration (read from the OS descriptor cache; no device open). Empty if unreadable. */
     private fun interfaceClasses(dev: Device, d: DeviceDescriptor): Set<Int> {
         val out = mutableSetOf(d.bDeviceClass().toInt() and 0xFF)

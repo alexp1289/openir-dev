@@ -119,7 +119,8 @@ private fun saveFolderPath(state: StudioState, kind: FileKind): String {
 
 @Composable
 fun DiagnosticsScreen(state: StudioState, hud: HudController) {
-    SubPage(state, hud, "Diagnostics", { state.screen = Screen.SETTINGS }) {
+    SubPage(state, hud, "Diagnostics & Logs", { state.screen = Screen.SETTINGS }) {
+        DiagnosticsLogsPanel(state)
         NavCard("Debug Logs", "Send or clear runtime diagnostic logs") { state.screen = Screen.DEBUG_LOGS }
         NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras & export descriptors") { state.screen = Screen.USB_INFO }
     }

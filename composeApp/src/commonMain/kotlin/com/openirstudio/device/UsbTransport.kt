@@ -24,6 +24,8 @@ interface UsbTransport {
     /** True while the OS refused to open the camera for lack of USB access rights (Linux `LIBUSB_ERROR_ACCESS`). Cleared by the next successful open. */
     val accessDenied: kotlinx.coroutines.flow.StateFlow<Boolean> get() = NeverDenied
     fun listDevices(): List<UsbDeviceDescriptor>
+    /** Interface / endpoint layout of [device] as text lines (read from the OS descriptor cache; never opens the device). Empty when unreadable. */
+    fun describeDescriptors(device: UsbDeviceDescriptor): List<String> = emptyList()
     /** Opens the device (requesting permission when the platform needs it). Returns null on failure. */
     suspend fun open(device: UsbDeviceDescriptor): UsbConnection?
 }

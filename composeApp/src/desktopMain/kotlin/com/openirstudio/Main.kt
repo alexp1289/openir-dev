@@ -9,6 +9,7 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.openirstudio.diag.DesktopLogStore
 import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.OpenIrLogger
 import com.openirstudio.diag.installCrashHandler
 import com.openirstudio.platform.DesktopServices
 import com.openirstudio.platform.HardwareGuard
@@ -30,6 +31,8 @@ private fun startDiagnostics(): DesktopLogStore {
         )
     }
     DiagnosticLogger.init(store)
+    OpenIrLogger.consoleSink = { e -> println(e.format()) }
+    OpenIrLogger.init(store)
     installCrashHandler()
     DiagnosticLogger.i("App", "OpenIR $APP_VERSION started")
     return store

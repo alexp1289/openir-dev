@@ -44,6 +44,14 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 5. Add a `DeviceFixture` for the factory id in `DriverContractTest` and make `DriverContractTest` + `CapabilityGateTest` pass.
 6. Keep the PR inside the driver package, the registry line, the udev lines and the fixture. Run `:composeApp:compileKotlinDesktop`, `:composeApp:compileTestKotlinDesktop`, `:composeApp:verify64BitOnly` and the tests.
 
+### Diagnostic Logging via `OpenIrLogger` (Mandatory for Every Driver)
+- **All current and future camera drivers** must emit lifecycle events, protocol errors and throttled frame anomalies through `OpenIrLogger` (`diag/OpenIrLogger.kt`), tagged with their `driverId` (the factory `id`) and the structured `LogMeta` fields that apply (`vidPid`, `frameSerial`, `gainMode`, `usbEndpoint`). Do not use `println`, `android.util.Log` or `DiagnosticLogger` directly in a driver.
+  - **Lifecycle (INFO):** every start-up / handshake step in order, gain / shutter commands, "Driver closing". `CameraManager` already logs attach, registry lookup, device open, stream start and the first frame with the same `driverId`.
+  - **Errors (WARN / ERROR):** transfer failures, handshake rejections, timeouts. WARN/ERROR events are saved automatically to `openir-crash-YYYY-MM-DD_HH-mm-ss.md` with a ring-buffer snapshot, so keep messages self-explanatory.
+  - **Hot path (25+ Hz):** malformed packets, counter / CRC mismatches, dropped frames and out-of-range readings must use `OpenIrLogger.throttled(level, driverId, key, ...)`, never a plain log call, so streaming cannot flood the 1,000-entry buffer.
+  - Never log images, thermal pixel data or personal data.
+- Manual capture (Settings → Diagnostics & Logs: *Start Log* → *End Log* → required description → *Save Log*) writes `openir-log-YYYY-MM-DD_HH-mm-ss.md` in local time; a description is mandatory before saving.
+
 ### Stream Watchdog & Field Tools (Camera-Agnostic)
 - **Watchdog:** `CameraManager` resets a stream that delivers no frame for `watchdogTimeoutMs` (3 s): it closes the driver (unblocking the read), then the supervisor reopens it with a fresh driver. Drivers must not swallow this: `close()` has to make a blocked `readFrame()` fail. The UI keeps the last frame, spots and settings during the reset.
 - **Unknown devices:** attached video / imaging / vendor-specific USB devices with no registered driver are surfaced in Settings with VID:PID and a *Copy USB Diagnostic Report* action. Never auto-open or send commands to them.

@@ -201,7 +201,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                     TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
                 }
                 Section("Support")
-                NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
+                val logCapture by com.openirstudio.diag.OpenIrLogger.captureState.collectAsState()
+                NavCard("Diagnostics & Logs", if (logCapture.active) "● REC LOG · recording (${logCapture.eventCount} events)" else "Capture logs, saved reports & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 SettingsFooter()
             }

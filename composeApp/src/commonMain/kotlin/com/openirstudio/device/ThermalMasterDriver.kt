@@ -1,6 +1,8 @@
 package com.openirstudio.device
 
-import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.LogLevel
+import com.openirstudio.diag.LogMeta
+import com.openirstudio.diag.OpenIrLogger
 import com.openirstudio.protocol.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 
@@ -35,25 +37,25 @@ class ThermalMasterDriver(
     }
 
     override suspend fun open() {
-        DiagnosticLogger.i(TAG, "Handshake 1/7: claim control + stream interfaces")
+        info("Handshake 1/7: claim control + stream interfaces")
         if (!connection.claimInterface(P.INTERFACE_CONTROL) || !connection.claimInterface(P.INTERFACE_STREAM)) {
             throw UsbIoException("Could not claim camera interfaces")
         }
-        DiagnosticLogger.i(TAG, "Handshake 2/7: identify (read model register)")
+        info("Handshake 2/7: identify (read model register)")
         modelRegister = printable(read(P.readRegister(P.REG_MODEL, 30), 30)) // identify (also wakes the command channel)
-        DiagnosticLogger.i(TAG, "Handshake 3/7: initial start-stream command")
+        info("Handshake 3/7: initial start-stream command")
         read(P.startStream(), 1)                        // initial start
         delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
-        DiagnosticLogger.i(TAG, "Handshake 4/7: activate stream interface (alt ${P.ALT_STREAM_ACTIVE})")
-        if (!connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)) DiagnosticLogger.w(TAG, "Stream alternate setting was rejected")
-        DiagnosticLogger.i(TAG, "Handshake 5/7: start-stream interface request")
+        info("Handshake 4/7: activate stream interface (alt ${P.ALT_STREAM_ACTIVE})")
+        if (!connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)) warn("Stream alternate setting was rejected")
+        info("Handshake 5/7: start-stream interface request")
         connection.controlTransfer(P.REQ_TYPE_OUT_DEVICE, P.REQ_START_STREAM_INTERFACE, 0, P.START_STREAM_INDEX, null, 0, 1000)
         delay(P.DELAY_CAMERA_READY_MS)
-        DiagnosticLogger.i(TAG, "Handshake 6/7: flush stream endpoint")
+        info("Handshake 6/7: flush stream endpoint")
         connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
-        DiagnosticLogger.i(TAG, "Handshake 7/7: final start-stream command")
+        info("Handshake 7/7: final start-stream command")
         read(P.startStream(), 1)                        // final start
-        DiagnosticLogger.i(TAG, "Handshake complete")
+        info("Handshake complete")
     }
 
     override suspend fun readFrame(): ThermalFrame? {
@@ -62,22 +64,27 @@ class ThermalMasterDriver(
         while (pos < total) {
             val n = connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 1000)
             if (n == UsbConnection.TIMEOUT) {
-                if (++consecutiveTimeouts >= 5) throw UsbIoException("Camera stopped sending frames")
+                OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.timeout", "Bulk read timed out ($consecutiveTimeouts in a row)", meta(P.ENDPOINT_VIDEO_IN))
+                if (++consecutiveTimeouts >= 5) { OpenIrLogger.e(TAG, "Camera stopped sending frames", meta(P.ENDPOINT_VIDEO_IN)); throw UsbIoException("Camera stopped sending frames") }
                 continue
             }
-            if (n < 0) throw UsbIoException("USB read error $n")
+            if (n < 0) { OpenIrLogger.e(TAG, "USB read error $n", meta(P.ENDPOINT_VIDEO_IN)); throw UsbIoException("USB read error $n") }
             consecutiveTimeouts = 0
             if (n == 0) continue
             val end = pos + n
             // A frame ends with a short 12-byte transfer. Anything inconsistent (e.g. the partial duplicate
             // emitted right after a shutter click) is discarded and we re-synchronise on the next frame.
             if ((n == P.MARKER_SIZE && end < total) || (end >= total && n != P.MARKER_SIZE) || end > total) {
+                OpenIrLogger.throttled(LogLevel.DEBUG, TAG, "$TAG.resync", "Malformed / partial packet ($n bytes at $pos); resynchronising", meta(P.ENDPOINT_VIDEO_IN))
                 pos = 0; resynced = true; continue
             }
             chunk.copyInto(frameBuf, pos, 0, n)
             pos = end
         }
-        if (le32(frameBuf, P.CNT1_OFFSET) != le32(frameBuf, total - P.MARKER_SIZE + P.CNT1_OFFSET)) return null
+        if (le32(frameBuf, P.CNT1_OFFSET) != le32(frameBuf, total - P.MARKER_SIZE + P.CNT1_OFFSET)) {
+            OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.counter", "Frame start / end counters differ; frame dropped", meta(P.ENDPOINT_VIDEO_IN))
+            return null
+        }
         if (resynced) return null // first complete frame after a shutter resync is dropped to stay glitch-free
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
@@ -98,16 +105,21 @@ class ThermalMasterDriver(
     private fun le32(b: ByteArray, o: Int) =
         (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
 
-    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; DiagnosticLogger.i(TAG, "Gain set to $gain") }
-    override suspend fun triggerShutter() { send(P.shutter()); DiagnosticLogger.i(TAG, "NUC shutter command sent") }
+    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; info("Gain set to $gain") }
+    override suspend fun triggerShutter() { send(P.shutter()); info("NUC shutter command sent") }
 
     override fun close() {
-        DiagnosticLogger.i(TAG, "Driver closing (stream interface to idle)")
+        info("Driver closing (stream interface to idle)")
         runCatching { connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_IDLE) }
         runCatching { connection.close() }
     }
 
-    companion object { private const val TAG = "Driver" }
+    /** Lifecycle, protocol errors and throttled frame anomalies go through [OpenIrLogger] tagged with this driver's id. */
+    private fun meta(endpoint: Int? = null) = LogMeta.of(vidPid = LogMeta.vidPid(profile.vendorId, profile.productId), frameSerial = serial, gainMode = gain.name, usbEndpoint = endpoint?.let { "0x" + it.toString(16) })
+    private fun info(m: String) = OpenIrLogger.i(TAG, m, meta())
+    private fun warn(m: String) = OpenIrLogger.w(TAG, m, meta())
+
+    companion object { private const val TAG = "thermalmaster" }
 }
 
 /** Thermal Master camera models (VID/PID, native geometry and factory radiometry); all protocol facts come from [P]. */

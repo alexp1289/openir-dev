@@ -91,7 +91,19 @@ object DiagnosticLogger {
     }
 
     /** Writes a fatal crash with the full stack trace (synchronously: the process is about to die). */
-    fun crash(threadName: String, t: Throwable) = log('F', "Crash", "Uncaught exception on thread \"$threadName\"", t)
+    fun crash(threadName: String, t: Throwable) {
+        OpenIrLogger.crash(threadName, t) // timestamped openir-crash-*.md with the ring-buffer snapshot
+        writeEntry('F', "Crash", "Uncaught exception on thread \"$threadName\"", t)
+    }
+
+    init {
+        // OpenIrLogger.log() also lands in the rolling text file.
+        OpenIrLogger.legacyFileSink = { e ->
+            val meta = if (e.meta.isEmpty()) "" else e.meta.entries.joinToString(" ", " [", "]") { "${it.key}=${it.value}" }
+            val letter = when (e.level) { LogLevel.WARN -> 'W'; LogLevel.ERROR -> 'E'; else -> 'I' }
+            writeEntry(letter, e.tag, e.message + meta + (e.stackTrace?.let { "\n" + it.trimEnd() } ?: ""), null)
+        }
+    }
 
     /** Deletes every saved log file and returns how many were removed. A fresh file starts with the next line. */
     fun clear(): Int = lock.withLock {
@@ -103,6 +115,12 @@ object DiagnosticLogger {
     }
 
     private fun log(level: Char, tag: String, message: String, t: Throwable?) {
+        // Feed the structured logger (ring buffer, console, crash files, manual capture) as well as the rolling text file.
+        OpenIrLogger.fromLegacy(when (level) { 'W' -> LogLevel.WARN; 'E' -> LogLevel.ERROR; else -> LogLevel.INFO }, tag, message, t)
+        writeEntry(level, tag, message, t)
+    }
+
+    private fun writeEntry(level: Char, tag: String, message: String, t: Throwable?) {
         val line = buildString {
             append(stamp(Clock.System.now(), ':', ' ', '-', millis = true)); append(' '); append(level); append('/'); append(tag); append(": "); append(message)
             if (t != null) { append('\n'); append(t.stackTraceToString().trimEnd()) }

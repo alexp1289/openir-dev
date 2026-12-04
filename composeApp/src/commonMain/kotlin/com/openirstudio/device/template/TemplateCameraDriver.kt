@@ -56,7 +56,14 @@ class TemplateCameraDriver(
 ) : ThermalCameraDriver {
     private var serial = 0L
 
+    // Every driver reports through OpenIrLogger, tagged with its driver id (CLAUDE.md "Diagnostic logging"):
+    //   lifecycle   OpenIrLogger.i(TAG, "Handshake 2/N: ...", meta)        every start-up step, in order
+    //   errors      OpenIrLogger.e(TAG, "USB read error -9", meta, t)       protocol / transfer failures
+    //   anomalies   OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.crc", "CRC mismatch", meta)   25 Hz paths MUST be throttled
+    private val meta get() = com.openirstudio.diag.LogMeta.of(vidPid = com.openirstudio.diag.LogMeta.vidPid(profile.vendorId, profile.productId), frameSerial = serial)
+
     override suspend fun open() {
+        com.openirstudio.diag.OpenIrLogger.i(TemplateDriverFactory.id, "Opening (template driver)", meta)
         // TODO: claim interfaces, run the camera's start sequence. Throw (e.g. UsbIoException) on failure.
         TODO("Implement the camera start sequence")
     }
