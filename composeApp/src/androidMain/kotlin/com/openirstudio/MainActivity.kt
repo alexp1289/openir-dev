@@ -63,7 +63,6 @@ class MainActivity : ComponentActivity() {
                 "Screen orientation: ${orientationName(appResources.configuration)}",
             )
         }
-        DiagnosticLogger.init(logStore)
         OpenIrLogger.consoleSink = { e ->
             val line = e.format().substringAfter(": ", e.message)
             val prio = when (e.level) { LogLevel.VERBOSE -> android.util.Log.VERBOSE; LogLevel.DEBUG -> android.util.Log.DEBUG; LogLevel.INFO -> android.util.Log.INFO; LogLevel.WARN -> android.util.Log.WARN; LogLevel.ERROR -> android.util.Log.ERROR }

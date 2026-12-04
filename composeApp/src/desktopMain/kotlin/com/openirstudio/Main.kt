@@ -30,7 +30,6 @@ private fun startDiagnostics(): DesktopLogStore {
             "OS ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}",
         )
     }
-    DiagnosticLogger.init(store)
     OpenIrLogger.consoleSink = { e -> println(e.format()) }
     OpenIrLogger.init(store)
     installCrashHandler()

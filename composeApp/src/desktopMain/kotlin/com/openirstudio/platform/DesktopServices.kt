@@ -1,6 +1,6 @@
 package com.openirstudio.platform
 
-import com.openirstudio.diag.LogStore
+import com.openirstudio.diag.ReportStore
 import io.github.vinceglb.filekit.core.FileKit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -11,7 +11,7 @@ object DesktopServices {
     private val isLinux = System.getProperty("os.name").lowercase().contains("linux")
     private val isWindows = System.getProperty("os.name").lowercase().contains("win")
 
-    fun create(logStore: LogStore? = null) = PlatformServices(
+    fun create(reportStore: ReportStore? = null) = PlatformServices(
         usb = Usb4JavaTransport(),
         storage = DesktopStorage(),
         folderPicker = DesktopFolderPicker(),
@@ -22,7 +22,7 @@ object DesktopServices {
         windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,
         installUsbPermissions = if (isLinux) ({ LinuxUsbAccess.grant() ?: "USB permissions installed. Re-plug the camera if it is not detected." }) else null,
         usbAccessHelper = if (isLinux) LinuxUsbAccess else null,
-        logStore = logStore,
+        reportStore = reportStore,
         usbInspector = DesktopUsbInspector(),
         alertSound = { runCatching { java.awt.Toolkit.getDefaultToolkit().beep() } },
     )

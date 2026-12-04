@@ -210,7 +210,7 @@ fun DiagnosticsLogsPanel(state: StudioState) {
 
 /** Deletes every saved log (all subfolders and legacy files) and empties the in-memory background buffer; returns the number of files removed. */
 private fun clearAllLogs(store: com.openirstudio.diag.ReportStore): Int {
-    val n = DiagnosticLogger.clear() + store.clearReports()
+    val n = store.clearReports()
     OpenIrLogger.clearBackground()
     return n
 }
