@@ -252,7 +252,7 @@ private fun SettingsFooter() {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("OpenIR", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
+        Text("OpenIR v${com.openirstudio.AppInfo.VERSION}", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
         Text("Fully offline: no accounts, cloud sync or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
         Text("Compatible with $p3 and $p1 over USB.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
         Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",

@@ -48,7 +48,7 @@ compose.desktop {
             targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb)
             includeAllModules = true
             packageName = "OpenIR"
-            packageVersion = "1.0.0"
+            packageVersion = openirVersion
             description = "Open, offline thermal imaging studio"
             vendor = "OpenIR"
             licenseFile.set(rootProject.file("LICENSE"))
@@ -81,3 +81,18 @@ val copyLegalResources by tasks.registering(Copy::class) {
     into(rootProject.layout.projectDirectory.dir("packaging/resources/common"))
 }
 tasks.matching { it.name.startsWith("prepareAppResources") }.configureEach { dependsOn(copyLegalResources) }
+
+// App version: single source of truth is `openir.version` in gradle.properties; generated into commonMain as AppInfo.VERSION.
+val openirVersion = providers.gradleProperty("openir.version").get()
+val generateAppInfo by tasks.registering {
+    val outDir = layout.buildDirectory.dir("generated/openir/appinfo")
+    val version = openirVersion
+    inputs.property("version", version)
+    outputs.dir(outDir)
+    doLast {
+        val f = outDir.get().asFile.resolve("com/openirstudio/AppInfo.kt")
+        f.parentFile.mkdirs()
+        f.writeText("package com.openirstudio\n\n/** Generated from `openir.version` in gradle.properties. */\nobject AppInfo {\n    const val VERSION = \"$version\"\n}\n")
+    }
+}
+kotlin.sourceSets.commonMain { kotlin.srcDir(generateAppInfo.map { it.outputs.files.singleFile }) }
