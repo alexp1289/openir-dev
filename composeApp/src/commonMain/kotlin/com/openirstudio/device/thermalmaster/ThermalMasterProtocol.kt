@@ -9,8 +9,6 @@ package com.openirstudio.device.thermalmaster
  */
 object ThermalMasterProtocol {
     const val VENDOR_ID = 0x3474
-    const val PRODUCT_ID_P3 = 0x45A2
-    const val PRODUCT_ID_P1 = 0x45C2
 
     // Interfaces: 0 = control/commands, 1 = video (alt 0 idle, alt 1 streaming)
     const val INTERFACE_CONTROL = 0

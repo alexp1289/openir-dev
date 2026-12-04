@@ -7,10 +7,15 @@ import com.openirstudio.device.*
 import com.openirstudio.device.thermalmaster.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 
-/** Driver for Thermal Master P3 / P1. All vendor-specific protocol handling lives here. */
-class ThermalMasterDriver(
+/**
+ * Shared bulk-stream engine for Thermal Master cameras that speak the raw radiometric bulk protocol (P3, P1).
+ * Everything size-dependent is read from [profile]; model-specific facts (VID/PID, resolution, ranges, equations) live
+ * only in each model's own package (`p3/`, `p1/`), which supply the profile through a thin subclass.
+ * Internal on purpose: nothing outside `device/thermalmaster/` may depend on it.
+ */
+internal abstract class ThermalMasterBulkDriver(
     private val connection: UsbConnection,
-    override val profile: CameraDeviceProfile,
+    final override val profile: CameraDeviceProfile,
 ) : ThermalCameraDriver {
     private val w = profile.width
     private val h = profile.height
