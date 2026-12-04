@@ -39,6 +39,20 @@ import com.openirstudio.diag.hex4
 private fun rangeSummary(d: ConnectedCameraDetails, unit: TempUnit): String =
     d.gainRanges.joinToString(" · ") { (g, r) -> "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}" + if (d.gainRanges.size > 1) " (${g.label})" else "" }
 
+/** What the status dot shows: green only while a real camera streams, amber while it is detected / connecting, red otherwise. */
+enum class CameraDot { CONNECTED, CHECKING, DISCONNECTED }
+
+/** [details] state of the *physical* camera (null when none is attached, which includes plain Demo Mode). */
+fun cameraDot(details: CameraConnectionState?): CameraDot = when (details) {
+    CameraConnectionState.STREAMING -> CameraDot.CONNECTED
+    CameraConnectionState.CONNECTING, CameraConnectionState.DETECTED -> CameraDot.CHECKING
+    null -> CameraDot.DISCONNECTED
+}
+
+private val DotGreen = Color(0xFF388E3C)
+private val DotAmber = Color(0xFFF57C00)
+private val DotRed = Color(0xFFD32F2F)
+
 /**
  * Status card at the very top of Settings. Everything shown is read from [com.openirstudio.device.CameraManager.cameraDetails],
  * which the active camera driver fills in, so it updates live on plug / unplug / swap. Tap for the full hardware view.
@@ -56,11 +70,7 @@ fun ConnectedCameraCard(state: StudioState) {
         shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            val dot = when (d?.connectionState) {
-                CameraConnectionState.STREAMING -> Color(0xFF3DDC84)
-                CameraConnectionState.CONNECTING, CameraConnectionState.DETECTED -> Color(0xFFFFB300)
-                null -> MaterialTheme.colorScheme.outline
-            }
+            val dot = when (cameraDot(d?.connectionState)) { CameraDot.CONNECTED -> DotGreen; CameraDot.CHECKING -> DotAmber; CameraDot.DISCONNECTED -> DotRed }
             Box(Modifier.size(12.dp).background(dot, CircleShape))
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
