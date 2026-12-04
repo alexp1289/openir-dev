@@ -16,6 +16,8 @@ import com.openirstudio.device.UsbConnection
 import com.openirstudio.device.UsbDeviceDescriptor
 import com.openirstudio.device.UsbTransport
 import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.LogMeta
+import com.openirstudio.diag.OpenIrLogger
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -32,19 +34,33 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
             UsbDeviceDescriptor(d.vendorId, d.productId, d.deviceName, d, classes, d.productName, d.manufacturerName)
         }
 
+    override fun describeDescriptors(device: UsbDeviceDescriptor): List<String> {
+        val dev = device.handle as? UsbDevice ?: return emptyList()
+        return (0 until dev.interfaceCount).map { i ->
+            val itf = dev.getInterface(i)
+            val eps = (0 until itf.endpointCount).joinToString { e ->
+                val ep = itf.getEndpoint(e)
+                "0x${ep.address.toString(16)} type=${ep.type} ${if (ep.direction == UsbConstants.USB_DIR_IN) "IN" else "OUT"} maxPacket=${ep.maxPacketSize}"
+            }
+            "Interface ${itf.id} alt ${itf.alternateSetting} class=${itf.interfaceClass} subclass=${itf.interfaceSubclass} endpoints=${itf.endpointCount}" + if (eps.isNotEmpty()) " [$eps]" else ""
+        }
+    }
+
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {
         val dev = device.handle as? UsbDevice ?: return null
         val id = vidPid(dev)
-        if (manager.hasPermission(dev)) DiagnosticLogger.i("USB", "Permission already granted for $id")
+        val meta = LogMeta.of(vidPid = LogMeta.vidPid(dev.vendorId, dev.productId))
+        if (manager.hasPermission(dev)) OpenIrLogger.i("USB", "Permission already granted for $id", meta)
         else {
-            DiagnosticLogger.i("USB", "Requesting USB permission for $id")
+            OpenIrLogger.i("USB", "Requesting USB permission for $id", meta)
             val granted = requestPermission(dev)
-            DiagnosticLogger.i("USB", "USB permission for $id: ${if (granted) "granted" else "denied or timed out"}")
+            if (granted) OpenIrLogger.i("USB", "USB permission granted for $id", meta)
+            else OpenIrLogger.w("USB", "USB permission denied or timed out for $id", meta)
             if (!granted) return null
         }
-        val conn = try { manager.openDevice(dev) } catch (e: Exception) { DiagnosticLogger.e("USB", "openDevice threw for $id", e); null }
-        if (conn == null) { DiagnosticLogger.e("USB", "openDevice returned null for $id"); return null }
-        DiagnosticLogger.i("USB", "Opened $id, ${dev.interfaceCount} interface descriptor(s)")
+        val conn = try { manager.openDevice(dev) } catch (e: Exception) { OpenIrLogger.e("USB", "openDevice threw for $id", meta, e); null }
+        if (conn == null) { OpenIrLogger.e("USB", "openDevice returned null for $id", meta); return null }
+        OpenIrLogger.i("USB", "Opened $id, ${dev.interfaceCount} interface descriptor(s)", meta)
         logDescriptors(dev)
         return AndroidUsbConnection(dev, conn)
     }

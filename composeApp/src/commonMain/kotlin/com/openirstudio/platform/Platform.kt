@@ -100,6 +100,8 @@ class PlatformServices(
     val windowsDriver: WindowsDriverHelper? = null,
     /** Timestamped diagnostic log files (Settings → Diagnostics). */
     val logStore: LogStore? = null,
+    /** Markdown diagnostic reports (`openir-log-*.md`, `openir-crash-*.md`); usually the same object as [logStore]. */
+    val reportStore: com.openirstudio.diag.ReportStore? = logStore as? com.openirstudio.diag.ReportStore,
     /** USB device inspection for Settings → Diagnostics → USB IR Camera Info. */
     val usbInspector: UsbInspector? = null,
     /** Short audible alert for temperature alarms (null when the platform has none). */

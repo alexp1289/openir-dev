@@ -5,7 +5,7 @@ import java.awt.Desktop
 import java.io.File
 
 /** Desktop log files: `diagnostics/logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
-class DesktopLogStore(private val customFolder: () -> String?) : LogStore {
+class DesktopLogStore(private val customFolder: () -> String?) : LogStore, ReportStore {
     private fun dir(): File {
         val custom = customFolder()?.takeIf { it.isNotBlank() }
         return File(if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR"), DIAGNOSTICS_LOGS_PATH)
@@ -33,4 +33,15 @@ class DesktopLogStore(private val customFolder: () -> String?) : LogStore {
         }
         return "Log file: ${File(d, fileName).path}. Attach it to your report."
     }
+
+    // ---- ReportStore: openir-log-*.md / openir-crash-*.md live beside the text logs ----
+    override fun describeReportLocation() = dir().path
+    override fun appendReport(fileName: String, text: String): Boolean = DiagnosticReports.isReport(fileName) && append(fileName, text)
+    override fun listReports(): List<String> =
+        runCatching { dir().list()?.filter(DiagnosticReports::isReport)?.sorted() }.getOrNull() ?: emptyList()
+    override fun readReport(fileName: String): String? =
+        runCatching { File(dir(), fileName).takeIf { DiagnosticReports.isReport(fileName) && it.isFile }?.readText(Charsets.UTF_8) }.getOrNull()
+    override fun deleteReport(fileName: String): Boolean =
+        runCatching { DiagnosticReports.isReport(fileName) && File(dir(), fileName).delete() }.getOrDefault(false)
+    override fun shareReport(fileName: String, subject: String): String? = share(fileName, subject)
 }

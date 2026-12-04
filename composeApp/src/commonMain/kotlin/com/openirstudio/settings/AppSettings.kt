@@ -81,6 +81,12 @@ class AppSettings(private val store: Settings = Settings()) {
     private fun cameraBool(name: String, default: Boolean) = CameraPref(name, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, { activeCameraId }, reloaders)
     private fun cameraDouble(name: String, default: Double) = CameraPref(name, default, { it.toString() }, { it.toDoubleOrNull() }, store, { activeCameraId }, reloaders)
 
+    /** Every saved `cam.<activeCameraId>.*` value as `name=value` lines (diagnostic report header; contains no personal data). */
+    fun savedSettingsForActiveCamera(): List<String> {
+        val prefix = cameraKey(activeCameraId, "")
+        return store.keys.filter { it.startsWith(prefix) }.sorted().map { "${it.removePrefix(prefix)}=${store.getStringOrNull(it)}" }
+    }
+
     private var activeCameraIdState by mutableStateOf("")
     private var activeIsSimulated = true
     /** Profile id of the camera whose hardware-specific preferences (flip, gain, emissivity / environment) are currently in effect. */

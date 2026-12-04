@@ -1,6 +1,9 @@
 package com.openirstudio.device
 
 import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.LogLevel
+import com.openirstudio.diag.LogMeta
+import com.openirstudio.diag.OpenIrLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +38,7 @@ private class DeliveryClock {
 private const val TAG = "Camera"
 const val DEFAULT_WATCHDOG_TIMEOUT_MS = 3_000L
 private const val WATCHDOG_POLL_MS = 250L
+private const val RANGE_SLACK_C = 5.0
 
 /**
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
@@ -83,17 +87,17 @@ class CameraManager(
 
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
-        DiagnosticLogger.i(TAG, "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "")
+        OpenIrLogger.i(driverTag(), "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "", driverMeta(gain))
         try { driver?.takeIf { it.capabilities.gainSwitching && gain in it.profile.gainModes }?.setGain(gain) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { DiagnosticLogger.e(TAG, "Gain command failed", e) }
+        catch (e: Exception) { OpenIrLogger.e(driverTag(), "Gain command failed", driverMeta(gain), e) }
     }
 
     suspend fun triggerShutter() {
-        DiagnosticLogger.i(TAG, "NUC shutter command" + if (driver == null) " (ignored, no active driver)" else "")
+        OpenIrLogger.i(driverTag(), "NUC shutter command" + if (driver == null) " (ignored, no active driver)" else "", driverMeta())
         try { driver?.takeIf { it.capabilities.manualShutter }?.triggerShutter() }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { DiagnosticLogger.e(TAG, "NUC shutter command failed", e) }
+        catch (e: Exception) { OpenIrLogger.e(driverTag(), "NUC shutter command failed", driverMeta(), e) }
     }
 
     /** Pushes the emissivity to the camera's own register, only if this camera has one. Returns whether it was sent. */
@@ -106,7 +110,7 @@ class CameraManager(
         val d = driver?.takeIf { supported(it.capabilities) } ?: return false
         return try { send(d); true }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { DiagnosticLogger.e(TAG, "$what command failed", e); false }
+        catch (e: Exception) { OpenIrLogger.e(driverTag(), "$what command failed", driverMeta(), e); false }
     }
 
     /** User override of Demo Mode for the current plug state. Null = automatic (on only while no camera is attached). */
@@ -125,12 +129,28 @@ class CameraManager(
     private var lastSeenId = -1
     private var scanFailing = false
 
+    private fun driverTag(): String = driver?.let { driverIdOf(it.profile) } ?: TAG
+    private fun driverMeta(gain: GainMode? = null): Map<String, String> =
+        driver?.let { LogMeta.of(vidPid = LogMeta.vidPid(it.profile.vendorId, it.profile.productId), gainMode = (gain ?: requestedGain).name) } ?: emptyMap()
+
+    /** Stable driver module id used to tag every log event of the camera (`unknown` when no driver is registered). */
+    private fun driverIdOf(profile: CameraDeviceProfile?): String = profile?.let { registry.factoryFor(it)?.id ?: it.id } ?: "unknown"
+
+    /** Logs the raw USB interface / endpoint layout of a newly seen device, even when no driver matches it. */
+    private fun logDescriptors(dev: UsbDeviceDescriptor) {
+        val meta = LogMeta.of(vidPid = dev.vidPid)
+        runCatching { usb.describeDescriptors(dev) }.getOrDefault(emptyList()).forEach { OpenIrLogger.i("USB", "Descriptor: $it", meta) }
+    }
+
     private fun findCamera(): UsbDeviceDescriptor? {
         val found = try {
             val all = usb.listDevices()
             val unknown = all.filter { registry.profileFor(it.vendorId, it.productId) == null && it.looksLikeImagingDevice }
             if (unknown.map { it.vidPid } != _unrecognized.value.map { it.vidPid }) {
-                unknown.filter { n -> _unrecognized.value.none { it.vidPid == n.vidPid } }.forEach { DiagnosticLogger.i(TAG, "Unrecognized USB imaging device attached: ${it.vidPid} (${it.displayName}); no driver registered") }
+                unknown.filter { n -> _unrecognized.value.none { it.vidPid == n.vidPid } }.forEach {
+                    OpenIrLogger.i("USB", "Unrecognized USB imaging device attached: ${it.vidPid} (${it.displayName}); driver registry lookup: no driver registered", LogMeta.of(vidPid = it.vidPid))
+                    logDescriptors(it)
+                }
                 _unrecognized.value = unknown
             }
             all.firstOrNull { registry.profileFor(it.vendorId, it.productId) != null }
@@ -143,8 +163,13 @@ class CameraManager(
         }
         val id = found?.let { (it.vendorId shl 16) or it.productId } ?: -1
         if (id != lastSeenId) {
-            if (found != null) DiagnosticLogger.i(TAG, "USB camera attached: VID ${hex4(found.vendorId)} PID ${hex4(found.productId)} (${registry.profileFor(found.vendorId, found.productId)?.displayName})")
-            else DiagnosticLogger.i(TAG, "USB camera detached (was VID ${hex4(lastSeenId ushr 16)} PID ${hex4(lastSeenId and 0xFFFF)})")
+            if (found != null) {
+                val p = registry.profileFor(found.vendorId, found.productId)
+                val meta = LogMeta.of(vidPid = found.vidPid)
+                OpenIrLogger.i(TAG, "USB attach event: VID ${hex4(found.vendorId)} PID ${hex4(found.productId)} (${found.displayName})", meta)
+                OpenIrLogger.i(driverIdOf(p), "Driver registry lookup: matched ${p?.displayName} (profile ${p?.id})", meta)
+                logDescriptors(found)
+            } else OpenIrLogger.i(TAG, "USB camera detached (was VID ${hex4(lastSeenId ushr 16)} PID ${hex4(lastSeenId and 0xFFFF)})", LogMeta.of(vidPid = LogMeta.vidPid(lastSeenId ushr 16, lastSeenId and 0xFFFF)))
             lastSeenId = id
         }
         // No session is active while scanning, so the card shows the camera as merely detected (or clears when unplugged).
@@ -199,11 +224,13 @@ class CameraManager(
         val profile = registry.profileFor(dev.vendorId, dev.productId) ?: return
         _status.value = CameraStatus.Connecting(profile)
         _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.CONNECTING)
-        DiagnosticLogger.i(TAG, "Connecting to ${profile.displayName} (VID ${hex4(dev.vendorId)} PID ${hex4(dev.productId)})")
+        val driverId = driverIdOf(profile)
+        val meta = LogMeta.of(vidPid = dev.vidPid, gainMode = requestedGain.name)
+        OpenIrLogger.i(driverId, "Device open: connecting to ${profile.displayName} (VID ${hex4(dev.vendorId)} PID ${hex4(dev.productId)})", meta)
         val conn = try { usb.open(dev) }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { DiagnosticLogger.e(TAG, "USB open threw", e); null }
-        if (conn == null) { _lastError.value = "Could not open the USB device (permission denied?)"; DiagnosticLogger.e(TAG, "Could not open ${profile.displayName}; will retry"); return }
+        catch (e: Exception) { OpenIrLogger.e(driverId, "USB open threw", meta, e); null }
+        if (conn == null) { _lastError.value = "Could not open the USB device (permission denied?)"; OpenIrLogger.e(driverId, "Could not open ${profile.displayName} (permission denied or device busy); will retry", meta); return }
         val d = registry.createDriver(profile, conn) // fresh driver per plug-in / swap: no state leaks between cameras
         var streaming = false
         try {
@@ -213,13 +240,13 @@ class CameraManager(
             _status.value = CameraStatus.Live(profile)
             _lastError.value = null
             streaming = true
-            DiagnosticLogger.i(TAG, "Stream started (${profile.width}x${profile.height} @ ${profile.nativeFps} Hz, gain $requestedGain)")
+            OpenIrLogger.i(driverId, "Stream started (${profile.width}x${profile.height} @ ${profile.nativeFps} Hz, gain $requestedGain); waiting for first frame", meta)
             streamWithWatchdog(d)
             DiagnosticLogger.i(TAG, "Stream stopped: Demo Mode switched on")
         } catch (e: CancellationException) { if (streaming) DiagnosticLogger.i(TAG, "Stream stopped: app closing"); throw e
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
             _lastError.value = e.message ?: e::class.simpleName
-            DiagnosticLogger.e(TAG, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", e)
+            OpenIrLogger.e(driverId, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", meta, e)
         } finally { driver = null; d.close(); _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
     }
 
@@ -229,10 +256,29 @@ class CameraManager(
      * unwinds into [supervise], which re-opens the camera with a fresh driver. The UI keeps the last frame, its markers and
      * every setting, and only sees status Connecting -> Live again.
      */
+    /** Throttled WARN when a frame's coldest / hottest pixel converts outside the profile's declared range for its gain. */
+    private fun warnIfOutOfRange(driverId: String, f: ThermalFrame, meta: Map<String, String>) {
+        var lo = Int.MAX_VALUE; var hi = Int.MIN_VALUE
+        for (v in f.raw) { if (v < lo) lo = v; if (v > hi) hi = v }
+        val range = f.profile.rangeCelsius(f.gain)
+        val tLo = f.profile.rawToCelsius(lo, f.gain); val tHi = f.profile.rawToCelsius(hi, f.gain)
+        if (tLo < range.start - RANGE_SLACK_C || tHi > range.endInclusive + RANGE_SLACK_C)
+            OpenIrLogger.throttled(LogLevel.WARN, driverId, "$driverId.range", "Out-of-range reading: ${tLo.toInt()}..${tHi.toInt()} C outside ${range.start.toInt()}..${range.endInclusive.toInt()} C", meta + LogMeta.of(frameSerial = f.serial, gainMode = f.gain.name))
+    }
+
     private suspend fun streamWithWatchdog(d: ThermalCameraDriver) = coroutineScope {
         val lastFrame = DeliveryClock()
         val reader = launch(Dispatchers.IO) {
-            while (isActive && demoOverride != true) { d.readFrame()?.let { frames.publish(it); lastFrame.touch() } }
+            var firstFrame = true
+            val meta = LogMeta.of(vidPid = LogMeta.vidPid(d.profile.vendorId, d.profile.productId))
+            val driverId = driverIdOf(d.profile)
+            while (isActive && demoOverride != true) {
+                val f = d.readFrame()
+                if (f == null) { OpenIrLogger.throttled(LogLevel.DEBUG, driverId, "$driverId.dropped", "Dropped partial / duplicate frame", meta); continue }
+                if (firstFrame) { firstFrame = false; OpenIrLogger.i(driverId, "First frame arrived", meta + LogMeta.of(frameSerial = f.serial, gainMode = f.gain.name)) }
+                warnIfOutOfRange(driverId, f, meta)
+                frames.publish(f); lastFrame.touch()
+            }
         }
         val dog = launch {
             while (isActive && reader.isActive) {
@@ -240,7 +286,7 @@ class CameraManager(
                 val stalled = lastFrame.sinceMs()
                 if (stalled > watchdogTimeoutMs && reader.isActive) {
                     _watchdogResets.value += 1
-                    DiagnosticLogger.w(TAG, "Watchdog: no frame for $stalled ms; resetting the camera stream")
+                    OpenIrLogger.w(driverIdOf(d.profile), "Watchdog: no frame for $stalled ms; resetting the camera stream", LogMeta.of(vidPid = LogMeta.vidPid(d.profile.vendorId, d.profile.productId)))
                     _lastError.value = "Stream stalled for ${stalled / 1000.0} s; reset automatically"
                     runCatching { d.close() }      // unblocks a hung USB read
                     reader.cancel()

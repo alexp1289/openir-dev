@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import com.openirstudio.platform.hideSystemBars
 import com.openirstudio.diag.AndroidLogStore
 import com.openirstudio.diag.DiagnosticLogger
+import com.openirstudio.diag.LogLevel
+import com.openirstudio.diag.OpenIrLogger
 import com.openirstudio.diag.installCrashHandler
 import com.openirstudio.platform.AndroidServices
 import com.openirstudio.settings.AppSettings
@@ -62,6 +64,12 @@ class MainActivity : ComponentActivity() {
             )
         }
         DiagnosticLogger.init(logStore)
+        OpenIrLogger.consoleSink = { e ->
+            val line = e.format().substringAfter(": ", e.message)
+            val prio = when (e.level) { LogLevel.VERBOSE -> android.util.Log.VERBOSE; LogLevel.DEBUG -> android.util.Log.DEBUG; LogLevel.INFO -> android.util.Log.INFO; LogLevel.WARN -> android.util.Log.WARN; LogLevel.ERROR -> android.util.Log.ERROR }
+            android.util.Log.println(prio, "OpenIR/" + e.tag, line)
+        }
+        OpenIrLogger.init(logStore)
         installCrashHandler()
         DiagnosticLogger.i("App", "OpenIR $version started")
     }

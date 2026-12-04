@@ -30,14 +30,14 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     private inner class FileDir(private val dir: File) : Dir {
         override fun label() = dir.path
-        override fun names() = dir.list()?.filter { isLog(it) } ?: emptyList()
+        override fun names() = dir.list()?.toList() ?: emptyList()
         override fun append(name: String, text: String): Boolean {
             check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
             FileOutputStream(File(dir, name), true).use { it.write(text.encodeToByteArray()) }
             return true
         }
         override fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readBytes()
-        override fun delete(name: String) = isLog(name) && File(dir, name).delete()
+        override fun delete(name: String) = File(dir, name).delete()
     }
 
     private inner class SafDir(private val tree: Uri) : Dir {
@@ -52,10 +52,10 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
             }
             return cur
         }
-        override fun names() = diag(false)?.listFiles()?.mapNotNull { it.name }?.filter { isLog(it) } ?: emptyList()
+        override fun names() = diag(false)?.listFiles()?.mapNotNull { it.name } ?: emptyList()
         override fun append(name: String, text: String): Boolean {
             val r = diag(true) ?: return false
-            val f = r.findFile(name) ?: r.createFile("text/plain", name) ?: return false
+            val f = r.findFile(name) ?: r.createFile(if (name.endsWith(".md")) "text/markdown" else "text/plain", name) ?: return false
             val out = context.contentResolver.openOutputStream(f.uri, "wa") ?: return false
             out.use { it.write(text.encodeToByteArray()) }
             return true
@@ -64,7 +64,7 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
             val f = diag(false)?.findFile(name) ?: return null
             return context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
         }
-        override fun delete(name: String) = isLog(name) && diag(false)?.findFile(name)?.delete() == true
+        override fun delete(name: String) = diag(false)?.findFile(name)?.delete() == true
     }
 
     private fun hasAllFiles() = Environment.isExternalStorageManager()
@@ -81,10 +81,26 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         dirs().any { runCatching { it.append(fileName, text) }.getOrDefault(false) }
 
     override fun listLogs(): List<String> =
-        dirs().flatMap { runCatching { it.names() }.getOrDefault(emptyList()) }.distinct().sorted()
+        allNames().filter(::isLog)
+
+    private fun allNames() = dirs().flatMap { runCatching { it.names() }.getOrDefault(emptyList()) }.distinct().sorted()
 
     override fun delete(fileName: String): Boolean =
-        dirs().map { runCatching { it.delete(fileName) }.getOrDefault(false) }.any { it }
+        isLog(fileName) && deleteAny(fileName)
+
+    private fun deleteAny(fileName: String) = dirs().map { runCatching { it.delete(fileName) }.getOrDefault(false) }.any { it }
+
+    // ---- ReportStore: openir-log-*.md / openir-crash-*.md live beside the text logs ----
+    override fun describeReportLocation() = describeLocation()
+    override fun appendReport(fileName: String, text: String) = DiagnosticReports.isReport(fileName) && append(fileName, text)
+    override fun listReports(): List<String> = allNames().filter(DiagnosticReports::isReport)
+    override fun readReport(fileName: String): String? =
+        if (!DiagnosticReports.isReport(fileName)) null else dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() }?.decodeToString()
+    override fun deleteReport(fileName: String) = DiagnosticReports.isReport(fileName) && deleteAny(fileName)
+    override fun shareReport(fileName: String, subject: String): String? {
+        val data = readReport(fileName)?.encodeToByteArray() ?: return "Log file not found"
+        return shareTextFile(context, fileName, data, subject)
+    }
 
     override fun share(fileName: String, subject: String): String? {
         val data = dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() } ?: return "No log file to send yet"
