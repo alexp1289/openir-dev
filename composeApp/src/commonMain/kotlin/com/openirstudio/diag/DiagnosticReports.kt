@@ -48,23 +48,45 @@ object LogMeta {
     private fun hex(v: Int) = (v and 0xFFFF).toString(16).uppercase().padStart(4, '0')
 }
 
+/** Which kind of report a saved file is; each kind has its own subfolder under `OpenIR/diagnostics/logs/`. */
+enum class ReportCategory(val dir: String, val label: String) {
+    MANUAL("manual", "Manual"),
+    BACKGROUND("background", "Background"),
+    CRASH("crashes", "Crash"),
+}
+
+/**
+ * A saved report. [legacy] files sit directly in the root `logs/` folder (written before the subfolders existed); their
+ * [category] is inferred from the file name. New files always live in `logs/<category.dir>/`.
+ */
+data class SavedReport(val category: ReportCategory, val fileName: String, val legacy: Boolean = false) {
+    /** Folder relative to the `logs/` root; empty for legacy files. */
+    val subDir: String get() = if (legacy) "" else category.dir
+}
+
 /** Where `openir-log-*.md` and `openir-crash-*.md` reports are kept. All calls may come from any thread and must not throw. */
 interface ReportStore {
+    /** The `OpenIR/diagnostics/logs/` root; the `manual/`, `background/` and `crashes/` subfolders live inside it. */
     fun describeReportLocation(): String
-    /** Appends UTF-8 [text] to [fileName], creating it when missing. */
-    fun appendReport(fileName: String, text: String): Boolean
-    /** Names of every `openir-*.md` report, oldest first. */
-    fun listReports(): List<String>
-    fun readReport(fileName: String): String?
-    fun deleteReport(fileName: String): Boolean
+    /** Appends UTF-8 [text] to [fileName] in the [category] subfolder, creating the subfolder (`mkdirs`) and file when missing. */
+    fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean
+    /** Every saved report: the three subfolders plus legacy `.md` files in the root. Any order. */
+    fun listReports(): List<SavedReport>
+    fun readReport(report: SavedReport): String?
+    fun deleteReport(report: SavedReport): Boolean
+    /** Deletes every saved report in all subfolders (the folders stay) and returns how many were removed. */
+    fun clearReports(): Int = listReports().count { deleteReport(it) }
     /** Android: share sheet. Desktop: reveals the folder. Returns a message to show, or null. */
-    fun shareReport(fileName: String, subject: String): String?
+    fun shareReport(report: SavedReport, subject: String): String?
 }
 
 object DiagnosticReports {
     const val LOG_PREFIX = "openir-log-"
     const val CRASH_PREFIX = "openir-crash-"
     const val EXT = ".md"
+
+    /** Category inferred from a legacy root-folder file name. */
+    fun legacyCategory(name: String) = if (name.startsWith(CRASH_PREFIX)) ReportCategory.CRASH else ReportCategory.MANUAL
 
     fun isReport(name: String) = (name.startsWith(LOG_PREFIX) || name.startsWith(CRASH_PREFIX)) && name.endsWith(EXT)
 

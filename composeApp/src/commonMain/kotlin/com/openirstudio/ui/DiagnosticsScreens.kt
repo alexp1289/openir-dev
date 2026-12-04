@@ -140,7 +140,7 @@ fun DebugLogsScreen(state: StudioState, hud: HudController) {
         OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
         Row(Modifier.padding(top = 8.dp)) {
             OutlinedButton({
-                val n = DiagnosticLogger.clear()
+                val n = DiagnosticLogger.clear() + (state.services.reportStore?.clearReports() ?: 0)
                 state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
             }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
         }

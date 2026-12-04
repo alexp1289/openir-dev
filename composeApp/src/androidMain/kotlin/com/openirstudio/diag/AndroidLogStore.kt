@@ -22,49 +22,52 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
 
     private interface Dir {
         fun label(): String
-        fun names(): List<String>
-        fun append(name: String, text: String): Boolean
-        fun read(name: String): ByteArray?
-        fun delete(name: String): Boolean
+        /** File names in [sub] (a folder relative to the logs root; empty = the root itself). */
+        fun names(sub: String): List<String>
+        fun append(sub: String, name: String, text: String): Boolean
+        fun read(sub: String, name: String): ByteArray?
+        fun delete(sub: String, name: String): Boolean
     }
 
     private inner class FileDir(private val dir: File) : Dir {
         override fun label() = dir.path
-        override fun names() = dir.list()?.toList() ?: emptyList()
-        override fun append(name: String, text: String): Boolean {
-            check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
-            FileOutputStream(File(dir, name), true).use { it.write(text.encodeToByteArray()) }
+        private fun at(sub: String) = if (sub.isEmpty()) dir else File(dir, sub)
+        override fun names(sub: String) = at(sub).list()?.toList() ?: emptyList()
+        override fun append(sub: String, name: String, text: String): Boolean {
+            val d = at(sub)
+            check(d.isDirectory || d.mkdirs()) { "Cannot create ${d.path}" }
+            FileOutputStream(File(d, name), true).use { it.write(text.encodeToByteArray()) }
             return true
         }
-        override fun read(name: String) = File(dir, name).takeIf { it.isFile }?.readBytes()
-        override fun delete(name: String) = File(dir, name).delete()
+        override fun read(sub: String, name: String) = File(at(sub), name).takeIf { it.isFile }?.readBytes()
+        override fun delete(sub: String, name: String) = File(at(sub), name).delete()
     }
 
     private inner class SafDir(private val tree: Uri) : Dir {
         private fun root() = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.exists() && it.canWrite() }
         override fun label() = (runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull() ?: "chosen folder") + "/$DIAGNOSTICS_LOGS_PATH"
-        /** The `diagnostics/logs` subfolder of the chosen tree; created when [create] and missing. */
-        private fun diag(create: Boolean): DocumentFile? {
+        /** The `diagnostics/logs[/sub]` folder of the chosen tree; created when [create] and missing. */
+        private fun diag(sub: String, create: Boolean): DocumentFile? {
             val r = root() ?: return null
             var cur: DocumentFile = r
-            for (seg in DIAGNOSTICS_LOGS_PATH.split('/')) {
+            for (seg in (DIAGNOSTICS_LOGS_PATH + if (sub.isEmpty()) "" else "/$sub").split('/')) {
                 cur = cur.findFile(seg)?.takeIf { it.isDirectory } ?: (if (create) cur.createDirectory(seg) else null) ?: return null
             }
             return cur
         }
-        override fun names() = diag(false)?.listFiles()?.mapNotNull { it.name } ?: emptyList()
-        override fun append(name: String, text: String): Boolean {
-            val r = diag(true) ?: return false
+        override fun names(sub: String) = diag(sub, false)?.listFiles()?.filter { it.isFile }?.mapNotNull { it.name } ?: emptyList()
+        override fun append(sub: String, name: String, text: String): Boolean {
+            val r = diag(sub, true) ?: return false
             val f = r.findFile(name) ?: r.createFile(if (name.endsWith(".md")) "text/markdown" else "text/plain", name) ?: return false
             val out = context.contentResolver.openOutputStream(f.uri, "wa") ?: return false
             out.use { it.write(text.encodeToByteArray()) }
             return true
         }
-        override fun read(name: String): ByteArray? {
-            val f = diag(false)?.findFile(name) ?: return null
+        override fun read(sub: String, name: String): ByteArray? {
+            val f = diag(sub, false)?.findFile(name) ?: return null
             return context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
         }
-        override fun delete(name: String) = diag(false)?.findFile(name)?.delete() == true
+        override fun delete(sub: String, name: String) = diag(sub, false)?.findFile(name)?.delete() == true
     }
 
     private fun hasAllFiles() = Environment.isExternalStorageManager()
@@ -78,32 +81,41 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
     override fun describeLocation() = dirs().first().label()
 
     override fun append(fileName: String, text: String): Boolean =
-        dirs().any { runCatching { it.append(fileName, text) }.getOrDefault(false) }
+        dirs().any { runCatching { it.append("", fileName, text) }.getOrDefault(false) }
 
     override fun listLogs(): List<String> =
-        allNames().filter(::isLog)
-
-    private fun allNames() = dirs().flatMap { runCatching { it.names() }.getOrDefault(emptyList()) }.distinct().sorted()
+        dirs().flatMap { runCatching { it.names("") }.getOrDefault(emptyList()) }.distinct().sorted().filter(::isLog)
 
     override fun delete(fileName: String): Boolean =
-        isLog(fileName) && deleteAny(fileName)
+        isLog(fileName) && dirs().map { runCatching { it.delete("", fileName) }.getOrDefault(false) }.any { it }
 
-    private fun deleteAny(fileName: String) = dirs().map { runCatching { it.delete(fileName) }.getOrDefault(false) }.any { it }
-
-    // ---- ReportStore: openir-log-*.md / openir-crash-*.md live beside the text logs ----
+    // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
     override fun describeReportLocation(): String = describeLocation()
-    override fun appendReport(fileName: String, text: String): Boolean = DiagnosticReports.isReport(fileName) && append(fileName, text)
-    override fun listReports(): List<String> = allNames().filter(DiagnosticReports::isReport)
-    override fun readReport(fileName: String): String? =
-        if (!DiagnosticReports.isReport(fileName)) null else dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() }?.decodeToString()
-    override fun deleteReport(fileName: String): Boolean = DiagnosticReports.isReport(fileName) && deleteAny(fileName)
-    override fun shareReport(fileName: String, subject: String): String? {
-        val data = readReport(fileName)?.encodeToByteArray() ?: return "Log file not found"
-        return shareTextFile(context, fileName, data, subject)
+
+    override fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean =
+        DiagnosticReports.isReport(fileName) && dirs().any { runCatching { it.append(category.dir, fileName, text) }.getOrDefault(false) }
+
+    override fun listReports(): List<SavedReport> = dirs().flatMap { d ->
+        buildList {
+            for (c in ReportCategory.entries) runCatching { d.names(c.dir) }.getOrDefault(emptyList()).filter(DiagnosticReports::isReport).forEach { add(SavedReport(c, it)) }
+            runCatching { d.names("") }.getOrDefault(emptyList()).filter(DiagnosticReports::isReport).forEach { add(SavedReport(DiagnosticReports.legacyCategory(it), it, legacy = true)) }
+        }
+    }.distinct()
+
+    override fun readReport(report: SavedReport): String? =
+        if (!DiagnosticReports.isReport(report.fileName)) null
+        else dirs().firstNotNullOfOrNull { runCatching { it.read(report.subDir, report.fileName) }.getOrNull() }?.decodeToString()
+
+    override fun deleteReport(report: SavedReport): Boolean =
+        DiagnosticReports.isReport(report.fileName) && dirs().map { runCatching { it.delete(report.subDir, report.fileName) }.getOrDefault(false) }.any { it }
+
+    override fun shareReport(report: SavedReport, subject: String): String? {
+        val data = readReport(report)?.encodeToByteArray() ?: return "Log file not found"
+        return shareTextFile(context, report.fileName, data, subject)
     }
 
     override fun share(fileName: String, subject: String): String? {
-        val data = dirs().firstNotNullOfOrNull { runCatching { it.read(fileName) }.getOrNull() } ?: return "No log file to send yet"
+        val data = dirs().firstNotNullOfOrNull { runCatching { it.read("", fileName) }.getOrNull() } ?: return "No log file to send yet"
         return shareTextFile(context, fileName, data, subject)
     }
 }

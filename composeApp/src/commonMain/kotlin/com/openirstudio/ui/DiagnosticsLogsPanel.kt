@@ -42,6 +42,7 @@ import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.diag.DiagnosticReports
 import com.openirstudio.diag.OpenIrLogger
 import com.openirstudio.diag.ReportStore
+import com.openirstudio.diag.SavedReport
 import com.openirstudio.diag.SaveOutcome
 import com.openirstudio.diag.buildSessionHeader
 import kotlinx.coroutines.Dispatchers
@@ -55,12 +56,12 @@ private val StartGreen = Color(0xFF2E7D32)
 private val EndRed = Color(0xFFC62828)
 
 /** One saved report in the list. */
-private class SavedLog(val fileName: String, val stamp: String, val preview: String)
+private class SavedLog(val report: SavedReport, val stamp: String, val preview: String) { val fileName get() = report.fileName }
 
 private suspend fun loadSaved(store: ReportStore?): List<SavedLog> = withContext(Dispatchers.Default) {
     store?.listReports().orEmpty()
-        .sortedByDescending { DiagnosticReports.stampOfFileName(it) ?: it }
-        .map { n -> SavedLog(n, DiagnosticReports.stampOfFileName(n) ?: n, DiagnosticReports.extractDescription(store?.readReport(n).orEmpty()).take(160)) }
+        .sortedWith(compareByDescending<SavedReport> { DiagnosticReports.stampOfFileName(it.fileName) ?: it.fileName }.thenBy { it.category })
+        .map { r -> SavedLog(r, DiagnosticReports.stampOfFileName(r.fileName) ?: r.fileName, DiagnosticReports.extractDescription(store?.readReport(r).orEmpty()).take(160)) }
 }
 
 /** Session header snapshot for a manual capture: platform, camera + driver, capabilities, attached USB devices, per-camera saved settings. */
@@ -171,17 +172,21 @@ fun DiagnosticsLogsPanel(state: StudioState) {
     saved.forEach { log ->
         Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(12.dp)) {
-                Text(log.stamp, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(log.stamp, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(log.report.category.label, fontSize = 11.sp, color = sub,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(2.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+                }
                 Text(log.fileName, fontSize = 11.sp, color = sub)
                 if (log.preview.isNotBlank()) Text(log.preview, Modifier.padding(top = 4.dp), fontSize = 13.sp, maxLines = 3)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton({
                         state.scope.launch {
-                            val text = withContext(Dispatchers.Default) { store.readReport(log.fileName) }
+                            val text = withContext(Dispatchers.Default) { store.readReport(log.report) }
                             if (text == null) state.toast = "Could not read ${log.fileName}" else { clipboard.setText(AnnotatedString(text)); state.toast = "Copied. Paste it into Claude" }
                         }
                     }, shape = RoundedCornerShape(2.dp)) { Text("Copy") }
-                    TextButton({ state.toast = store.shareReport(log.fileName, "OpenIR log ${log.stamp}") }, shape = RoundedCornerShape(2.dp)) { Text("Export / Share") }
+                    TextButton({ state.toast = store.shareReport(log.report, "OpenIR log ${log.stamp}") }, shape = RoundedCornerShape(2.dp)) { Text("Export / Share") }
                     TextButton({ deleteTarget = log }, shape = RoundedCornerShape(2.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error) }
                 }
             }
@@ -225,7 +230,7 @@ fun DiagnosticsLogsPanel(state: StudioState) {
         AlertDialog(
             onDismissRequest = { deleteTarget = null }, shape = RoundedCornerShape(4.dp),
             title = { Text("Delete log?") }, text = { Text(t.fileName) },
-            confirmButton = { TextButton({ store.deleteReport(t.fileName); deleteTarget = null; state.scope.launch { refresh() } }, shape = RoundedCornerShape(2.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            confirmButton = { TextButton({ store.deleteReport(t.report); deleteTarget = null; state.scope.launch { refresh() } }, shape = RoundedCornerShape(2.dp)) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
             dismissButton = { TextButton({ deleteTarget = null }, shape = RoundedCornerShape(2.dp)) { Text("Cancel") } },
         )
     }
