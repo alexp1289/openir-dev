@@ -14,15 +14,15 @@ jobs:
     name: Android APK
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build debug APK
         run: ./gradlew :composeApp:assembleDebug --stacktrace
       - name: Full build + tests
         run: ./gradlew build --stacktrace
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: OpenIR-android-apk
           path: composeApp/build/outputs/apk/debug/*.apk
@@ -33,10 +33,10 @@ jobs:
     name: Linux (.deb + .AppImage)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build, test and package
         run: ./gradlew -Popenir.android=false build :composeApp:packageDeb :composeApp:createDistributable --stacktrace
       - name: Assemble AppImage
@@ -53,7 +53,7 @@ jobs:
           curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir OpenIR-x86_64.AppImage
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: OpenIR-linux
           path: |
@@ -66,14 +66,14 @@ jobs:
     name: Windows (.exe + .msi)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build, test and package
         run: ./gradlew -Popenir.android=false build :composeApp:packageExe :composeApp:packageMsi --stacktrace
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: OpenIR-windows
           path: |
@@ -90,7 +90,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
@@ -111,9 +111,9 @@ jobs:
           prerelease: true
           overwrite_files: true
           files: |
-            dist/*.apk
-            dist/*.exe
-            dist/*.msi
-            dist/*.deb
-            dist/*.AppImage
+            dist/**/*.apk
+            dist/**/*.exe
+            dist/**/*.msi
+            dist/**/*.deb
+            dist/**/*.AppImage
           fail_on_unmatched_files: true
