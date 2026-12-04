@@ -71,5 +71,9 @@ The Android target is enabled automatically when `ANDROID_HOME`/`local.propertie
 ## Linux USB permissions
 Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).
 
-## Reference material
-`_reference/` is git-ignored: protocol facts were extracted clean-room from public notes; no third-party code is included.
+## Protocol references & acknowledgements
+OpenIR's Thermal Master P3 / P1 driver was written from scratch. The community reverse-engineering notes and
+open-source projects `p3-ir-camera` and `thermal-master-viewer` were consulted to understand the USB protocol
+(only functional facts such as IDs, command bytes and frame layout), and we are grateful to their authors. No code
+from them is included. The Inferno and Viridis palettes are approximations of the CC0-licensed matplotlib
+colormaps designed by Stéfan van der Walt and Nathaniel Smith. `_reference/` is git-ignored and never committed.
