@@ -181,10 +181,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 Section("Support")
                 NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
-                Text("OpenIR is fully offline: no accounts, cloud sync or telemetry.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
-                    Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 32.dp), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f), textAlign = TextAlign.Center)
+                SettingsFooter()
             }
         }
     }
@@ -243,6 +240,25 @@ private fun WindowsDriverDialog(helper: com.openirstudio.platform.WindowsDriverH
 }
 
 private fun hex4(v: Int) = "0x" + v.toString(16).uppercase().padStart(4, '0')
+
+/** Centered informational footer: app name, offline note, hardware compatibility and non-affiliation disclaimer. */
+@Composable
+private fun SettingsFooter() {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val p3 = com.openirstudio.device.CameraDeviceProfile.ThermalMasterP3.displayName
+    val p1 = com.openirstudio.device.CameraDeviceProfile.ThermalMasterP1.displayName
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("OpenIR", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
+        Text("Fully offline: no accounts, cloud sync or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+        Text("Compatible with $p3 and $p1 over USB.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+        Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
+            style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.7f), textAlign = TextAlign.Center)
+    }
+}
 
 /** Cameras this build can talk to, read straight from the registered camera profiles. */
 @Composable
