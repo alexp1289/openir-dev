@@ -57,9 +57,10 @@ fun UnknownUsbNotice(state: StudioState) {
 private fun usbReport(state: StudioState, d: UsbDeviceDescriptor, status: com.openirstudio.device.CameraStatus, lastError: String?): String {
     val env = runCatching { DiagnosticLogger.headerProvider() }.getOrDefault(emptyList())
     val inspector = state.services.usbInspector
-    // Where the platform can inspect live devices (Android), include the full descriptor dump for this device.
+    // Where the platform can inspect live devices (Android, desktop), include the full descriptor dump for this device.
     val full = inspector?.takeIf { it.liveInspection }?.let { i ->
         val match = runCatching { i.scan() }.getOrNull().orEmpty().filter { it.vendorId == d.vendorId && it.productId == d.productId }
+            .map { m -> if (m.hasPermission) m.withRaw(runCatching { i.rawDescriptors(m) }.getOrNull()).withSerial(runCatching { i.serialNumber(m) }.getOrNull()) else m }
         if (match.isEmpty()) null else buildUsbReport(env, i.hostSupportLine(), true, match, status, lastError)
     }
     return buildUnknownDeviceReport(d, env, CameraDriverRegistry.Default.profiles) + (full?.let { "\n$it" } ?: "")
