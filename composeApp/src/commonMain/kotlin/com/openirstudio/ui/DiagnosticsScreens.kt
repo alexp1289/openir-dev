@@ -89,6 +89,7 @@ internal fun SubPage(
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!state.services.capabilities.systemBack) TextButton(onBack, shape = RoundedCornerShape(2.dp)) { Text("←", fontSize = 20.sp) }
                     Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+                    LogCapturePill(Modifier.padding(end = 6.dp))
                     action?.invoke()
                 }
                 HorizontalDivider()
