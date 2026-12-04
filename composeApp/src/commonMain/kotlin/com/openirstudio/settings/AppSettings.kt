@@ -16,7 +16,7 @@ import kotlin.reflect.KProperty
 enum class ThemeMode(val label: String) { SYSTEM("Follow System"), DARK("Dark"), LIGHT("Light") }
 enum class ScalingMode(val label: String) { AUTO("Auto (Safe Diagnostic Fit)"), SMOOTH("Smooth (Bicubic)"), CRISP("Crisp Pixels (Nearest)") }
 enum class PipMode(val label: String) { WINDOW("Picture-in-Picture"), OVERLAY("Overlay") }
-enum class HudTimeout(val label: String, val seconds: Int?) { S4("4 s", 4), S5("5 s", 5), S10("10 s", 10), S30("30 s", 30), ALWAYS("Keep Controls Visible", null) }
+enum class HudTimeout(val label: String, val seconds: Int?) { S5("5 s", 5), S10("10 s", 10), S30("30 s", 30), ALWAYS("Keep Controls Visible", null) }
 
 internal class Pref<T>(
     private val key: String, private val default: T, private val encode: (T) -> String, private val decode: (String) -> T?,
@@ -125,7 +125,7 @@ class AppSettings(private val store: Settings = Settings()) {
     var palette by enumPref("palette", Palette.IRONBOW)
     var invertPalette by boolPref("invertPalette", false)
     var unit by enumPref("unit", TempUnit.CELSIUS)
-    var hudTimeout by enumPref("hudTimeout", HudTimeout.S4)
+    var hudTimeout by enumPref("hudTimeout", HudTimeout.S5)
     var scalingMode by enumPref("scalingMode", ScalingMode.AUTO)
     var showCenterSpot by boolPref("showCenterSpot", true)
     var showHotSpot by boolPref("showHotSpot", true)

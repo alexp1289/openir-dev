@@ -147,8 +147,6 @@ fun DiagnosticsLogsPanel(state: StudioState) {
         }
     }
 
-    Text("Records USB & driver activity only \u2014 never images or personal data.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = sub)
-
     // Footer: privacy note, folder, and folder utilities. Individual files are browsed through the system file manager.
     Text("Records USB & driver activity only \u2014 never images or personal data.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = sub)
     Text("Saved to ${store.describeReportLocation()}", Modifier.padding(top = 2.dp), fontSize = 12.sp, color = sub)
