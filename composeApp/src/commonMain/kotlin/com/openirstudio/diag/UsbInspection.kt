@@ -15,7 +15,10 @@ class UsbInterfaceInfo(
 
 class UsbConfigInfo(val id: Int, val name: String?, val maxPowerMa: Int, val interfaces: List<UsbInterfaceInfo>)
 
-/** Never carries `serialNumber`: it is a personal identifier and is intentionally not read. */
+/**
+ * Never carries the serial number: it is a personal identifier, so it is only read on demand by
+ * [UsbInspector.serialNumber] while an export is being written and never shown in the on-screen cards.
+ */
 class UsbDeviceInfo(
     val deviceName: String,
     val vendorId: Int, val productId: Int,
@@ -25,17 +28,29 @@ class UsbDeviceInfo(
     val configurations: List<UsbConfigInfo>,
     /** Raw descriptor blob; only filled for the exported report and only when permission is granted. */
     val rawDescriptors: ByteArray? = null,
+    /** Only filled for the exported report (see [UsbInspector.serialNumber]). */
+    val serialNumber: String? = null,
 ) {
+    fun withRaw(raw: ByteArray?) = UsbDeviceInfo(
+        deviceName, vendorId, productId, productName, manufacturerName, version,
+        deviceClass, deviceSubclass, deviceProtocol, hasPermission, configurations, raw, serialNumber,
+    )
+    fun withSerial(serial: String?) = UsbDeviceInfo(
+        deviceName, vendorId, productId, productName, manufacturerName, version,
+        deviceClass, deviceSubclass, deviceProtocol, hasPermission, configurations, rawDescriptors, serial,
+    )
     val allInterfaces: List<UsbInterfaceInfo> get() = configurations.flatMap { it.interfaces }
     val title: String get() = listOfNotNull(productName?.takeIf { it.isNotBlank() }, manufacturerName?.takeIf { it.isNotBlank() })
         .joinToString(" · ").ifEmpty { "Unknown USB Device" }
     val vidPid: String get() = "${hex4(vendorId)}:${hex4(productId)}"
 }
 
-/** Platform access to the attached USB devices. Live inspection exists on Android only. */
+/** Platform access to the attached USB devices (Android `UsbManager`, desktop libusb). */
 interface UsbInspector {
-    /** False on desktop, where the live device list is not offered. */
+    /** False when the platform cannot enumerate USB devices at all (e.g. libusb failed to load). */
     val liveInspection: Boolean
+    /** True when [requestPermission] can show an OS permission prompt (Android); desktop has none. */
+    val permissionPrompt: Boolean get() = true
     /** True when [share] can open a system share sheet. */
     val canShare: Boolean
     /** Platform line for the report, e.g. "FEATURE_USB_HOST: true". */
@@ -47,6 +62,8 @@ interface UsbInspector {
     fun watch(onChange: () -> Unit): () -> Unit
     /** Cached raw descriptor bytes of a permitted device (never touches the camera stream). */
     fun rawDescriptors(device: UsbDeviceInfo): ByteArray?
+    /** Serial number string of a permitted device, read only while exporting. Null when unavailable. */
+    fun serialNumber(device: UsbDeviceInfo): String? = null
     /** Opens the share sheet with [bytes] attached as [fileName]. Returns an error message, or null on success. */
     fun share(fileName: String, bytes: ByteArray, subject: String): String?
 }
@@ -87,6 +104,25 @@ fun hexDump(bytes: ByteArray): String = bytes.toList().chunked(16).withIndex().j
     (row * 16).toString(16).uppercase().padStart(4, '0') + ": " + chunk.joinToString(" ") { (it.toInt() and 0xFF).toString(16).uppercase().padStart(2, '0') }
 }
 
+private fun bcd(v: Int) = "${(v shr 8) and 0xFF}.${(v and 0xFF).toString(16).padStart(2, '0')}"
+
+/** UVC frame interval (100 ns units) as "NN fps (interval)". */
+private fun fpsOf(interval: Long): String = if (interval <= 0) "n/a" else "${(10_000_000.0 / interval * 10).toLong() / 10.0} fps ($interval)"
+
+/** Decodes the 18-byte USB device descriptor at the start of [raw]; null when it is too short or not a device descriptor. */
+fun decodeDeviceDescriptor(raw: ByteArray?): List<String>? {
+    if (raw == null || raw.size < 18 || (raw[1].toInt() and 0xFF) != 0x01) return null
+    fun u8(o: Int) = raw[o].toInt() and 0xFF
+    fun u16(o: Int) = u8(o) or (u8(o + 1) shl 8)
+    return listOf(
+        "bcdUSB: ${bcd(u16(2))}",
+        "bDeviceClass/SubClass/Protocol: ${hex2(u8(4))} / ${hex2(u8(5))} / ${hex2(u8(6))}",
+        "bMaxPacketSize0: ${u8(7)}",
+        "bcdDevice: ${bcd(u16(12))}",
+        "bNumConfigurations: ${u8(17)}",
+    )
+}
+
 private fun guid(b: ByteArray, at: Int): String {
     fun h(i: Int) = (b[at + i].toInt() and 0xFF).toString(16).padStart(2, '0')
     // UVC stores the GUID in USB little-endian layout for the first three fields.
@@ -101,21 +137,39 @@ fun summarizeDescriptors(raw: ByteArray): List<String> {
     val types = linkedMapOf<Int, Int>()
     val frames = mutableListOf<String>()
     val extUnits = mutableListOf<String>()
-    var itfClass = -1; var itfSub = -1; var itfId = -1
+    val uvcLines = mutableListOf<String>()
+    var itfClass = -1; var itfSub = -1; var itfId = -1; var itfAlt = 0
+    var format = ""
     var i = 0
     while (i + 2 <= raw.size) {
         val len = raw[i].toInt() and 0xFF
         if (len < 2 || i + len > raw.size) break
         val type = raw[i + 1].toInt() and 0xFF
         types[type] = (types[type] ?: 0) + 1
-        fun u8(o: Int) = raw[i + o].toInt() and 0xFF
+        fun u8(o: Int) = if (o < len) raw[i + o].toInt() and 0xFF else 0 // never reads past this descriptor
         fun u16(o: Int) = u8(o) or (u8(o + 1) shl 8)
+        fun u32(o: Int) = u16(o).toLong() or (u16(o + 2).toLong() shl 16)
+        fun intervals(from: Int, count: Int) = (0 until count).filter { from + 4 * it + 4 <= len }.joinToString(", ") { fpsOf(u32(from + 4 * it)) }
         when {
-            type == 0x04 && len >= 9 -> { itfId = u8(2); itfClass = u8(5); itfSub = u8(6) }
+            type == 0x04 && len >= 9 -> { itfId = u8(2); itfAlt = u8(3); itfClass = u8(5); itfSub = u8(6) }
             type == 0x24 && itfClass == CLASS_VIDEO && len >= 4 -> {
                 val sub = u8(2)
+                if (itfSub == 1 && sub == 0x01 && len >= 5) uvcLines += "interface $itfId VideoControl header: UVC ${bcd(u16(3))}"
                 if (itfSub == 1 && sub == 0x06 && len >= 20) extUnits += "interface $itfId unit ${u8(3)} GUID {${guid(raw, i + 4)}}"
-                if (itfSub == 2 && len >= 9 && sub in intArrayOf(0x05, 0x07, 0x11)) {
+                if (itfSub == 2 && ((sub == 0x06 && len >= 11) || (sub in intArrayOf(0x04, 0x10) && len >= 22))) {
+                    format = when (sub) { 0x04 -> "uncompressed"; 0x06 -> "MJPEG"; else -> "frame-based" }
+                    val pix = if (sub == 0x06) "MJPEG" else "{${guid(raw, i + 5)}} ${u8(21)} bpp"
+                    uvcLines += "interface $itfId alt $itfAlt format #${u8(3)} ($format): pixel format $pix, ${u8(4)} frame size(s)"
+                }
+                if (itfSub == 2 && len >= 26 && sub in intArrayOf(0x05, 0x07, 0x11)) {
+                    val kind = when (sub) { 0x05 -> "uncompressed"; 0x07 -> "MJPEG"; else -> "frame-based" }
+                    val typeAt = if (sub == 0x11) 21 else 25
+                    val defAt = if (sub == 0x11) 17 else 21
+                    val n = u8(typeAt)
+                    val base = if (sub == 0x11) 26 else typeAt + 1
+                    val iv = if (n == 0) "range ${fpsOf(u32(base))}..${fpsOf(u32(base + 4))}" else intervals(base, n)
+                    frames += "interface $itfId $kind frame #${u8(3)}: ${u16(5)}x${u16(7)}, default ${fpsOf(u32(defAt))}, intervals: $iv"
+                } else if (itfSub == 2 && len >= 9 && sub in intArrayOf(0x05, 0x07, 0x11)) {
                     val kind = when (sub) { 0x05 -> "uncompressed"; 0x07 -> "MJPEG"; else -> "frame-based" }
                     frames += "interface $itfId $kind frame #${u8(3)}: ${u16(5)}x${u16(7)}"
                 }
@@ -126,6 +180,8 @@ fun summarizeDescriptors(raw: ByteArray): List<String> {
     val names = mapOf(0x01 to "device", 0x02 to "configuration", 0x04 to "interface", 0x05 to "endpoint", 0x0B to "interface association", 0x24 to "class-specific interface", 0x25 to "class-specific endpoint")
     return buildList {
         add("Descriptor types: " + types.entries.joinToString(", ") { (t, n) -> "${hex2(t)}${names[t]?.let { " ($it)" } ?: ""} x$n" })
+        add("UVC headers / formats: " + if (uvcLines.isEmpty()) "none" else "")
+        uvcLines.forEach { add("  $it") }
         add("UVC frame descriptors: " + if (frames.isEmpty()) "none" else "")
         frames.forEach { add("  $it") }
         add("UVC Extension Units: " + if (extUnits.isEmpty()) "none" else "")
@@ -156,7 +212,7 @@ fun buildUsbReport(
     }
     appendLine("=== USB IR Camera Info ===")
     if (!liveInspection) {
-        appendLine("Live USB IR camera inspection is only available on Android; this is an environment-only report.")
+        appendLine("Live USB inspection is not available on this platform; this is an environment-only report.")
     } else if (devices.isEmpty()) {
         appendLine("No USB IR camera detected — no USB devices attached.")
     }
@@ -164,9 +220,16 @@ fun buildUsbReport(
         appendLine()
         appendLine("--- Device ${n + 1}: ${d.title} ---")
         appendLine("VID:PID ${d.vidPid}")
-        appendLine("Version: ${d.version ?: "unknown"}")
+        appendLine("VID ${hex4(d.vendorId)}  PID ${hex4(d.productId)}")
+        appendLine("Manufacturer: ${d.manufacturerName ?: "unavailable"}")
+        appendLine("Product: ${d.productName ?: "unavailable"}")
+        appendLine("Serial: ${d.serialNumber ?: "unavailable"}")
+        appendLine("Version (bcdDevice): ${d.version ?: "unknown"}")
         appendLine("Device class/subclass/protocol: ${hex2(d.deviceClass)} / ${hex2(d.deviceSubclass)} / ${hex2(d.deviceProtocol)}")
+        decodeDeviceDescriptor(d.rawDescriptors)?.let { l -> appendLine("Device descriptor:"); l.forEach { appendLine("  $it") } }
+            ?: appendLine("bcdUSB / bMaxPacketSize0: unavailable (needs the raw device descriptor)")
         appendLine("OpenIR match: ${matchBadge(d)}")
+        appendLine("CameraDriverRegistry: " + (matchedProfile(d)?.let { "matching driver found (${it.displayName}, profile ${it.id})" } ?: "no matching driver; device is unrecognized"))
         appendLine("Permission granted: ${d.hasPermission}")
         appendLine("Driver state: ${driverState(d, status, lastError)}")
         d.configurations.forEach { c ->
@@ -185,7 +248,7 @@ fun buildUsbReport(
                 appendLine(hexDump(raw))
                 summarizeDescriptors(raw).forEach { appendLine(it) }
             }
-        } else appendLine("Raw descriptors: skipped (USB permission not granted)")
+        } else appendLine("Raw descriptors: skipped (USB permission not granted or device could not be opened)")
     }
     appendLine()
     appendLine("=== Candidate CameraDeviceProfile Summary ===")

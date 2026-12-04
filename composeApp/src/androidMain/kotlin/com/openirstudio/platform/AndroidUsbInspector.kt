@@ -19,7 +19,7 @@ import com.openirstudio.diag.UsbInspector
 import com.openirstudio.diag.UsbInterfaceInfo
 import com.openirstudio.diag.shareTextFile
 
-/** Reads `UsbManager` for the USB IR Camera Info page. The device serial number is never read. */
+/** Reads `UsbManager` for the USB IR Camera Info page. The serial number is read only when an export is written. */
 class AndroidUsbInspector(context: Context) : UsbInspector {
     private val context = context.applicationContext
     private val manager = this.context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -90,6 +90,12 @@ class AndroidUsbInspector(context: Context) : UsbInspector {
         val dev = manager.deviceList[device.deviceName]?.takeIf { manager.hasPermission(it) } ?: return null
         val conn = manager.openDevice(dev) ?: return null
         return try { conn.rawDescriptors } finally { conn.close() }
+    }
+
+    override fun serialNumber(device: UsbDeviceInfo): String? {
+        val dev = manager.deviceList[device.deviceName]?.takeIf { manager.hasPermission(it) } ?: return null
+        val conn = manager.openDevice(dev) ?: return null
+        return try { conn.serial } catch (_: Exception) { null } finally { conn.close() }
     }
 
     override fun share(fileName: String, bytes: ByteArray, subject: String) = shareTextFile(context, fileName, bytes, subject)

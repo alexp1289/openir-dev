@@ -7,6 +7,7 @@ import com.openirstudio.diag.UsbEndpointInfo
 import com.openirstudio.diag.UsbInterfaceInfo
 import com.openirstudio.diag.buildUsbReport
 import com.openirstudio.diag.matchBadge
+import com.openirstudio.diag.decodeDeviceDescriptor
 import com.openirstudio.diag.summarizeDescriptors
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -44,12 +45,37 @@ class UsbInspectionTest {
     @Test fun reportOmitsSerialAndSkipsRawWithoutPermission() {
         val r = buildUsbReport(listOf("OpenIR 0"), "FEATURE_USB_HOST: true", true, listOf(device(0x3474, 0x45A2, 0xFF, permission = false)), CameraStatus.Idle, null)
         assertTrue("Thermal Master P3" in r && "Candidate CameraDeviceProfile Summary" in r)
-        assertTrue("skipped (USB permission not granted)" in r)
-        assertFalse("serial" in r.lowercase())
+        assertTrue("skipped (USB permission not granted" in r)
+        assertTrue("Serial: unavailable" in r)
+    }
+
+    @Test fun reportContainsDeviceFieldsDescriptorTreeAndRegistryNote() {
+        val devDesc = byteArrayOf(18, 1, 0x00, 0x02, 0xEF.toByte(), 2, 1, 64, 0x74, 0x34, 0x01, 0x00, 0x00, 0x01, 1, 2, 3, 1)
+        val d = device(0x1234, 0x0001, 0x0E, raw = devDesc).withSerial("SN123")
+        val r = buildUsbReport(listOf("env"), "host", true, listOf(d), CameraStatus.Idle, null)
+        assertTrue("VID 0x1234  PID 0x0001" in r, r)
+        assertTrue("Serial: SN123" in r && "Manufacturer: Maker" in r && "Product: Cam" in r, r)
+        assertTrue("bcdUSB: 2.00" in r && "bMaxPacketSize0: 64" in r, r)
+        assertTrue("no matching driver" in r, r)
+        assertTrue("Endpoint 0x81 IN BULK maxPacket=512" in r, r)
+        assertTrue("0000: 12 01 00 02" in r, r)
+        val known = buildUsbReport(listOf("env"), "host", true, listOf(device(0x3474, 0x45A2, 0xFF)), CameraStatus.Idle, null)
+        assertTrue("matching driver found (Thermal Master P3" in known, known)
+    }
+
+    @Test fun decodesUvcFormatAndFrameIntervals() {
+        fun desc(vararg body: Int) = (listOf(body.size + 1) + body.toList()).map { it.toByte() }.toByteArray()
+        val yuy2 = listOf(0x59, 0x55, 0x59, 0x32, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71)
+        val raw = desc(4, 1, 0, 0, 0x0E, 2, 0, 0) +
+            desc(*(listOf(0x24, 4, 1, 1) + yuy2 + listOf(16, 1, 1, 1, 0, 0)).toIntArray()) +
+            desc(*(listOf(0x24, 5, 1, 0, 0x00, 0x01, 0xC0, 0) + List(12) { 0 } + listOf(0x80, 0x1A, 0x06, 0, 1, 0x80, 0x1A, 0x06, 0)).toIntArray())
+        val s = summarizeDescriptors(raw).joinToString("\n")
+        assertTrue("format #1 (uncompressed)" in s && "16 bpp" in s && "32595559-0000-0010-8000-00aa00389b71" in s, s)
+        assertTrue("256x192, default 25.0 fps" in s && "intervals: 25.0 fps" in s, s)
     }
 
     @Test fun desktopReportExplainsAndroidOnly() {
         val r = buildUsbReport(listOf("env"), "host", false, emptyList(), CameraStatus.Idle, null)
-        assertTrue("only available on Android" in r)
+        assertTrue("not available on this platform" in r)
     }
 }

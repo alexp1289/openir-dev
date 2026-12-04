@@ -165,9 +165,13 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
             try {
                 val s = state.settings
                 val scanned = withContext(Dispatchers.Default) {
-                    // Raw descriptors are read from the OS cache only for devices we already have permission for.
+                    // Raw descriptors are read only for devices we already have permission for.
                     val list = runCatching { inspector?.scan() }.getOrNull() ?: emptyList()
-                    list.map { d -> if (d.hasPermission && inspector != null) d.withRaw(runCatching { inspector.rawDescriptors(d) }.getOrNull()) else d }
+                    list.map { d ->
+                        if (d.hasPermission && inspector != null) d.withRaw(runCatching { inspector.rawDescriptors(d) }.getOrNull())
+                            .withSerial(runCatching { inspector.serialNumber(d) }.getOrNull())
+                        else d
+                    }
                 }
                 val env = runCatching { DiagnosticLogger.headerProvider() }.getOrDefault(emptyList())
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
@@ -211,20 +215,15 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
         Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in OpenIR. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
         when {
-            !live -> Text("Live USB IR camera inspection is only available on Android", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            !live -> Text("USB inspection is not available on this platform", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             devices.isEmpty() -> Text("No USB IR camera detected — connect your thermal camera and check your OTG adapter or cable", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> devices.forEach { d -> UsbDeviceCard(d, driverState(d, camStatus, lastError), onGrant = { inspector?.requestPermission(d) { rescan() } }) }
+            else -> devices.forEach { d -> UsbDeviceCard(d, driverState(d, camStatus, lastError), canGrant = inspector?.permissionPrompt == true, onGrant = { inspector?.requestPermission(d) { rescan() } }) }
         }
     }
 }
 
-private fun UsbDeviceInfo.withRaw(raw: ByteArray?) = UsbDeviceInfo(
-    deviceName, vendorId, productId, productName, manufacturerName, version,
-    deviceClass, deviceSubclass, deviceProtocol, hasPermission, configurations, raw,
-)
-
 @Composable
-private fun UsbDeviceCard(d: UsbDeviceInfo, driver: String, onGrant: () -> Unit) {
+private fun UsbDeviceCard(d: UsbDeviceInfo, driver: String, canGrant: Boolean, onGrant: () -> Unit) {
     var expanded by remember(d.deviceName) { mutableStateOf(false) }
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
@@ -234,9 +233,9 @@ private fun UsbDeviceCard(d: UsbDeviceInfo, driver: String, onGrant: () -> Unit)
             Text("Class ${hex2(d.deviceClass)} · subclass ${hex2(d.deviceSubclass)} · protocol ${hex2(d.deviceProtocol)}", fontSize = 12.sp, color = sub)
             val matched = matchedProfile(d) != null
             Text(matchBadge(d), Modifier.padding(top = 6.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (matched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-            Text("USB permission: ${if (d.hasPermission) "granted" else "not granted"}", fontSize = 12.sp, color = sub)
+            Text(if (canGrant) "USB permission: ${if (d.hasPermission) "granted" else "not granted"}" else "Device access: ${if (d.hasPermission) "opened" else "could not open (raw descriptors skipped)"}", fontSize = 12.sp, color = sub)
             Text("Driver: $driver", fontSize = 12.sp, color = sub)
-            if (!d.hasPermission) OutlinedButton(onGrant, Modifier.padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Grant USB Permission") }
+            if (canGrant && !d.hasPermission) OutlinedButton(onGrant, Modifier.padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Grant USB Permission") }
             TextButton({ expanded = !expanded }, shape = RoundedCornerShape(2.dp)) { Text(if (expanded) "Hide configurations & endpoints" else "Show configurations & endpoints") }
             if (expanded) Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 d.configurations.forEach { c ->
