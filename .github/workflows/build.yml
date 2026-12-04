@@ -27,7 +27,7 @@ jobs:
           name: OpenIR-android-apk
           path: composeApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 2
 
   linux:
     name: Linux (.deb + .AppImage)
@@ -60,7 +60,7 @@ jobs:
             OpenIR-x86_64.AppImage
             composeApp/build/compose/binaries/main/deb/*.deb
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 2
 
   windows:
     name: Windows (.exe + .msi)
@@ -80,7 +80,7 @@ jobs:
             composeApp/build/compose/binaries/main/exe/*.exe
             composeApp/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 2
 
   publish-release:
     name: Publish rolling release (latest-dev)
