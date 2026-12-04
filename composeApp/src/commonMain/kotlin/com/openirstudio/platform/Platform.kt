@@ -102,6 +102,8 @@ class PlatformServices(
     val logStore: LogStore? = null,
     /** USB device inspection for Settings → Diagnostics → USB IR Camera Info. */
     val usbInspector: UsbInspector? = null,
+    /** Short audible alert for temperature alarms (null when the platform has none). */
+    val alertSound: (() -> Unit)? = null,
     /** True while the host window is in split-screen / multi-window mode (Android only; always false on desktop). */
     val multiWindow: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
 )

@@ -26,6 +26,10 @@ concrete camera, resolution, VID/PID or command byte.
 - Flip, gain, emissivity / environment and calibration are saved per camera model, so tuning a new camera never changes the Thermal Master P3's settings (pre-existing global values move to the first real camera that connects).
 - `DriverContractTest` runs every registered driver against a simulated device; a new driver must ship a `DeviceFixture` for it. PRs for one camera stay inside that camera's driver package and the registry line.
 
+**Field tools (all cameras, identical behaviour):** rotation 0/90/180/270 and horizontal / vertical mirror saved per camera model (for right-angle USB-C adapters; spots and taps follow the image); a second spot **S2** with a live **ΔT = |S1 − S2|** readout; optional high / low temperature alarms with a banner and optional beep; and a `.radiometric.json` sidecar beside every PNG snapshot holding the full Celsius matrix, sensor size, emissivity / environment, calibration and camera model.
+
+**Reliability:** a stream watchdog resets a camera that stops delivering frames (loose OTG cable, USB glitch) without freezing the UI or clearing spots, and Settings shows a notice with a one-tap *Copy USB Diagnostic Report* for attached imaging devices that have no driver yet.
+
 **Adding a camera:** write a driver module (profiles + `ThermalCameraDriver` + `ThermalCameraDriverFactory`) and add its factory to
 `CameraDriverRegistry.Default`. Fixing or extending one driver cannot change how any other camera behaves.
 

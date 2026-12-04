@@ -47,6 +47,15 @@ class CameraDeviceProfile(
     fun rangeCelsius(gain: GainMode) = if (gain == GainMode.HIGH) highGainRange else lowGainRange
 
     fun rawToCelsius(raw: Int, gain: GainMode): Double = factoryRawToCelsius(raw, gain)
+
+    /**
+     * Same camera with width and height swapped: the profile of a frame the core has rotated by 90 / 270 degrees.
+     * The id, ranges and equation are unchanged, so calibration and settings stay keyed to the real camera.
+     */
+    fun transposed(): CameraDeviceProfile = CameraDeviceProfile(
+        id, displayName, manufacturer, driverName, protocolName, vendorId, productId, height, width, nativeFps,
+        gainModes, capabilities, isSimulated, autoNucIntervalSeconds, highGainRange, lowGainRange, factoryRawToCelsius,
+    )
 }
 
 /**

@@ -27,7 +27,10 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
     private val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
 
     override fun listDevices(): List<UsbDeviceDescriptor> =
-        manager.deviceList.values.map { UsbDeviceDescriptor(it.vendorId, it.productId, it.deviceName, it) }
+        manager.deviceList.values.map { d ->
+            val classes = (0 until d.interfaceCount).map { d.getInterface(it).interfaceClass }.toSet() + d.deviceClass
+            UsbDeviceDescriptor(d.vendorId, d.productId, d.deviceName, d, classes, d.productName, d.manufacturerName)
+        }
 
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {
         val dev = device.handle as? UsbDevice ?: return null
