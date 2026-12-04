@@ -93,7 +93,8 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 if (!caps.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
-            Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
+            Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
                 Section("Demo Mode")
@@ -182,6 +183,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 NavCard("Diagnostics", "Debug logs & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 SettingsFooter()
+            }
             }
         }
     }

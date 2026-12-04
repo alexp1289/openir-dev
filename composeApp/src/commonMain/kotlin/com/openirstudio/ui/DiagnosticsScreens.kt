@@ -88,7 +88,9 @@ internal fun SubPage(
                     action?.invoke()
                 }
                 HorizontalDivider()
-                Column(Modifier.weight(1f).widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
+                    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 12.dp), content = content)
+                }
                 if (bottom != null) {
                     HorizontalDivider()
                     Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).padding(horizontal = 16.dp, vertical = 10.dp), content = bottom)
