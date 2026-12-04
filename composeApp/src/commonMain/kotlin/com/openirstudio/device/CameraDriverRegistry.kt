@@ -1,5 +1,7 @@
 package com.openirstudio.device
 
+import com.openirstudio.device.thermalmaster.ThermalMasterDriverFactory
+
 /**
  * One camera family. Registering a factory in [CameraDriverRegistry] is the *only* step needed to make
  * OpenIR recognise, open and describe a new camera: shared code never names a concrete driver or VID/PID.

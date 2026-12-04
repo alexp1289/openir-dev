@@ -1,4 +1,4 @@
-package com.openirstudio.protocol
+package com.openirstudio.device.thermalmaster
 
 /**
  * Clean-room protocol constants for the Thermal Master P3 / P1 USB thermal cameras.

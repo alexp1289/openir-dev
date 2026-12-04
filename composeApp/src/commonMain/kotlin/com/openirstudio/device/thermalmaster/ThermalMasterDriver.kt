@@ -1,9 +1,10 @@
-package com.openirstudio.device
+package com.openirstudio.device.thermalmaster
 
 import com.openirstudio.diag.LogLevel
 import com.openirstudio.diag.LogMeta
 import com.openirstudio.diag.OpenIrLogger
-import com.openirstudio.protocol.ThermalMasterProtocol as P
+import com.openirstudio.device.*
+import com.openirstudio.device.thermalmaster.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 
 /** Driver for Thermal Master P3 / P1. All vendor-specific protocol handling lives here. */

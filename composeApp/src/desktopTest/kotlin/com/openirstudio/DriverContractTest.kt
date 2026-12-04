@@ -7,7 +7,7 @@ import com.openirstudio.device.ConnectedCameraDetails
 import com.openirstudio.device.GainMode
 import com.openirstudio.device.ThermalCameraDriverFactory
 import com.openirstudio.device.UsbConnection
-import com.openirstudio.protocol.ThermalMasterProtocol as P
+import com.openirstudio.device.thermalmaster.ThermalMasterProtocol as P
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
