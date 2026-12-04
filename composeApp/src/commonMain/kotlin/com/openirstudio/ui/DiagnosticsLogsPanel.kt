@@ -105,10 +105,15 @@ fun DiagnosticsLogsPanel(state: StudioState) {
 
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(14.dp)) {
-            Text("Capture a log", style = MaterialTheme.typography.titleMedium)
+            Text("Capture a Log", style = MaterialTheme.typography.titleMedium)
             if (!cap.active) {
-                Text("Tap Start Log, reproduce the problem (plug the camera in, grant USB permission, ...), then tap End Log. OpenIR records every USB and driver step at full detail. Never photos, thermal images or personal data.",
-                    Modifier.padding(top = 4.dp), fontSize = 12.sp, color = sub)
+                Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("1. Tap Start Log.", fontSize = 13.sp)
+                    Text("2. Reproduce the issue (plug in camera, grant USB access, etc.).", fontSize = 13.sp)
+                    Text("3. Tap End Log to add a note and save.", fontSize = 13.sp)
+                }
+                Text("Records USB & driver activity only \u2014 never images or personal data.",
+                    Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
                 Button({
                     description = ""
                     if (OpenIrLogger.startCapture(captureHeader(state))) state.toast = "Recording log"
