@@ -54,8 +54,7 @@ Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes th
 
 ## Download and install
 
-Download the file for your system from the latest [Actions run](../../actions/workflows/build.yml) or the
-[latest-dev release](../../releases/tag/latest-dev). Each is a single, self-contained file (no `.zip`, nothing else to install).
+Download the file for your system from the latest successful [Actions run](../../actions/workflows/build.yml). Each is a single, self-contained file (no `.zip`, nothing else to install).
 `<version>` below is the app version, for example `0.1.0`.
 
 ### Supported platforms
