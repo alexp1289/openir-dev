@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
         val appResources = applicationContext.resources // not the Activity: no leak, still tracks rotation
         DiagnosticLogger.headerProvider = {
             listOf(
-                "Open IR Studio $version",
+                "OpenIR $version",
                 "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
                 "Device: ${Build.MANUFACTURER} ${Build.MODEL}",
                 "Screen orientation: ${orientationName(appResources.configuration)}",
@@ -64,7 +64,7 @@ class MainActivity : ComponentActivity() {
         }
         DiagnosticLogger.init(logStore)
         installCrashHandler()
-        DiagnosticLogger.i("App", "Open IR Studio $version started")
+        DiagnosticLogger.i("App", "OpenIR $version started")
     }
 
     private fun orientationName(c: Configuration) = when (c.orientation) {

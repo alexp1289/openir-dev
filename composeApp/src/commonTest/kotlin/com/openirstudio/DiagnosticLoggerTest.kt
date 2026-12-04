@@ -66,19 +66,19 @@ class DiagnosticLoggerTest {
 
     @Test fun headerIsFirstInEveryNewFile() {
         val store = setup()
-        DiagnosticLogger.headerProvider = { listOf("Open IR Studio 1.2.3", "Device: Acme X1") }
+        DiagnosticLogger.headerProvider = { listOf("OpenIR 1.2.3", "Device: Acme X1") }
         DiagnosticLogger.i("T", "first")
-        assertTrue(store.files.values.single().toString().startsWith("Open IR Studio 1.2.3\nDevice: Acme X1\n"))
+        assertTrue(store.files.values.single().toString().startsWith("OpenIR 1.2.3\nDevice: Acme X1\n"))
 
         // After Clear Logs the new file has the header immediately, before any event.
         DiagnosticLogger.clear()
-        assertEquals("Open IR Studio 1.2.3\nDevice: Acme X1\n", store.files.values.single().toString())
+        assertEquals("OpenIR 1.2.3\nDevice: Acme X1\n", store.files.values.single().toString())
 
         // Rollover: every rolled file starts with the header.
         val line = "x".repeat(1000)
         repeat(1200) { DiagnosticLogger.i("T", line) }
         assertTrue(store.files.size > 1)
-        assertTrue(store.files.values.all { it.toString().startsWith("Open IR Studio 1.2.3\n") })
+        assertTrue(store.files.values.all { it.toString().startsWith("OpenIR 1.2.3\n") })
         assertTrue(store.files.values.all { it.toString().encodeToByteArray().size <= DiagnosticLogger.MAX_FILE_BYTES })
     }
 

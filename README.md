@@ -1,4 +1,4 @@
-# Open IR Studio
+# OpenIR
 
 Fast, 100 % offline, MIT-licensed thermal imaging studio for Windows, Linux and Android.
 No accounts, cloud sync, telemetry or splash screen: it launches straight into the live view, or into a
@@ -64,9 +64,9 @@ The Android target is enabled automatically when `ANDROID_HOME`/`local.propertie
 `.exe`/`.msi`, and Linux `.deb`/`.AppImage` as artifacts on every push.
 
 ## Install
-- **Android:** download the `OpenIRStudio-android-apk` artifact from the latest Actions run, sideload the APK (allow *Install unknown apps*), and tap **Open settings** when the first-launch prompt asks for All Files Access to use `/OpenIR`. Skipping it is fine: files then go to `Pictures/OpenIR`. Open the app manually: it does not auto-launch (or show an app chooser) when a camera is plugged in. While it is open it detects an attached supported camera within about 2 s and asks for USB permission in-app.
-- **Windows:** run the `.exe` / `.msi` from the `OpenIRStudio-windows` artifact; if the camera is not recognised open *Settings → USB driver helper…*.
-- **Linux:** install the `.deb` or run the `.AppImage` from the `OpenIRStudio-linux` artifact, then use *Settings → Install USB permissions*.
+- **Android:** download the `OpenIR-android-apk` artifact from the latest Actions run, sideload the APK (allow *Install unknown apps*), and tap **Open settings** when the first-launch prompt asks for All Files Access to use `/OpenIR`. Skipping it is fine: files then go to `Pictures/OpenIR`. Open the app manually: it does not auto-launch (or show an app chooser) when a camera is plugged in. While it is open it detects an attached supported camera within about 2 s and asks for USB permission in-app.
+- **Windows:** run the `.exe` / `.msi` from the `OpenIR-windows` artifact; if the camera is not recognised open *Settings → USB driver helper…*.
+- **Linux:** install the `.deb` or run the `.AppImage` from the `OpenIR-linux` artifact, then use *Settings → Install USB permissions*.
 
 ## Linux USB permissions
 Copy `packaging/linux/99-openir-studio.rules` to `/etc/udev/rules.d/` (or use *Settings → Install USB permissions*).

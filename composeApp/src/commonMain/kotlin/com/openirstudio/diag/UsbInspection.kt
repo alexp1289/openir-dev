@@ -63,7 +63,7 @@ private val knownProfiles get() = listOf(CameraDeviceProfile.ThermalMasterP3, Ca
 
 fun matchedProfile(d: UsbDeviceInfo): CameraDeviceProfile? = knownProfiles.firstOrNull { it.vendorId == d.vendorId && it.productId == d.productId }
 
-/** Open IR Studio match badge text. */
+/** OpenIR match badge text. */
 fun matchBadge(d: UsbDeviceInfo): String {
     matchedProfile(d)?.let { return it.displayName }
     val classes = d.allInterfaces.map { it.interfaceClass }.ifEmpty { listOf(d.deviceClass) }
@@ -167,7 +167,7 @@ fun buildUsbReport(
         appendLine("VID:PID ${d.vidPid}")
         appendLine("Version: ${d.version ?: "unknown"}")
         appendLine("Device class/subclass/protocol: ${hex2(d.deviceClass)} / ${hex2(d.deviceSubclass)} / ${hex2(d.deviceProtocol)}")
-        appendLine("Open IR Studio match: ${matchBadge(d)}")
+        appendLine("OpenIR match: ${matchBadge(d)}")
         appendLine("Permission granted: ${d.hasPermission}")
         appendLine("Driver state: ${driverState(d, status, lastError)}")
         d.configurations.forEach { c ->

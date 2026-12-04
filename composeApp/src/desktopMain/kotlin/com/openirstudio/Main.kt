@@ -22,13 +22,13 @@ private fun startDiagnostics(): DesktopLogStore {
     val store = DesktopLogStore { prefs.getStringOrNull(AppSettings.KEY_PHOTO_FOLDER) }
     DiagnosticLogger.headerProvider = {
         listOf(
-            "Open IR Studio $APP_VERSION",
+            "OpenIR $APP_VERSION",
             "OS ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")}), Java ${System.getProperty("java.version")}",
         )
     }
     DiagnosticLogger.init(store)
     installCrashHandler()
-    DiagnosticLogger.i("App", "Open IR Studio $APP_VERSION started")
+    DiagnosticLogger.i("App", "OpenIR $APP_VERSION started")
     return store
 }
 
@@ -36,7 +36,7 @@ fun main() = application {
     val services = remember { DesktopServices.create(startDiagnostics()) }
     Window(
         onCloseRequest = ::exitApplication,
-        title = "Open IR Studio",
+        title = "OpenIR",
         icon = remember { RetroWaveIconPainter() },
         state = rememberWindowState(size = DpSize(1100.dp, 780.dp)),
     ) { App(services) }

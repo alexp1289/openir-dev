@@ -11,7 +11,7 @@ dependencyResolutionManagement {
         google()
     }
 }
-rootProject.name = "OpenIRStudio"
+rootProject.name = "OpenIR"
 include(":composeApp")
 
 // The Android target is enabled automatically when an Android SDK is present

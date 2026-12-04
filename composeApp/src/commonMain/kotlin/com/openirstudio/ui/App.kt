@@ -210,7 +210,7 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
         shape = RoundedCornerShape(4.dp),
         title = { Text("Save to /OpenIR?") },
         text = {
-            Text("Allow All Files Access so Open IR Studio can create a plain /OpenIR folder in your internal storage " +
+            Text("Allow All Files Access so OpenIR can create a plain /OpenIR folder in your internal storage " +
                 "(with Photos and Videos sub-folders if you enable them). Nothing leaves your device. " +
                 "If you skip this, files go to Pictures/OpenIR instead, and you can still pick any folder or SD card.")
         },
@@ -253,7 +253,7 @@ private fun WelcomeCard(onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(4.dp),
-        title = { Text("Welcome to Open IR Studio") },
+        title = { Text("Welcome to OpenIR") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Four things to know:", fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)

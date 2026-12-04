@@ -25,7 +25,7 @@ object DesktopServices {
         usbInspector = DesktopUsbInspector(),
     )
 
-    const val UDEV_RULES = """# Open IR Studio: allow non-root access to Thermal Master P3 / P1
+    const val UDEV_RULES = """# OpenIR: allow non-root access to Thermal Master P3 / P1
 SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"
 SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
 """
