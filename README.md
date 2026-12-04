@@ -5,7 +5,35 @@ No accounts, cloud sync, telemetry or splash screen: it launches straight into t
 **simulated Demo Mode** (moving hot/cold spots, strict native 25 Hz) when no camera is attached.
 
 Supported hardware: Thermal Master **P3** (`3474:45A2`, 256×192) and **P1** (`3474:45C2`, 160×120).
-Other cameras plug in by adding a `ThermalCameraDriver` + `CameraDeviceProfile`.
+Other cameras plug in by adding a `ThermalCameraDriver` + `CameraDeviceProfile` (see *Modular camera drivers* below).
+
+## Modular camera drivers (plug-and-play, hot-swappable)
+
+Every camera lives in its own isolated driver module; shared code (UI, viewport, analysis, recording, USB scanning) never names a
+concrete camera, resolution, VID/PID or command byte.
+
+| Piece | Role |
+|---|---|
+| `CameraDeviceProfile` | Vendor-neutral description of one model: name, manufacturer, VID/PID, native `width × height`, frame rate, gain modes and temperature ranges, NUC shutter support and the factory raw → °C equation. |
+| `ThermalCameraDriver` | Opens the device, reads genuine raw frames, sends gain / shutter commands and describes itself (`describe()` → `ConnectedCameraDetails`). |
+| `ThermalCameraDriverFactory` | Declares the profiles a driver serves and builds a **fresh driver instance** for an opened USB connection. |
+| `CameraDriverRegistry` | The single list of registered drivers. It resolves a USB VID/PID to its profile and factory, and also feeds the Linux udev rule, the Windows driver helper, USB diagnostics and the *Supported cameras* list, so nothing else needs editing. |
+| `CameraManager` | Scans USB every 2 s. When a camera is plugged in, unplugged or swapped for another model it releases the old session (driver closed, buffers dropped) and loads the matching driver, sensor size and capabilities for the new one. Demo Mode runs whenever nothing is attached. |
+
+**Adding a camera:** write a driver module (profiles + `ThermalCameraDriver` + `ThermalCameraDriverFactory`) and add its factory to
+`CameraDriverRegistry.Default`. Fixing or extending one driver cannot change how any other camera behaves.
+
+**Automatic resolution and aspect-ratio scaling:** the thermal view fits the active camera's exact `width : height` inside the
+window or screen (centred, black letterbox / pillarbox bars, never stretched or cropped) and re-plans on window resize, Android
+rotation and camera swap, so 160×120, 256×192, 320×240 or 640×512 sensors all work. Spot markers, min / max labels and
+tap-to-place S1 are mapped through the fitted image rectangle and the sensor's native pixel grid, so they stay pixel-accurate at any
+screen size. Measurements always read the unscaled sensor matrix.
+
+**Connected camera card:** the top of **Settings** shows the attached camera's name, connection state (detected / connecting /
+streaming) and a one-line summary (resolution, frame rate, temperature range), or **No Camera Connected** when nothing is plugged in.
+Tap it for the full hardware view: manufacturer, USB VID:PID, driver and protocol, firmware / serial (when the camera reports
+them), native resolution and aspect ratio, frame rate, per-gain temperature ranges, NUC shutter support and anything else the
+driver read from the device.
 
 ## Features
 
@@ -42,7 +70,7 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 
 Settings opens with a collapsible **Controls & Help Guide** (plain-language cards with a "When to use it" tip for every control). Tapping the colour bar cycles palettes.
 
-**Beginner aids:** a one-time Quick-Start welcome card (re-openable from Settings → Controls & Help Guide); a tappable surface chip (`ε 0.95 Matte`) in the top status pill with quick presets; a *High Temp — Switch to Low Gain* hint near the High Gain ceiling; a *Flip 180°* toggle (status pill and Settings) for upside-down mounting; Demo Mode banner ("Plug in a thermal camera via USB"); and Settings → *Supported cameras*.
+**Beginner aids:** a one-time Quick-Start welcome card (re-openable from Settings → Controls & Help Guide); a tappable surface chip (`ε 0.95 Matte`) in the top status pill with quick presets; a *High Temp — Switch to Low Gain* hint near the High Gain ceiling; a *Flip 180°* toggle (status pill and Settings) for upside-down mounting; Demo Mode banner ("Plug in a thermal camera via USB"); and Settings → *Supported cameras* (generated from the driver registry).
 
 Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes the HUD.
 

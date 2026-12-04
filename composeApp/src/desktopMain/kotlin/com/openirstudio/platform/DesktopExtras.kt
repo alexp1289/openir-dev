@@ -1,5 +1,6 @@
 package com.openirstudio.platform
 
+import com.openirstudio.device.CameraDriverRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bytedeco.ffmpeg.global.avutil
@@ -78,7 +79,7 @@ class WindowsDriverHelperImpl : WindowsDriverHelper {
     }
     override val bundledWdiAvailable get() = wdi != null
 
-    private data class Dev(val instanceId: String, val pid: String, val service: String)
+    private data class Dev(val instanceId: String, val vid: Int, val pid: Int, val name: String, val service: String)
 
     private fun ps(script: String): String {
         val p = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script).redirectErrorStream(true).start()
@@ -87,18 +88,26 @@ class WindowsDriverHelperImpl : WindowsDriverHelper {
         return out
     }
 
-    private fun devices(): List<Dev> = ps(
-        "Get-CimInstance Win32_PnPEntity | Where-Object { \$_.PNPDeviceID -like 'USB\\VID_3474&PID_45*' } | ForEach-Object { \$_.PNPDeviceID + '|' + \$_.Service }",
-    ).lineSequence().map { it.trim() }.filter { it.startsWith("USB\\VID_3474") }.mapNotNull { line ->
-        val (id, svc) = line.split('|').let { it[0] to it.getOrElse(1) { "" } }
-        val pid = Regex("PID_([0-9A-Fa-f]{4})").find(id)?.groupValues?.get(1) ?: return@mapNotNull null
-        if (pid.uppercase() != "45A2" && pid.uppercase() != "45C2") null else Dev(id, pid.uppercase(), svc)
-    }.toList()
+    /** Supported cameras currently enumerated by Windows; VID/PIDs and names come from the camera driver registry. */
+    private fun devices(): List<Dev> {
+        val registry = CameraDriverRegistry.Default
+        val filter = registry.usbIds.map { it.first }.distinct().joinToString(" -or ") { "\$_.PNPDeviceID -like 'USB\\VID_%04X&PID_*'".format(it) }
+        return ps(
+            "Get-CimInstance Win32_PnPEntity | Where-Object { $filter } | ForEach-Object { \$_.PNPDeviceID + '|' + \$_.Service }",
+        ).lineSequence().map { it.trim() }.mapNotNull { line ->
+            val parts = line.split('|')
+            val id = parts[0]
+            val m = Regex("VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})").find(id) ?: return@mapNotNull null
+            val vid = m.groupValues[1].toInt(16); val pid = m.groupValues[2].toInt(16)
+            val profile = registry.profileFor(vid, pid) ?: return@mapNotNull null
+            Dev(id, vid, pid, profile.displayName, parts.getOrElse(1) { "" })
+        }.toList()
+    }
 
     override suspend fun status(): DriverStatus = withContext(Dispatchers.IO) {
         if (!isWindows) return@withContext DriverStatus(false, null, false, "Not running on Windows.")
         val d = devices()
-        if (d.isEmpty()) return@withContext DriverStatus(false, null, false, "Looked for USB 3474:45A2 (P3) and 3474:45C2 (P1).")
+        if (d.isEmpty()) return@withContext DriverStatus(false, null, false, "Looked for: " + CameraDriverRegistry.Default.profiles.joinToString { "USB %04X:%04X (%s)".format(it.vendorId, it.productId, it.displayName) })
         val svc = d.first().service.ifBlank { null }
         val ok = d.any { it.service.equals("WinUSB", true) || it.service.equals("libusbK", true) || it.service.equals("libusb0", true) }
         DriverStatus(true, svc, ok, d.joinToString("\n") { "${it.instanceId} → ${it.service.ifBlank { "no driver" }}" })
@@ -117,7 +126,7 @@ class WindowsDriverHelperImpl : WindowsDriverHelper {
         val exe = wdi ?: return@withContext "wdi-simple.exe is not bundled; use Zadig as described above."
         val devs = devices().ifEmpty { return@withContext "No supported camera detected." }
         val script = devs.joinToString("\n") { d ->
-            "& '${exe.absolutePath}' --name 'Thermal Master' --vid 0x3474 --pid 0x${d.pid} --type 0"
+            "& '${exe.absolutePath}' --name '${d.name.replace("'", "")}' --vid 0x${"%04X".format(d.vid)} --pid 0x${"%04X".format(d.pid)} --type 0"
         }
         if (runElevated(script)) "WinUSB installation finished. Re-plug the camera, then press Check again." else "Driver installation was cancelled or failed."
     }

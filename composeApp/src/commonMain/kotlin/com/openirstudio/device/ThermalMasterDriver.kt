@@ -18,6 +18,7 @@ class ThermalMasterDriver(
     private var gain = GainMode.HIGH
     private var serial = 0L
     private var consecutiveTimeouts = 0
+    private var modelRegister: String? = null
 
     // ---- command / status / response helpers (control transfers share one state machine; keep serial) ----
     private fun send(cmd: ByteArray) {
@@ -39,7 +40,7 @@ class ThermalMasterDriver(
             throw UsbIoException("Could not claim camera interfaces")
         }
         DiagnosticLogger.i(TAG, "Handshake 2/7: identify (read model register)")
-        read(P.readRegister(P.REG_MODEL, 30), 30)       // identify (also wakes the command channel)
+        modelRegister = printable(read(P.readRegister(P.REG_MODEL, 30), 30)) // identify (also wakes the command channel)
         DiagnosticLogger.i(TAG, "Handshake 3/7: initial start-stream command")
         read(P.startStream(), 1)                        // initial start
         delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
@@ -84,6 +85,16 @@ class ThermalMasterDriver(
         return ThermalFrame(profile, gain, raw, serial++)
     }
 
+    /** ASCII text if the register looks like a string, otherwise null (never shows binary noise to the user). */
+    private fun printable(b: ByteArray): String? {
+        val text = b.takeWhile { it.toInt() != 0 }.map { it.toInt() and 0xFF }
+        return if (text.size >= 2 && text.all { it in 0x20..0x7E }) text.joinToString("") { it.toChar().toString() }.trim().ifEmpty { null } else null
+    }
+
+    override fun describe(state: CameraConnectionState) = ConnectedCameraDetails.from(
+        profile, state, extras = listOfNotNull(modelRegister?.let { "Model register" to it }),
+    )
+
     private fun le32(b: ByteArray, o: Int) =
         (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
 
@@ -96,12 +107,26 @@ class ThermalMasterDriver(
         runCatching { connection.close() }
     }
 
-    companion object {
-        private const val TAG = "Driver"
-        fun profileFor(productId: Int): CameraDeviceProfile? = when (productId) {
-            P.PRODUCT_ID_P3 -> CameraDeviceProfile.ThermalMasterP3
-            P.PRODUCT_ID_P1 -> CameraDeviceProfile.ThermalMasterP1
-            else -> null
-        }
-    }
+    companion object { private const val TAG = "Driver" }
+}
+
+/** Thermal Master camera models (VID/PID, native geometry and factory radiometry); all protocol facts come from [P]. */
+object ThermalMasterProfiles {
+    private fun profile(id: String, name: String, pid: Int, w: Int, h: Int) = CameraDeviceProfile(
+        id = id, displayName = name, manufacturer = "Thermal Master",
+        driverName = "Thermal Master driver", protocolName = "Raw radiometric USB stream (vendor control + bulk)",
+        vendorId = P.VENDOR_ID, productId = pid, width = w, height = h, nativeFps = P.NATIVE_FPS,
+        gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = false,
+        autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
+        highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
+        factoryRawToCelsius = { raw, _ -> P.rawToCelsius(raw) },
+    )
+    val P3 = profile("thermalmaster-p3", "Thermal Master P3", P.PRODUCT_ID_P3, 256, 192)
+    val P1 = profile("thermalmaster-p1", "Thermal Master P1", P.PRODUCT_ID_P1, 160, 120)
+}
+
+object ThermalMasterDriverFactory : ThermalCameraDriverFactory {
+    override val id = "thermalmaster"
+    override val profiles = listOf(ThermalMasterProfiles.P3, ThermalMasterProfiles.P1)
+    override fun create(connection: UsbConnection, profile: CameraDeviceProfile): ThermalCameraDriver = ThermalMasterDriver(connection, profile)
 }

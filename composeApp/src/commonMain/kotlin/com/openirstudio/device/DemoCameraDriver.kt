@@ -1,6 +1,5 @@
 package com.openirstudio.device
 
-import com.openirstudio.protocol.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.cos
@@ -9,13 +8,28 @@ import kotlin.math.sin
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
+private const val DEMO_FPS = 25
+private const val DEMO_NUC_SECONDS = 90
+private const val DEMO_NUC_HOLD_MS = 500L
+
+/** Synthetic camera used automatically whenever no hardware is attached. Self-contained: shares nothing with real drivers. */
+val DemoProfile = CameraDeviceProfile(
+    id = "demo", displayName = "Demo Mode (simulated)", manufacturer = "OpenIR",
+    driverName = "Built-in demo driver", protocolName = "Simulated (no USB)",
+    vendorId = 0, productId = 0, width = 256, height = 192, nativeFps = DEMO_FPS,
+    gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = true,
+    autoNucIntervalSeconds = DEMO_NUC_SECONDS,
+    highGainRange = -20.0..150.0, lowGainRange = 0.0..550.0,
+    factoryRawToCelsius = { raw, _ -> raw / 64.0 - 273.15 },
+)
+
 /**
  * Simulated 256x192 thermal scene (PCB-like board with pulsing components, a moving hot spot and a moving
  * cold spot). Emits exactly one newly simulated frame every 40 ms (25 Hz) on an absolute monotonic
  * schedule: no interpolation, no duplicated frames. Also simulates the ~90 s mechanical NUC pause.
  */
 class DemoCameraDriver : ThermalCameraDriver {
-    override val profile = CameraDeviceProfile.Demo
+    override val profile = DemoProfile
     private val w = profile.width
     private val h = profile.height
     private val periodMs = profile.frameIntervalMs
@@ -25,7 +39,7 @@ class DemoCameraDriver : ThermalCameraDriver {
     private var serial = 0L
     private var gain = GainMode.HIGH
     private var shutterRequested = false
-    private val nucEveryFrames = P.AUTO_NUC_INTERVAL_SECONDS.toLong() * P.NATIVE_FPS
+    private val nucEveryFrames = DEMO_NUC_SECONDS.toLong() * DEMO_FPS
     private val base = FloatArray(w * h)
 
     override suspend fun open() {
@@ -45,7 +59,7 @@ class DemoCameraDriver : ThermalCameraDriver {
     override suspend fun readFrame(): ThermalFrame? {
         if (shutterRequested || (tick > 0 && tick % nucEveryFrames == 0L)) {
             shutterRequested = false
-            delay(P.NUC_HOLD_MS) // genuine frames pause during the shutter cycle; last frame stays on screen
+            delay(DEMO_NUC_HOLD_MS) // genuine frames pause during the shutter cycle; last frame stays on screen
             epoch = clock.markNow(); tick = 1
         }
         // Absolute schedule: frame n is due at epoch + n * 40 ms. If we fell behind, re-anchor instead of bursting.
@@ -58,7 +72,7 @@ class DemoCameraDriver : ThermalCameraDriver {
     }
 
     private fun render(n: Long): ThermalFrame {
-        val t = n / P.NATIVE_FPS.toDouble()
+        val t = n / DEMO_FPS.toDouble()
         val raw = IntArray(w * h)
         // Moving hot spot (soldering iron tip) and cold spot (ice cube), Lissajous paths.
         val hx = w / 2 + 80 * sin(t * 0.45); val hy = h / 2 + 55 * cos(t * 0.31 + 1.0)
@@ -76,7 +90,7 @@ class DemoCameraDriver : ThermalCameraDriver {
                 if (dc < 2500) temp -= 20.0 * exp(-dc / (2 * 9.0 * 9.0))
                 if (x in 100..130 && y in 70..100) temp += 6.0 * pulse // pulsing chip
                 temp += noise(i, n) * 0.06 // sensor NETD-like noise, deterministic per frame
-                raw[i] = P.celsiusToRaw(temp)
+                raw[i] = ((temp + 273.15) * 64.0).toInt()
             }
         }
         return ThermalFrame(profile, gain, raw, serial++)

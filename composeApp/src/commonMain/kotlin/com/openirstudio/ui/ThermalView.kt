@@ -30,7 +30,11 @@ import com.openirstudio.core.Palette
 import com.openirstudio.diag.DiagnosticLogger
 import com.openirstudio.platform.createGpuSharpener
 
-/** Full-bleed, 4:3-locked (sensor aspect) thermal canvas with display-aware upscaling and overlays. */
+/**
+ * Full-bleed thermal canvas that fits the active camera's exact width:height (whatever the sensor, e.g. 4:3 or 5:4) inside
+ * the view with black letterbox / pillarbox bars. Dimensions come from the frame's profile every frame, so swapping cameras
+ * re-plans the viewport; overlays and taps map through [ScalePlan.dst] only.
+ */
 @Composable
 fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudController? = null, onPlan: (ScalePlan?) -> Unit = {}) {
     val settings = state.settings

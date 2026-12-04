@@ -19,4 +19,10 @@ interface ThermalCameraDriver {
     suspend fun setGain(gain: GainMode)
     suspend fun triggerShutter()
     fun close()
+
+    /**
+     * Hardware / protocol facts for the Settings camera card. The default is built from [profile]; drivers
+     * override it to add what they read from the device (firmware, serial, identification registers).
+     */
+    fun describe(state: CameraConnectionState): ConnectedCameraDetails = ConnectedCameraDetails.from(profile, state)
 }

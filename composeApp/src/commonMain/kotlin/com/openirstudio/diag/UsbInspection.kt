@@ -1,6 +1,7 @@
 package com.openirstudio.diag
 
 import com.openirstudio.device.CameraDeviceProfile
+import com.openirstudio.device.CameraDriverRegistry
 import com.openirstudio.device.CameraStatus
 
 /** Platform-neutral snapshot of one attached USB device (Settings → Diagnostics → USB IR Camera Info). */
@@ -59,9 +60,7 @@ private const val CLASS_HUB = 0x09
 private const val CLASS_VIDEO = 0x0E
 private const val CLASS_VENDOR = 0xFF
 
-private val knownProfiles get() = listOf(CameraDeviceProfile.ThermalMasterP3, CameraDeviceProfile.ThermalMasterP1)
-
-fun matchedProfile(d: UsbDeviceInfo): CameraDeviceProfile? = knownProfiles.firstOrNull { it.vendorId == d.vendorId && it.productId == d.productId }
+fun matchedProfile(d: UsbDeviceInfo): CameraDeviceProfile? = CameraDriverRegistry.Default.profileFor(d.vendorId, d.productId)
 
 /** OpenIR match badge text. */
 fun matchBadge(d: UsbDeviceInfo): String {

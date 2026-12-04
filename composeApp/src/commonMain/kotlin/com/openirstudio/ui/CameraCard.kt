@@ -1,0 +1,125 @@
+package com.openirstudio.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.openirstudio.core.TempUnit
+import com.openirstudio.device.CameraConnectionState
+import com.openirstudio.device.ConnectedCameraDetails
+import com.openirstudio.diag.hex4
+
+private fun rangeSummary(d: ConnectedCameraDetails, unit: TempUnit): String =
+    d.gainRanges.joinToString(" · ") { (g, r) -> "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}" + if (d.gainRanges.size > 1) " (${g.label})" else "" }
+
+/**
+ * Status card at the very top of Settings. Everything shown is read from [com.openirstudio.device.CameraManager.cameraDetails],
+ * which the active camera driver fills in, so it updates live on plug / unplug / swap. Tap for the full hardware view.
+ */
+@Composable
+fun ConnectedCameraCard(state: StudioState) {
+    val details by state.camera.cameraDetails.collectAsState()
+    val lastError by state.camera.lastError.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    val d = details
+    val unit = state.settings.unit
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clickable(enabled = d != null) { open = true },
+        shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            val dot = when (d?.connectionState) {
+                CameraConnectionState.STREAMING -> Color(0xFF3DDC84)
+                CameraConnectionState.CONNECTING, CameraConnectionState.DETECTED -> Color(0xFFFFB300)
+                null -> MaterialTheme.colorScheme.outline
+            }
+            Box(Modifier.size(12.dp).background(dot, CircleShape))
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                if (d == null) {
+                    Text("No Camera Connected", style = MaterialTheme.typography.titleMedium)
+                    Text("Plug in a supported thermal camera via USB. Until then OpenIR can show simulated heat in Demo Mode.", fontSize = 12.sp, color = muted)
+                } else {
+                    Text(d.modelName, style = MaterialTheme.typography.titleMedium)
+                    Text(d.connectionState.label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("${d.resolutionLabel} · ${d.nativeFps} Hz · ${rangeSummary(d, unit)}", fontSize = 12.sp, color = muted)
+                    if (d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) Text("Last error: $lastError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (d != null) Text("Details ›", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+    if (open && d != null) CameraDetailsDialog(d, unit, lastError) { open = false }
+}
+
+@Composable
+private fun CameraDetailsDialog(d: ConnectedCameraDetails, unit: TempUnit, lastError: String?, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose, shape = RoundedCornerShape(4.dp),
+        title = { Text(d.modelName) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                DetailGroup("Connection")
+                DetailRow("Status", d.connectionState.label)
+                DetailRow("Manufacturer", d.manufacturer)
+                DetailRow("USB ID (VID:PID)", "${hex4(d.vendorId)}:${hex4(d.productId)}")
+                DetailRow("Driver", d.driverName)
+                DetailRow("Protocol", d.protocolName)
+                DetailRow("Firmware", d.firmwareVersion ?: "Not reported by camera")
+                DetailRow("Serial number", d.serialNumber ?: "Not reported by camera")
+                if (!lastError.isNullOrBlank() && d.connectionState != CameraConnectionState.STREAMING) DetailRow("Last error", lastError)
+                DetailGroup("Sensor")
+                DetailRow("Native resolution", "${d.resolutionLabel} px (${d.width * d.height} pixels)")
+                DetailRow("Aspect ratio", "${d.width}:${d.height}")
+                DetailRow("Frame rate", "${d.nativeFps} Hz (one genuine frame every ${1000 / d.nativeFps} ms)")
+                d.gainRanges.forEach { (g, r) -> DetailRow("${g.label} range", "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}") }
+                DetailRow("NUC shutter", if (d.supportsShutter) "Supported" + (d.autoNucIntervalSeconds?.let { " · camera auto-NUC about every $it s" } ?: "") else "Not available")
+                if (d.extras.isNotEmpty()) {
+                    DetailGroup("Reported by camera")
+                    d.extras.forEach { (k, v) -> DetailRow(k, v) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun DetailGroup(title: String) =
+    Text(title, Modifier.padding(top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(0.4f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, Modifier.weight(0.6f), fontSize = 13.sp)
+    }
+}

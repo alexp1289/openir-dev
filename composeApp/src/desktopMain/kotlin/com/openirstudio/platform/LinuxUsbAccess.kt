@@ -1,5 +1,6 @@
 package com.openirstudio.platform
 
+import com.openirstudio.device.CameraDriverRegistry
 import com.openirstudio.diag.DiagnosticLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,10 +10,15 @@ import java.util.concurrent.TimeUnit
 object LinuxUsbAccess : UsbAccessHelper {
     const val RULE_FILE = "/etc/udev/rules.d/99-openir-thermal.rules"
 
-    override val rule = """# OpenIR: allow non-root access to Thermal Master cameras
-SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"
-SUBSYSTEM=="usb", ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45c2", MODE="0666"
-"""
+    /** Generated from the camera driver registry, so a newly registered camera gets USB access automatically. */
+    override val rule = buildString {
+        appendLine("# OpenIR: allow non-root access to supported thermal cameras")
+        CameraDriverRegistry.Default.usbIds.forEach { (vid, pid) ->
+            appendLine("SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"${hex4(vid)}\", ATTRS{idProduct}==\"${hex4(pid)}\", MODE=\"0666\"")
+        }
+    }
+
+    private fun hex4(v: Int) = v.toString(16).padStart(4, '0')
 
     private const val RELOAD = "udevadm control --reload-rules && udevadm trigger"
 

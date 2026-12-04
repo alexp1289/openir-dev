@@ -1,16 +1,22 @@
 package com.openirstudio.device
 
-import com.openirstudio.protocol.ThermalMasterProtocol as P
-
 enum class GainMode(val label: String) { HIGH("High Gain"), LOW("Low Gain") }
 
 /**
  * Describes one camera model to the UI / analysis engine. The UI never hard-codes a sensor size,
- * frame rate or temperature range: everything is read from the active profile.
+ * frame rate, temperature range or radiometric equation: everything is read from the active profile.
+ *
+ * Concrete profiles (VID/PID, resolution, factory equation) live next to their driver, e.g.
+ * `ThermalMasterProfiles` in `ThermalMasterDriver.kt`; this class stays vendor-neutral.
  */
 class CameraDeviceProfile(
     val id: String,
     val displayName: String,
+    val manufacturer: String,
+    /** Human-readable name of the driver module that serves this camera. */
+    val driverName: String,
+    /** Wire protocol spoken by the driver (informational, shown in the camera details view). */
+    val protocolName: String,
     val vendorId: Int,
     val productId: Int,
     val width: Int,
@@ -23,42 +29,19 @@ class CameraDeviceProfile(
     val autoNucIntervalSeconds: Int?,
     private val highGainRange: ClosedFloatingPointRange<Double>,
     private val lowGainRange: ClosedFloatingPointRange<Double>,
+    /** Decoded factory radiometric equation (raw 16-bit word -> deg C), before any user calibration. */
+    private val factoryRawToCelsius: (raw: Int, gain: GainMode) -> Double,
 ) {
+    init { require(width > 0 && height > 0 && nativeFps > 0) { "Invalid sensor geometry for $id" } }
+
     val frameIntervalMs: Long get() = 1000L / nativeFps
     val pixelCount: Int get() = width * height
+    /** Exact sensor aspect ratio (width : height). */
+    val aspectRatio: Float get() = width.toFloat() / height
 
     fun rangeCelsius(gain: GainMode) = if (gain == GainMode.HIGH) highGainRange else lowGainRange
 
-    /** Decoded factory radiometric equation (raw 16-bit word -> deg C), before any user calibration. */
-    fun rawToCelsius(raw: Int, @Suppress("UNUSED_PARAMETER") gain: GainMode): Double = P.rawToCelsius(raw)
-
-    companion object {
-        val ThermalMasterP3 = CameraDeviceProfile(
-            id = "thermalmaster-p3", displayName = "Thermal Master P3",
-            vendorId = P.VENDOR_ID, productId = P.PRODUCT_ID_P3,
-            width = 256, height = 192, nativeFps = P.NATIVE_FPS,
-            gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = false,
-            autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
-            highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
-        )
-        val ThermalMasterP1 = CameraDeviceProfile(
-            id = "thermalmaster-p1", displayName = "Thermal Master P1",
-            vendorId = P.VENDOR_ID, productId = P.PRODUCT_ID_P1,
-            width = 160, height = 120, nativeFps = P.NATIVE_FPS,
-            gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = false,
-            autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
-            highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
-        )
-        /** Synthetic camera used automatically whenever no hardware is attached. Mirrors the P3 geometry. */
-        val Demo = CameraDeviceProfile(
-            id = "demo", displayName = "Demo Mode (simulated)",
-            vendorId = 0, productId = 0,
-            width = 256, height = 192, nativeFps = P.NATIVE_FPS,
-            gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = true,
-            autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
-            highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
-        )
-    }
+    fun rawToCelsius(raw: Int, gain: GainMode): Double = factoryRawToCelsius(raw, gain)
 }
 
 /** One genuine sensor frame. [raw] is the unscaled native 16-bit radiometric matrix (row-major, width*height). */
