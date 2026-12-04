@@ -89,7 +89,6 @@ internal fun SubPage(
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!state.services.capabilities.systemBack) TextButton(onBack, shape = RoundedCornerShape(2.dp)) { Text("←", fontSize = 20.sp) }
                     Text(title, Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
-                    LogCapturePill(Modifier.padding(end = 6.dp))
                     action?.invoke()
                 }
                 HorizontalDivider()
@@ -123,8 +122,6 @@ private fun saveFolderPath(state: StudioState, kind: FileKind): String {
 @Composable
 fun DiagnosticsScreen(state: StudioState, hud: HudController) {
     SubPage(state, hud, "Diagnostics & Logs", { state.screen = Screen.SETTINGS }) {
-        val logCapture by OpenIrLogger.captureState.collectAsState()
-        if (logCapture.active) Text("\u25cf REC LOG \u00b7 recording (${logCapture.eventCount} events)", Modifier.padding(vertical = 4.dp), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD32F2F))
         NavCard("Debug Logs", "Capture a log, save a background log, or send saved logs") { state.screen = Screen.DEBUG_LOGS }
         NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras & export descriptors") { state.screen = Screen.USB_INFO }
     }
@@ -134,42 +131,19 @@ fun DiagnosticsScreen(state: StudioState, hud: HudController) {
 @Composable
 fun DebugLogsScreen(state: StudioState, hud: HudController) {
     val store = state.services.logStore
-    var issueDescription by remember { mutableStateOf("") }
     SubPage(state, hud, "Debug Logs", { state.screen = Screen.DIAGNOSTICS }) {
         DiagnosticsLogsPanel(state)
         if (store == null) {
             Text("Debug logging is not available on this platform.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             return@SubPage
         }
-        Text("Share Debug Log", Modifier.padding(top = 14.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium)
-        Text("OpenIR keeps a small text log (app version, phone model, USB camera IDs and errors; never photos, thermal images or personal data) in ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)}. Send it if something isn't working.",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
-        OutlinedTextField(
-            value = issueDescription, onValueChange = { issueDescription = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Describe the issue (required)") },
-            placeholder = { Text("What happened? (e.g., stream freezes on High Gain, camera not detected)") },
-            supportingText = { Text("Enter a brief description of the issue to enable export") },
-            minLines = 3, maxLines = 5,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        )
-        Text("Saved to ${saveFolderPath(state, FileKind.DIAGNOSTICS_LOGS)} as OpenIR_Log_YYYY-MM-DD_HH-mm-ss.txt",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
+        Row(Modifier.padding(top = 8.dp)) {
             OutlinedButton({
-                DiagnosticLogger.i("Diag", "Generate & Share Debug Log requested")
-                DiagnosticLogger.logUserIssueDescription(issueDescription)
-                val file = DiagnosticLogger.currentFileName
-                state.toast = if (file == null) "No debug log yet" else store.share(file, "OpenIR Debug Log")
-                issueDescription = ""
-            }, enabled = DiagnosticInput.isIssueDescriptionValid(issueDescription), shape = RoundedCornerShape(2.dp)) { Text("Generate & Share Debug Log") }
-            OutlinedButton({
-                issueDescription = ""
                 val n = DiagnosticLogger.clear()
                 state.toast = if (n == 0) "No log files to clear" else "Cleared $n log file" + if (n == 1) "" else "s"
             }, shape = RoundedCornerShape(2.dp)) { Text("Clear Logs") }
         }
-        OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
     }
 }
 

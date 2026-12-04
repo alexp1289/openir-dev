@@ -50,31 +50,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
-private val RecRed = Color(0xFFD32F2F)
+private val RecRed = Color(0xFFC62828)
 private val StartGreen = Color(0xFF2E7D32)
 private val EndRed = Color(0xFFC62828)
-
-/** Elapsed ms of the running capture, re-read every second; 0 when idle. */
-@Composable
-internal fun rememberCaptureElapsed(): Long {
-    val cap by OpenIrLogger.captureState.collectAsState()
-    var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
-    LaunchedEffect(cap.active, cap.startedAtMs) { while (cap.active) { now = Clock.System.now().toEpochMilliseconds(); delay(1000) } }
-    return if (cap.active) now - cap.startedAtMs else 0L
-}
-
-/** Compact "● REC MM:SS" pill shown on every screen while a manual log capture is running. Renders nothing otherwise. */
-@Composable
-internal fun LogCapturePill(modifier: Modifier = Modifier) {
-    val cap by OpenIrLogger.captureState.collectAsState()
-    val elapsed = rememberCaptureElapsed()
-    if (!cap.active) return
-    Surface(modifier, shape = RoundedCornerShape(50), color = EndRed) {
-        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("\u25cf REC ${fmtElapsed(elapsed)}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-        }
-    }
-}
 
 /** One saved report in the list. */
 private class SavedLog(val fileName: String, val stamp: String, val preview: String)
@@ -116,7 +94,6 @@ fun DiagnosticsLogsPanel(state: StudioState) {
     var saved by remember { mutableStateOf(emptyList<SavedLog>()) }
     var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     var description by remember { mutableStateOf("") }
-    var backgroundDialog by remember { mutableStateOf(false) }
     var backgroundDescription by remember { mutableStateOf("") }
     var deleteTarget by remember { mutableStateOf<SavedLog?>(null) }
 
@@ -163,8 +140,26 @@ fun DiagnosticsLogsPanel(state: StudioState) {
     Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.padding(14.dp)) {
             Text("Save Background Log", style = MaterialTheme.typography.titleMedium)
-            Text("Use this if an issue just happened unexpectedly and you can't reliably reproduce it.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
-            OutlinedButton({ backgroundDescription = ""; backgroundDialog = true }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Save Background Log") }
+            Text("OpenIR continuously records background USB and driver activity. Use this if an issue just happened unexpectedly and you can't reliably reproduce it.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
+            OutlinedTextField(
+                backgroundDescription, { backgroundDescription = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
+                label = { Text("Describe what happened (required)") },
+                minLines = 3, maxLines = 6,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            )
+            Button({
+                val desc = backgroundDescription
+                state.scope.launch {
+                    val header = captureHeader(state)
+                    val outcome = withContext(Dispatchers.Default) { OpenIrLogger.saveBackground(desc, header) }
+                    state.toast = when (outcome) {
+                        is SaveOutcome.Saved -> { backgroundDescription = ""; "Saved ${outcome.fileName}" }
+                        is SaveOutcome.Failed -> outcome.message
+                        else -> null
+                    }
+                    refresh()
+                }
+            }, Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = backgroundDescription.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Background Log") }
         }
     }
 
@@ -225,40 +220,6 @@ fun DiagnosticsLogsPanel(state: StudioState) {
             dismissButton = { TextButton({ OpenIrLogger.discardPending(); description = ""; state.toast = "Log discarded" }, shape = RoundedCornerShape(2.dp)) { Text("Discard") } },
         )
     }
-
-    if (backgroundDialog) AlertDialog(
-        onDismissRequest = { backgroundDialog = false }, shape = RoundedCornerShape(4.dp),
-        title = { Text("Save Background Log") },
-        text = {
-            Column {
-                Text("The last ${OpenIrLogger.RING_CAPACITY} events OpenIR recorded in the background. Describe what you noticed, then save it to Saved Logs.", fontSize = 12.sp, color = sub)
-                OutlinedTextField(
-                    backgroundDescription, { backgroundDescription = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                    label = { Text("Description (required to save)") },
-                    placeholder = { Text("Describe what you noticed...") }, minLines = 2, maxLines = 5,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                )
-            }
-        },
-        confirmButton = {
-            Row {
-                TextButton({
-                    clipboard.setText(AnnotatedString(OpenIrLogger.backgroundReportText(backgroundDescription, captureHeader(state))))
-                    state.toast = "Copied. Paste it into Claude"; backgroundDialog = false
-                }, shape = RoundedCornerShape(2.dp)) { Text("Quick Copy") }
-                TextButton({
-                    val desc = backgroundDescription; backgroundDialog = false
-                    state.scope.launch {
-                        val header = captureHeader(state)
-                        val outcome = withContext(Dispatchers.Default) { OpenIrLogger.saveBackground(desc, header) }
-                        state.toast = when (outcome) { is SaveOutcome.Saved -> "Saved ${outcome.fileName}"; is SaveOutcome.Failed -> outcome.message; else -> null }
-                        refresh()
-                    }
-                }, enabled = backgroundDescription.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Log") }
-            }
-        },
-        dismissButton = { TextButton({ backgroundDialog = false }, shape = RoundedCornerShape(2.dp)) { Text("Cancel") } },
-    )
 
     deleteTarget?.let { t ->
         AlertDialog(
