@@ -44,5 +44,8 @@ object AndroidServices {
         logStore = logStore,
         usbInspector = AndroidUsbInspector(activity.applicationContext),
         multiWindow = multiWindow,
+        alertSound = { runCatching { tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 200) } },
     )
+
+    private val tone by lazy { android.media.ToneGenerator(android.media.AudioManager.STREAM_ALARM, 70) }
 }

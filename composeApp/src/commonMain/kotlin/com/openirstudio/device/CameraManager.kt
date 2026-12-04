@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 
 sealed interface CameraStatus {
     val profile: CameraDeviceProfile?
@@ -25,19 +26,39 @@ sealed interface CameraStatus {
     data class Live(override val profile: CameraDeviceProfile) : CameraStatus
 }
 
+private class DeliveryClock {
+    @Volatile private var mark = TimeSource.Monotonic.markNow()
+    fun touch() { mark = TimeSource.Monotonic.markNow() }
+    fun sinceMs() = mark.elapsedNow().inWholeMilliseconds
+}
+
 private const val TAG = "Camera"
+const val DEFAULT_WATCHDOG_TIMEOUT_MS = 3_000L
+private const val WATCHDOG_POLL_MS = 250L
 
 /**
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
  * hands genuine frames to the UI through a lock-free [TripleBuffer].
  */
-class CameraManager(private val usb: UsbTransport, private val registry: CameraDriverRegistry = CameraDriverRegistry.Default) {
+class CameraManager(
+    private val usb: UsbTransport,
+    private val registry: CameraDriverRegistry = CameraDriverRegistry.Default,
+    /** A streaming camera that delivers no frame for this long is considered hung and its stream is reset. */
+    private val watchdogTimeoutMs: Long = DEFAULT_WATCHDOG_TIMEOUT_MS,
+) {
     val frames = TripleBuffer<ThermalFrame>()
     private val _status = MutableStateFlow<CameraStatus>(CameraStatus.Starting)
     val status: StateFlow<CameraStatus> = _status
     private val _lastError = MutableStateFlow<String?>(null)
     /** Most recent connection / stream failure (cleared when a stream starts); shown in Diagnostics. */
     val lastError: StateFlow<String?> = _lastError
+
+    private val _unrecognized = MutableStateFlow<List<UsbDeviceDescriptor>>(emptyList())
+    /** Attached video / imaging / vendor-specific USB devices that no registered driver recognises (drives the Settings notice). */
+    val unrecognizedDevices: StateFlow<List<UsbDeviceDescriptor>> = _unrecognized
+    private val _watchdogResets = MutableStateFlow(0)
+    /** How many times the stream watchdog has reset a hung camera since start (diagnostics / tests). */
+    val watchdogResets: StateFlow<Int> = _watchdogResets
 
     private val _details = MutableStateFlow<ConnectedCameraDetails?>(null)
     /**
@@ -63,16 +84,29 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
         DiagnosticLogger.i(TAG, "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "")
-        try { driver?.setGain(gain) }
+        try { driver?.takeIf { it.capabilities.gainSwitching && gain in it.profile.gainModes }?.setGain(gain) }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "Gain command failed", e) }
     }
 
     suspend fun triggerShutter() {
         DiagnosticLogger.i(TAG, "NUC shutter command" + if (driver == null) " (ignored, no active driver)" else "")
-        try { driver?.triggerShutter() }
+        try { driver?.takeIf { it.capabilities.manualShutter }?.triggerShutter() }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) { DiagnosticLogger.e(TAG, "NUC shutter command failed", e) }
+    }
+
+    /** Pushes the emissivity to the camera's own register, only if this camera has one. Returns whether it was sent. */
+    suspend fun setHardwareEmissivity(emissivity: Double): Boolean = sendIfSupported("Hardware emissivity", { it.hardwareEmissivity }) { it.setHardwareEmissivity(emissivity) }
+
+    /** Pushes a temperature offset (deg C) to the camera's own register, only if this camera has one. Returns whether it was sent. */
+    suspend fun setHardwareOffset(offsetC: Double): Boolean = sendIfSupported("Hardware offset", { it.hardwareOffset }) { it.setHardwareOffset(offsetC) }
+
+    private suspend fun sendIfSupported(what: String, supported: (CameraCapabilities) -> Boolean, send: suspend (ThermalCameraDriver) -> Unit): Boolean {
+        val d = driver?.takeIf { supported(it.capabilities) } ?: return false
+        return try { send(d); true }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { DiagnosticLogger.e(TAG, "$what command failed", e); false }
     }
 
     /** User override of Demo Mode for the current plug state. Null = automatic (on only while no camera is attached). */
@@ -93,7 +127,13 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
 
     private fun findCamera(): UsbDeviceDescriptor? {
         val found = try {
-            usb.listDevices().firstOrNull { registry.profileFor(it.vendorId, it.productId) != null }
+            val all = usb.listDevices()
+            val unknown = all.filter { registry.profileFor(it.vendorId, it.productId) == null && it.looksLikeImagingDevice }
+            if (unknown.map { it.vidPid } != _unrecognized.value.map { it.vidPid }) {
+                unknown.filter { n -> _unrecognized.value.none { it.vidPid == n.vidPid } }.forEach { DiagnosticLogger.i(TAG, "Unrecognized USB imaging device attached: ${it.vidPid} (${it.displayName}); no driver registered") }
+                _unrecognized.value = unknown
+            }
+            all.firstOrNull { registry.profileFor(it.vendorId, it.productId) != null }
                 .also { scanFailing = false }
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
@@ -167,16 +207,14 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
         val d = registry.createDriver(profile, conn) // fresh driver per plug-in / swap: no state leaks between cameras
         var streaming = false
         try {
-            withContext(Dispatchers.IO) { d.open(); d.setGain(requestedGain) }
+            withContext(Dispatchers.IO) { d.open(); if (d.capabilities.gainSwitching) d.setGain(requestedGain) }
             driver = d
             _details.value = d.describe(CameraConnectionState.STREAMING)
             _status.value = CameraStatus.Live(profile)
             _lastError.value = null
             streaming = true
             DiagnosticLogger.i(TAG, "Stream started (${profile.width}x${profile.height} @ ${profile.nativeFps} Hz, gain $requestedGain)")
-            withContext(Dispatchers.IO) {
-                while (isActive && demoOverride != true) { d.readFrame()?.let { frames.publish(it) } }
-            }
+            streamWithWatchdog(d)
             DiagnosticLogger.i(TAG, "Stream stopped: Demo Mode switched on")
         } catch (e: CancellationException) { if (streaming) DiagnosticLogger.i(TAG, "Stream stopped: app closing"); throw e
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
@@ -185,9 +223,38 @@ class CameraManager(private val usb: UsbTransport, private val registry: CameraD
         } finally { driver = null; d.close(); _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
     }
 
+    /**
+     * Reads frames on a dedicated I/O coroutine while a watchdog watches the delivery clock. If no genuine frame arrives for
+     * [watchdogTimeoutMs] (USB glitch, loose OTG cable) the driver is closed, which makes the blocked read fail; the failure
+     * unwinds into [supervise], which re-opens the camera with a fresh driver. The UI keeps the last frame, its markers and
+     * every setting, and only sees status Connecting -> Live again.
+     */
+    private suspend fun streamWithWatchdog(d: ThermalCameraDriver) = coroutineScope {
+        val lastFrame = DeliveryClock()
+        val reader = launch(Dispatchers.IO) {
+            while (isActive && demoOverride != true) { d.readFrame()?.let { frames.publish(it); lastFrame.touch() } }
+        }
+        val dog = launch {
+            while (isActive && reader.isActive) {
+                delay(WATCHDOG_POLL_MS)
+                val stalled = lastFrame.sinceMs()
+                if (stalled > watchdogTimeoutMs && reader.isActive) {
+                    _watchdogResets.value += 1
+                    DiagnosticLogger.w(TAG, "Watchdog: no frame for $stalled ms; resetting the camera stream")
+                    _lastError.value = "Stream stalled for ${stalled / 1000.0} s; reset automatically"
+                    runCatching { d.close() }      // unblocks a hung USB read
+                    reader.cancel()
+                    throw UsbIoException("Camera stream stalled")
+                }
+            }
+        }
+        reader.join()
+        dog.cancel()
+    }
+
     private suspend fun runDemo(reconnecting: Boolean) = coroutineScope {
         val demo = DemoCameraDriver()
-        demo.open(); demo.setGain(requestedGain)
+        demo.open(); if (demo.capabilities.gainSwitching) demo.setGain(requestedGain)
         driver = demo
         DiagnosticLogger.i(TAG, "Demo Mode started" + if (reconnecting) " (camera lost, reconnecting)" else "")
         _status.value = CameraStatus.Demo(reconnecting && demoOverride == null)

@@ -193,7 +193,7 @@ fun buildUsbReport(
     devices.forEach { d ->
         val p = matchedProfile(d)
         if (p != null) {
-            appendLine("${d.vidPid}: matches ${p.displayName} (${p.width}x${p.height} @ ${p.nativeFps} Hz, gains ${p.gainModes.joinToString { it.label }}, shutter=${p.supportsShutter})")
+            appendLine("${d.vidPid}: matches ${p.displayName} (${p.width}x${p.height} @ ${p.nativeFps} Hz, gains ${p.gainModes.joinToString { it.label }}, shutter=${p.capabilities.manualShutter})")
         } else {
             val bulkIn = d.allInterfaces.flatMap { itf -> itf.endpoints.filter { it.directionIn && it.type == "BULK" }.map { itf.id to it } }
             val video = d.allInterfaces.any { it.interfaceClass == CLASS_VIDEO }
@@ -204,3 +204,23 @@ fun buildUsbReport(
         }
     }
 }
+
+/**
+ * Compact report for a USB imaging device that no registered driver recognises, so its protocol can be captured easily.
+ * Contains no serial number and no personal data. [environment] is the standard log header.
+ */
+fun buildUnknownDeviceReport(device: com.openirstudio.device.UsbDeviceDescriptor, environment: List<String>, registered: List<CameraDeviceProfile>): String = buildString {
+    environment.forEach { appendLine(it) }
+    appendLine()
+    appendLine("=== Unrecognized USB imaging device ===")
+    appendLine("VID:PID ${device.vidPid}")
+    appendLine("Name: ${device.displayName}")
+    appendLine("Interface classes: " + if (device.interfaceClasses.isEmpty()) "unknown" else device.interfaceClasses.sorted().joinToString { hex2(it) + classLabel(it) })
+    appendLine("OpenIR match: none (no driver in CameraDriverRegistry matches this VID:PID)")
+    appendLine("Registered cameras: " + registered.joinToString { "${it.displayName} ${hex4(it.vendorId)}:${hex4(it.productId)}" })
+    appendLine()
+    appendLine("A new camera needs its own ThermalCameraDriver + CameraDeviceProfile (sensor size, frame rate, raw-to-Celsius equation).")
+    appendLine("Please also attach the full report from Settings > Diagnostics > USB IR Camera Info and the camera's make and model.")
+}
+
+private fun classLabel(c: Int) = when (c) { 0x06 -> " (still image)"; 0x0E -> " (video)"; 0xFF -> " (vendor specific)"; else -> "" }

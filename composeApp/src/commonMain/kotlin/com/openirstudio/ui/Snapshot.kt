@@ -48,11 +48,29 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
         val oir = OirFile.encode(rf.profile, rf.gain, rf.raw)
         state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir, s.separateFolders)
     }
+    if (res is SaveResult.Saved && s.saveRadiometricJson) {
+        // Full Celsius matrix + camera / emissivity metadata (the displayed frame, user calibration and environment applied).
+        val json = withContext(Dispatchers.Default) { radiometricJson(state, a) }
+        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name${com.openirstudio.core.RadiometricSidecar.SUFFIX}", "application/json", json.encodeToByteArray(), s.separateFolders)
+    }
     if (res is SaveResult.Saved) {
         state.filesVersion++
         if (s.promptRename) state.promptRenameFor("$name.png")
     }
     return res
+}
+
+/** Builds the `.radiometric.json` sidecar for the frame in [a]. */
+internal fun radiometricJson(state: StudioState, a: FrameAnalysis): String {
+    val f = a.frame; val p = f.profile; val s = state.settings
+    val cal = s.calibration(p.id, f.gain); val env = s.environment
+    val celsius = DoubleArray(f.raw.size) { state.celsius(f.raw[it]) }
+    val info = com.openirstudio.core.RadiometricSidecar.Info(
+        p.id, p.displayName, p.manufacturer, p.vendorId, p.productId, f.gain.label, p.width, p.height, s.orientation,
+        env.emissivity, env.reflectedC, env.distanceM, env.humidityPct, cal.slope, cal.offsetC,
+        com.openirstudio.AppInfo.VERSION, Clock.System.now().toString(),
+    )
+    return com.openirstudio.core.RadiometricSidecar.encode(info, celsius)
 }
 
 internal fun renderSnapshot(
@@ -77,7 +95,11 @@ internal fun renderSnapshotSized(
         if (overlays) {
             val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot && s.showSpots, s.showColdSpot && s.showSpots, s.showAverage, unitPx)
             drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
-            if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::spotCelsius, state.spotEmissivity, measurer) }
+            val whole = Rect(Offset.Zero, Size(w.toFloat(), h.toFloat()))
+            val two = s.spot2Enabled
+            if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, whole, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null) }
+            if (s.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, whole, style, state::celsius, s.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
+                suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openirstudio.core.SpotDelta.format(s.unit, d, s.decimals) }) }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
                 drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)

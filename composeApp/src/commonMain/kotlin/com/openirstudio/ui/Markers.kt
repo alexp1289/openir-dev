@@ -91,21 +91,25 @@ fun DrawScope.drawScaleBar(rect: Rect, palette: Palette, inverted: Boolean, topT
 }
 
 private val CustomColor = Color(0xFF00E5FF)
+/** Second spot S2 (magenta so it never reads as S1). */
+val Spot2Color = Color(0xFFFF4DFF)
 
 /** Draws the single custom spot (cyan target + live temperature pill) at normalised [spot] inside [dst]. */
 fun DrawScope.drawCustomSpot(
     a: FrameAnalysis, spot: Offset, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, emissivity: Double, measurer: TextMeasurer,
+    /** Label prefix ("S1" / "S2") and colour; [suffix] is appended to the temperature (e.g. the dT readout). */
+    tag: String? = null, color: Color = CustomColor, suffix: String? = null,
 ): Rect? {
     val w = a.frame.profile.width; val h = a.frame.profile.height
     val x = (spot.x * w).toInt().coerceIn(0, w - 1); val y = (spot.y * h).toInt().coerceIn(0, h - 1)
     val p = Offset(dst.left + spot.x.coerceIn(0f, 1f) * dst.width, dst.top + spot.y.coerceIn(0f, 1f) * dst.height)
     val r = 8f * style.px; val gap = 3f * style.px; val arm = 5f * style.px
-    for ((c, wd) in listOf(Color.Black to 4f, CustomColor to 2f)) {
+    for ((c, wd) in listOf(Color.Black to 4f, color to 2f)) {
         drawCircle(c, r, p, style = Stroke(wd * style.px))
         for (d in listOf(Offset(1f, 0f), Offset(-1f, 0f), Offset(0f, 1f), Offset(0f, -1f)))
             drawLine(c, p + d * (r + gap - arm), p + d * (r + gap + arm), wd * style.px)
     }
-    val text = style.unit.format(celsius(a.frame.raw[y * w + x]), style.decimals) +
+    val text = (if (tag != null) "$tag " else "") + style.unit.format(celsius(a.frame.raw[y * w + x]), style.decimals) + (if (suffix != null) " · $suffix" else "") +
         if (kotlin.math.abs(emissivity - com.openirstudio.core.Environment.FACTORY_EMISSIVITY) < 0.005) "" else " · " + com.openirstudio.core.SurfaceFinish.shortLabel(emissivity)
     val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((13f * style.px / density) * fontScale).sp))
     val padX = 5f * style.px; val padY = 2f * style.px
@@ -117,7 +121,7 @@ fun DrawScope.drawCustomSpot(
     bx = bx.coerceAtLeast(dst.left)
     val by = (p.y - bh / 2).coerceIn(dst.top, (dst.bottom - bh).coerceAtLeast(dst.top))
     drawRoundRect(Color.Black.copy(alpha = 0.65f), Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px))
-    drawRoundRect(CustomColor, Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px), style = Stroke(1f * style.px))
+    drawRoundRect(color, Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px), style = Stroke(1f * style.px))
     drawText(layout, topLeft = Offset(bx + padX, by + padY))
     return Rect(Offset(bx, by), Size(bw, bh))
 }

@@ -23,7 +23,8 @@ class CameraDeviceProfile(
     val height: Int,
     val nativeFps: Int,
     val gainModes: List<GainMode>,
-    val supportsShutter: Boolean,
+    /** Optional hardware features; shared code gates controls and commands on this, never on the camera model. */
+    val capabilities: CameraCapabilities,
     val isSimulated: Boolean,
     /** Camera-initiated automatic NUC period, if the sensor does one on its own. */
     val autoNucIntervalSeconds: Int?,
@@ -32,7 +33,11 @@ class CameraDeviceProfile(
     /** Decoded factory radiometric equation (raw 16-bit word -> deg C), before any user calibration. */
     private val factoryRawToCelsius: (raw: Int, gain: GainMode) -> Double,
 ) {
-    init { require(width > 0 && height > 0 && nativeFps > 0) { "Invalid sensor geometry for $id" } }
+    init {
+        require(width > 0 && height > 0 && nativeFps > 0) { "Invalid sensor geometry for $id" }
+        require(gainModes.isNotEmpty()) { "$id must declare at least one gain mode" }
+        require(!capabilities.gainSwitching || gainModes.size > 1) { "$id claims gain switching with a single gain mode" }
+    }
 
     val frameIntervalMs: Long get() = 1000L / nativeFps
     val pixelCount: Int get() = width * height
@@ -42,12 +47,30 @@ class CameraDeviceProfile(
     fun rangeCelsius(gain: GainMode) = if (gain == GainMode.HIGH) highGainRange else lowGainRange
 
     fun rawToCelsius(raw: Int, gain: GainMode): Double = factoryRawToCelsius(raw, gain)
+
+    /**
+     * Same camera with width and height swapped: the profile of a frame the core has rotated by 90 / 270 degrees.
+     * The id, ranges and equation are unchanged, so calibration and settings stay keyed to the real camera.
+     */
+    fun transposed(): CameraDeviceProfile = CameraDeviceProfile(
+        id, displayName, manufacturer, driverName, protocolName, vendorId, productId, height, width, nativeFps,
+        gainModes, capabilities, isSimulated, autoNucIntervalSeconds, highGainRange, lowGainRange, factoryRawToCelsius,
+    )
 }
 
-/** One genuine sensor frame. [raw] is the unscaled native 16-bit radiometric matrix (row-major, width*height). */
+/**
+ * The driver-to-core boundary: one genuine sensor frame in the sensor's native pixel grid.
+ *
+ * Everything vendor-specific (packet framing, endianness, word unpacking, the factory raw -> deg C equation) happens inside the
+ * camera's driver module. The core only sees [raw] (the unscaled native 16-bit radiometric matrix, row-major, width*height, treated
+ * as opaque monotonic sensor counts) and [celsius], the same matrix converted by the profile's own factory equation.
+ */
 class ThermalFrame(
     val profile: CameraDeviceProfile,
     val gain: GainMode,
     val raw: IntArray,
     val serial: Long,
-)
+) {
+    /** Factory-calibrated temperature of every pixel in deg C (before any user calibration), same layout as [raw]. */
+    val celsius: FloatArray by lazy(LazyThreadSafetyMode.NONE) { FloatArray(raw.size) { profile.rawToCelsius(raw[it], gain).toFloat() } }
+}

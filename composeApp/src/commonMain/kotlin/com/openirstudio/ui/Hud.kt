@@ -118,12 +118,13 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         is CameraStatus.Connecting -> Text("Connecting to ${st.profile.displayName}…", fontSize = 14.sp)
                         CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
+                    state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openirstudio.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SurfaceChip(state, hud)
-                        StatusChip("Flip 180°", s.flip180) { state.setFlip(!s.flip180) }
+                        StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
                     }
                 }
             }
@@ -151,8 +152,8 @@ fun Hud(state: StudioState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
             Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
-            Action("NUC", false, prof?.supportsShutter == true) { state.triggerShutter() },
-            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof != null && prof.gainModes.size > 1) { state.setGain(!s.gainHigh) },
+            Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
+            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
             Action("Files", false, true, onOpenFiles),
             Action("Settings", false, true, onOpenSettings),

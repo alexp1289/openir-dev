@@ -1,7 +1,23 @@
 package com.openirstudio.device
 
 /** Platform-neutral description of an attached USB device. [handle] is opaque to common code. */
-class UsbDeviceDescriptor(val vendorId: Int, val productId: Int, val name: String, val handle: Any?)
+class UsbDeviceDescriptor(
+    val vendorId: Int, val productId: Int, val name: String, val handle: Any?,
+    /** USB interface classes the device exposes (e.g. 0x0E video, 0x06 still image, 0xFF vendor); empty when the platform can't tell cheaply. */
+    val interfaceClasses: Set<Int> = emptySet(),
+    val productName: String? = null,
+    val manufacturerName: String? = null,
+) {
+    /** Video, still-image or vendor-specific interface: what an unsupported thermal / imaging camera looks like. */
+    val looksLikeImagingDevice: Boolean get() = interfaceClasses.any { it == CLASS_VIDEO || it == CLASS_IMAGE || it == CLASS_VENDOR }
+    val vidPid: String get() = "${hex4(vendorId)}:${hex4(productId)}"
+    val displayName: String get() = listOfNotNull(productName?.takeIf { it.isNotBlank() }, manufacturerName?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { "Unnamed USB device" }
+
+    companion object {
+        const val CLASS_IMAGE = 0x06; const val CLASS_VIDEO = 0x0E; const val CLASS_VENDOR = 0xFF
+        private fun hex4(v: Int) = (v and 0xFFFF).toString(16).uppercase().padStart(4, '0')
+    }
+}
 
 /** Raw USB access, implemented by usb4java (desktop) and Android UsbManager. */
 interface UsbTransport {

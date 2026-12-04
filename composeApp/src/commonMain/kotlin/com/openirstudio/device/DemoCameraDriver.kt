@@ -17,7 +17,7 @@ val DemoProfile = CameraDeviceProfile(
     id = "demo", displayName = "Demo Mode (simulated)", manufacturer = "OpenIR",
     driverName = "Built-in demo driver", protocolName = "Simulated (no USB)",
     vendorId = 0, productId = 0, width = 256, height = 192, nativeFps = DEMO_FPS,
-    gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = true,
+    gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true), isSimulated = true,
     autoNucIntervalSeconds = DEMO_NUC_SECONDS,
     highGainRange = -20.0..150.0, lowGainRange = 0.0..550.0,
     factoryRawToCelsius = { raw, _ -> raw / 64.0 - 273.15 },

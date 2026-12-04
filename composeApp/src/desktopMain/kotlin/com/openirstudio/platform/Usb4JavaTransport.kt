@@ -30,9 +30,20 @@ class Usb4JavaTransport : UsbTransport {
             return list.mapNotNull { dev: Device ->
                 val d = DeviceDescriptor()
                 if (LibUsb.getDeviceDescriptor(dev, d) != 0) null
-                else UsbDeviceDescriptor(d.idVendor().toInt() and 0xFFFF, d.idProduct().toInt() and 0xFFFF, "USB device", null)
+                else UsbDeviceDescriptor(d.idVendor().toInt() and 0xFFFF, d.idProduct().toInt() and 0xFFFF, "USB device", null, interfaceClasses(dev, d))
             }
         } finally { LibUsb.freeDeviceList(list, true) }
+    }
+
+    /** Interface classes of the active configuration (read from the OS descriptor cache; no device open). Empty if unreadable. */
+    private fun interfaceClasses(dev: Device, d: DeviceDescriptor): Set<Int> {
+        val out = mutableSetOf(d.bDeviceClass().toInt() and 0xFF)
+        val cfg = ConfigDescriptor()
+        if (LibUsb.getActiveConfigDescriptor(dev, cfg) == 0) {
+            try { for (itf in cfg.iface()) for (alt in itf.altsetting()) out += alt.bInterfaceClass().toInt() and 0xFF }
+            finally { LibUsb.freeConfigDescriptor(cfg) }
+        }
+        return out
     }
 
     override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? {

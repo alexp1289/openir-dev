@@ -116,7 +116,7 @@ object ThermalMasterProfiles {
         id = id, displayName = name, manufacturer = "Thermal Master",
         driverName = "Thermal Master driver", protocolName = "Raw radiometric USB stream (vendor control + bulk)",
         vendorId = P.VENDOR_ID, productId = pid, width = w, height = h, nativeFps = P.NATIVE_FPS,
-        gainModes = listOf(GainMode.HIGH, GainMode.LOW), supportsShutter = true, isSimulated = false,
+        gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true), isSimulated = false,
         autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
         highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
         factoryRawToCelsius = { raw, _ -> P.rawToCelsius(raw) },

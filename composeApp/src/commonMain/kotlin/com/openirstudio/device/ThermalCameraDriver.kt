@@ -7,6 +7,9 @@ package com.openirstudio.device
 interface ThermalCameraDriver {
     val profile: CameraDeviceProfile
 
+    /** Optional hardware features of this camera; the UI and [CameraManager] never call an unsupported command. */
+    val capabilities: CameraCapabilities get() = profile.capabilities
+
     /** Runs the camera start sequence. Throws on failure. */
     suspend fun open()
 
@@ -18,6 +21,12 @@ interface ThermalCameraDriver {
 
     suspend fun setGain(gain: GainMode)
     suspend fun triggerShutter()
+
+    /** Writes the camera's own emissivity register. Called only when [CameraCapabilities.hardwareEmissivity] is true. */
+    suspend fun setHardwareEmissivity(emissivity: Double) {}
+
+    /** Writes the camera's own temperature-offset register (deg C). Called only when [CameraCapabilities.hardwareOffset] is true. */
+    suspend fun setHardwareOffset(offsetC: Double) {}
     fun close()
 
     /**

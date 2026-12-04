@@ -101,7 +101,9 @@ private fun CameraDetailsDialog(d: ConnectedCameraDetails, unit: TempUnit, lastE
                 DetailRow("Aspect ratio", "${d.width}:${d.height}")
                 DetailRow("Frame rate", "${d.nativeFps} Hz (one genuine frame every ${1000 / d.nativeFps} ms)")
                 d.gainRanges.forEach { (g, r) -> DetailRow("${g.label} range", "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}") }
-                DetailRow("NUC shutter", if (d.supportsShutter) "Supported" + (d.autoNucIntervalSeconds?.let { " · camera auto-NUC about every $it s" } ?: "") else "Not available")
+                DetailRow("NUC shutter", if (d.capabilities.manualShutter) "Supported" + (d.autoNucIntervalSeconds?.let { " · camera auto-NUC about every $it s" } ?: "") else "Not available")
+                DetailGroup("Optional hardware features")
+                d.capabilities.summary.forEach { (name, on) -> DetailRow(name, if (on) "Supported" else "Not available") }
                 if (d.extras.isNotEmpty()) {
                     DetailGroup("Reported by camera")
                     d.extras.forEach { (k, v) -> DetailRow(k, v) }

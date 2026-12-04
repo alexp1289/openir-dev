@@ -93,15 +93,28 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudContr
                 DiagnosticLogger.i("UI", "Thermal tap at (${p.x.toInt()}, ${p.y.toInt()}) -> normalized (${fmt2(nx)}, ${fmt2(ny)})")
                 if (!settings.showSpots && !secondary) settings.showSpots = true
                 val cur = state.customSpot
-                if (secondary) { state.dismissCustomSpot(); DiagnosticLogger.i("Spot", "Custom spot dismissed (right-click)"); return@awaitEachGesture }
+                val cur2 = state.customSpot2
+                val two = settings.spot2Enabled
+                fun at(o: Offset) = Offset(pl.dst.left + o.x * pl.dst.width, pl.dst.top + o.y * pl.dst.height)
+                if (secondary) { state.dismissCustomSpot(); state.dismissSpot2(); DiagnosticLogger.i("Spot", "Custom spots dismissed (right-click)"); return@awaitEachGesture }
                 if (cur != null && pillHolder[0]?.inflate(4f * density)?.contains(p) == true) {
                     state.surfacePicker = SurfaceTarget.SPOT
                     DiagnosticLogger.i("Spot", "S1 surface picker opened (tap on temperature pill)")
                     return@awaitEachGesture
                 }
-                if (cur != null) {
-                    val cp = Offset(pl.dst.left + cur.x * pl.dst.width, pl.dst.top + cur.y * pl.dst.height)
-                    if ((cp - p).getDistance() <= 28f * density) { state.dismissCustomSpot(); DiagnosticLogger.i("Spot", "Custom spot dismissed (tap on marker)"); return@awaitEachGesture }
+                if (cur != null && (at(cur) - p).getDistance() <= 28f * density) { state.dismissCustomSpot(); DiagnosticLogger.i("Spot", "Custom spot dismissed (tap on marker)"); return@awaitEachGesture }
+                if (two && cur2 != null && (at(cur2) - p).getDistance() <= 28f * density) { state.dismissSpot2(); DiagnosticLogger.i("Spot", "S2 dismissed (tap on marker)"); return@awaitEachGesture }
+                if (two) {
+                    // First tap places S1, the second places S2; afterwards a tap moves whichever spot is closer.
+                    val target = Offset(nx, ny)
+                    when {
+                        cur == null -> state.placeCustomSpot(target)
+                        cur2 == null -> state.placeSpot2(target)
+                        (at(cur2) - p).getDistance() < (at(cur) - p).getDistance() -> state.placeSpot2(target)
+                        else -> state.placeCustomSpot(target)
+                    }
+                    DiagnosticLogger.i("Spot", "Spot placed/moved at normalized (${fmt2(nx)}, ${fmt2(ny)}) with S2 enabled")
+                    return@awaitEachGesture
                 }
                 // Frame is already flip-corrected, so displayed position maps straight to normalised frame space.
                 state.placeCustomSpot(Offset(nx, ny))
@@ -119,7 +132,10 @@ fun ThermalView(state: StudioState, modifier: Modifier = Modifier, hud: HudContr
             rightReserve = reservePx)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
         pillHolder[0] = null
-        if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::spotCelsius, state.spotEmissivity, measurer)?.let { pillHolder[0] = it } }
+        val two = settings.spot2Enabled
+        if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null)?.let { pillHolder[0] = it } }
+        if (settings.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
+            suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openirstudio.core.SpotDelta.format(settings.unit, d, settings.decimals) }) }
     }
 }
 
