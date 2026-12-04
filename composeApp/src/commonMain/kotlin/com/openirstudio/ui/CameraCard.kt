@@ -68,9 +68,51 @@ fun cameraHeadline(d: ConnectedCameraDetails?, demoMode: Boolean): CameraHeadlin
     )
 }
 
+/**
+ * Dot + wording for USB IR Camera Info. Green only while a supported camera is streaming; amber for any attached device
+ * that is not (waiting for permission, connecting, supported but idle, or unrecognized and ready for inspection); red when none.
+ * [streaming] is the physical camera's live details (null when none streams).
+ */
+fun usbInfoStatus(devices: List<com.openirstudio.diag.UsbDeviceInfo>, streaming: ConnectedCameraDetails?, permissionPrompt: Boolean): Pair<CameraDot, CameraHeadline> {
+    if (devices.isEmpty()) return CameraDot.DISCONNECTED to CameraHeadline("No USB IR Camera Detected", "Connect your thermal camera and check your OTG adapter or cable.")
+    val live = streaming?.takeIf { it.connectionState == CameraConnectionState.STREAMING }
+        ?.let { s -> devices.firstOrNull { it.vendorId == s.vendorId && it.productId == s.productId } }
+    if (live != null) return CameraDot.CONNECTED to CameraHeadline("Supported Camera Connected", "${streaming!!.modelName} · streaming · ${live.vidPid}")
+    val waiting = if (permissionPrompt) devices.firstOrNull { !it.hasPermission } else null
+    if (waiting != null) return CameraDot.CHECKING to CameraHeadline("Waiting for USB Permission", "${waiting.title} detected · grant USB permission to read its descriptors.")
+    val known = devices.firstOrNull { com.openirstudio.diag.matchedProfile(it) != null }
+    if (known != null) return CameraDot.CHECKING to CameraHeadline("Camera Detected", "${known.title} (${com.openirstudio.diag.matchBadge(known)}) · not streaming yet.")
+    val first = devices.first()
+    return CameraDot.CHECKING to CameraHeadline("Unrecognized USB Device Detected", "${first.title} · ${first.vidPid} · ready for descriptor inspection.")
+}
+
 private val DotGreen = Color(0xFF388E3C)
 private val DotAmber = Color(0xFFF57C00)
 private val DotRed = Color(0xFFD32F2F)
+
+/**
+ * The shared 3-state status card (red / amber / green dot on a rounded card) used at the top of Settings and of
+ * USB IR Camera Info, so both screens look and behave identically.
+ */
+@Composable
+fun CameraStatusCard(dot: CameraDot, title: String, subtitle: String, note: String? = null, trailing: String? = null, onClick: (() -> Unit)? = null) {
+    Surface(
+        Modifier.fillMaxWidth().padding(top = 8.dp).clickable(enabled = onClick != null) { onClick?.invoke() },
+        shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            val color = when (dot) { CameraDot.CONNECTED -> DotGreen; CameraDot.CHECKING -> DotAmber; CameraDot.DISCONNECTED -> DotRed }
+            Box(Modifier.size(12.dp).background(color, CircleShape))
+            Spacer(Modifier.size(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (note != null) Text(note, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            }
+            if (trailing != null) Text(trailing, fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
 
 /**
  * Status card at the very top of Settings. Everything shown is read from [com.openirstudio.device.CameraManager.cameraDetails],
@@ -84,24 +126,13 @@ fun ConnectedCameraCard(state: StudioState) {
     var open by remember { mutableStateOf(false) }
     val d = details
     val unit = state.settings.unit
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        Modifier.fillMaxWidth().padding(top = 8.dp).clickable(enabled = d != null) { open = true },
-        shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            val dot = when (cameraDot(d?.connectionState)) { CameraDot.CONNECTED -> DotGreen; CameraDot.CHECKING -> DotAmber; CameraDot.DISCONNECTED -> DotRed }
-            Box(Modifier.size(12.dp).background(dot, CircleShape))
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                val h = cameraHeadline(d, demoMode)
-                Text(h.title, style = MaterialTheme.typography.titleMedium)
-                Text(h.subtitle, fontSize = 12.sp, color = muted)
-                if (d != null && d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) Text("Last error: $lastError", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
-            }
-            if (d != null) Text("Details ›", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
-        }
-    }
+    val h = cameraHeadline(d, demoMode)
+    CameraStatusCard(
+        dot = cameraDot(d?.connectionState), title = h.title, subtitle = h.subtitle,
+        note = if (d != null && d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) "Last error: $lastError" else null,
+        trailing = if (d != null) "Details ›" else null,
+        onClick = if (d != null) ({ open = true }) else null,
+    )
     if (open && d != null) CameraDetailsDialog(d, unit, lastError) { open = false }
 }
 
