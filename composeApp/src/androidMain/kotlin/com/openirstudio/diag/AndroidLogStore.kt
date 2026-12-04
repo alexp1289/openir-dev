@@ -83,10 +83,8 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         add(FileDir(File(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
     }
 
-    override fun describeLocation() = dirs().first().label()
-
     // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
-    override fun describeReportLocation(): String = describeLocation()
+    override fun describeReportLocation(): String = dirs().first().label()
 
     override fun prepareFolders() {
         dirs().forEach { d -> ReportCategory.entries.forEach { c -> runCatching { d.ensure(c.dir) } } }
