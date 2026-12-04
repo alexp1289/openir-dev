@@ -23,7 +23,6 @@ jobs:
       - name: Full build + tests
         run: ./gradlew build --stacktrace
       - uses: actions/upload-artifact@v4
-        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-android-apk
           path: composeApp/build/outputs/apk/debug/*.apk
@@ -55,7 +54,6 @@ jobs:
           chmod +x appimagetool
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir OpenIR-x86_64.AppImage
       - uses: actions/upload-artifact@v4
-        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-linux
           path: |
@@ -76,7 +74,6 @@ jobs:
         run: ./gradlew -Popenir.android=false build :composeApp:packageExe :composeApp:packageMsi --stacktrace
         shell: bash
       - uses: actions/upload-artifact@v4
-        continue-on-error: true # a transient Actions storage-quota lag must not fail the build
         with:
           name: OpenIR-windows
           path: |
