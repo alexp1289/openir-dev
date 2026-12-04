@@ -49,7 +49,7 @@ Touch: tap or drag = place / move S1, long-press = remove S1, any touch wakes th
 ### Notes and limits
 - **Android All Files Access** (`MANAGE_EXTERNAL_STORAGE`) is meant for personal / sideloaded builds; Google Play restricts it.
 - **Windows wdi-simple.exe** is not committed. Put it in `packaging/resources/windows/` before packaging and it is bundled automatically; without it the helper shows Zadig guidance.
-- The FFmpeg natives that ship with JavaCV are GPL-licensed builds (x264); they are bundled in desktop packages only.
+- Desktop video uses the LGPL-only FFmpeg build with OpenH264 (H.264, 6 Mbps) and falls back to Motion-JPEG if OpenH264 is unavailable; no GPL code is bundled. See `THIRD_PARTY_NOTICES.md`.
 - The webcam overlay, Windows driver helper and Android recorder/camera paths are implemented from the platform APIs and verified by compilation in CI, but have not been tested against real hardware yet.
 
 ## Build
