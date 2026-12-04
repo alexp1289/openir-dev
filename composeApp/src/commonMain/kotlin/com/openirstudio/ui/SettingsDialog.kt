@@ -91,6 +91,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
         Column(Modifier.fillMaxSize()) { // header paints edge-to-edge; content below applies its own insets
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Settings", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
+                LogCapturePill(Modifier.padding(end = 6.dp))
                 // Android relies on the system Back button/gesture; desktop keeps one close button (Esc also works).
                 if (!caps.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }

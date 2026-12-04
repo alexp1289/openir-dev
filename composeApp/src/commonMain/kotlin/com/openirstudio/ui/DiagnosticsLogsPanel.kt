@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,30 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 
 private val RecRed = Color(0xFFD32F2F)
+private val StartGreen = Color(0xFF2E7D32)
+private val EndRed = Color(0xFFC62828)
+
+/** Elapsed ms of the running capture, re-read every second; 0 when idle. */
+@Composable
+internal fun rememberCaptureElapsed(): Long {
+    val cap by OpenIrLogger.captureState.collectAsState()
+    var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
+    LaunchedEffect(cap.active, cap.startedAtMs) { while (cap.active) { now = Clock.System.now().toEpochMilliseconds(); delay(1000) } }
+    return if (cap.active) now - cap.startedAtMs else 0L
+}
+
+/** Compact "● REC MM:SS" pill shown on every screen while a manual log capture is running. Renders nothing otherwise. */
+@Composable
+internal fun LogCapturePill(modifier: Modifier = Modifier) {
+    val cap by OpenIrLogger.captureState.collectAsState()
+    val elapsed = rememberCaptureElapsed()
+    if (!cap.active) return
+    Surface(modifier, shape = RoundedCornerShape(50), color = EndRed) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("\u25cf REC ${fmtElapsed(elapsed)}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
 
 /** One saved report in the list. */
 private class SavedLog(val fileName: String, val stamp: String, val preview: String)
@@ -96,7 +122,7 @@ fun DiagnosticsLogsPanel(state: StudioState) {
 
     suspend fun refresh() { saved = loadSaved(store) }
     LaunchedEffect(store, cap.active, pending) { refresh() }
-    LaunchedEffect(cap.active) { while (cap.active) { now = Clock.System.now().toEpochMilliseconds(); delay(500) } }
+    LaunchedEffect(cap.active) { while (cap.active) { now = Clock.System.now().toEpochMilliseconds(); delay(1000) } }
 
     if (store == null) {
         Text("Diagnostic logs are not available on this platform.", fontSize = 13.sp, color = sub)
@@ -117,15 +143,18 @@ fun DiagnosticsLogsPanel(state: StudioState) {
                 Button({
                     description = ""
                     if (OpenIrLogger.startCapture(captureHeader(state))) state.toast = "Recording log"
-                }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Start Log") }
+                }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = StartGreen, contentColor = Color.White)) { Text("Start Log", color = Color.White, fontWeight = FontWeight.Bold) }
             } else {
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(10.dp).background(RecRed, CircleShape))
-                    Text("REC LOG", Modifier.padding(start = 8.dp), fontWeight = FontWeight.Bold, color = RecRed, fontSize = 13.sp)
-                    Text("  ${fmtElapsed(now - cap.startedAtMs)} \u00b7 ${cap.eventCount} events", fontSize = 13.sp)
+                Text("Recording continues if the app is paused (for example by the Android USB permission dialog) or while you switch screens. Tap End Log when done.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
+                Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button({ OpenIrLogger.endCapture() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = EndRed, contentColor = Color.White)) { Text("End Log", color = Color.White, fontWeight = FontWeight.Bold) }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(fmtElapsed(now - cap.startedAtMs), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = RecRed)
+                        Text("${cap.eventCount} events", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub)
+                    }
                 }
-                Text("Recording continues if the app is paused (for example by the Android USB permission dialog). Tap End Log when done.", Modifier.padding(top = 4.dp), fontSize = 12.sp, color = sub)
-                Button({ OpenIrLogger.endCapture() }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("End Log") }
             }
         }
     }
