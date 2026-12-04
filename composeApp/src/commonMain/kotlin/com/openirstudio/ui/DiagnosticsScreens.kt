@@ -212,11 +212,13 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
             OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_USB) }, Modifier.fillMaxWidth().padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
         },
     ) {
+        val details by state.camera.cameraDetails.collectAsState()
+        val (dot, headline) = usbInfoStatus(devices, details, inspector?.permissionPrompt == true)
+        CameraStatusCard(dot, headline.title, headline.subtitle)
         Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in OpenIR. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 10.dp))
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp))
         when {
             !live -> Text("USB inspection is not available on this platform", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            devices.isEmpty() -> Text("No USB IR camera detected — connect your thermal camera and check your OTG adapter or cable", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> devices.forEach { d -> UsbDeviceCard(d, driverState(d, camStatus, lastError), canGrant = inspector?.permissionPrompt == true, onGrant = { inspector?.requestPermission(d) { rescan() } }) }
         }
     }
