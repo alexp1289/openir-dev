@@ -18,8 +18,8 @@ class UsbInterfaceInfo(
 class UsbConfigInfo(val id: Int, val name: String?, val maxPowerMa: Int, val interfaces: List<UsbInterfaceInfo>)
 
 /**
- * Never carries the serial number: it is a personal identifier, so it is only read on demand by
- * [UsbInspector.serialNumber] while an export is being written and never shown in the on-screen cards.
+ * The serial number is not part of a plain scan: it is filled in on demand from [UsbInspector.serialNumber]
+ * (sanitized by [withSerial]) for the USB IR Camera Info cards and exports.
  */
 class UsbDeviceInfo(
     val deviceName: String,
@@ -197,7 +197,7 @@ fun describeInterface(i: UsbInterfaceInfo) =
 fun describeEndpoint(e: UsbEndpointInfo) =
     "Endpoint ${hex2(e.address)} ${if (e.directionIn) "IN" else "OUT"} ${e.type} maxPacket=${e.maxPacketSize} interval=${e.interval}"
 
-/** Complete plain-text report. [environment] is the standard log header; the serial number is never included. */
+/** Complete plain-text report. [environment] is the standard log header; the sanitized serial number is included when readable. */
 fun buildUsbReport(
     environment: List<String>, hostLine: String, liveInspection: Boolean,
     devices: List<UsbDeviceInfo>, status: CameraStatus, lastError: String?,
