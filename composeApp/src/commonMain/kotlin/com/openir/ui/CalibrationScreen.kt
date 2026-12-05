@@ -93,8 +93,8 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
             Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 // ---- Emissivity -------------------------------------------------------------------------------
                 H("Emissivity")
-                Note("Material of the surface you are measuring. Factory default is 0.95 (matte tape, painted PCB).")
-                val presets = Environment.presets
+                Note("Material of the surface you are measuring. Same presets as the Surface button on the main screen. Factory default is 0.95 (Matte / Skin).")
+                val presets = com.openir.core.SurfaceFinish.presets
                 presets.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.forEach { (name, e) ->
@@ -106,7 +106,7 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
 
                 // ---- Environment ------------------------------------------------------------------------------
                 H("Environment")
-                Note("Reflected ambient, distance and humidity refine the reading for low-emissivity or distant targets. Defaults (20 °C, 1 m, 50 %) apply no correction.")
+                Note("Reflected ambient, distance and humidity refine the reading for low-emissivity or distant targets. Defaults (22 °C, 1 m, 50 %) apply no correction.")
                 ValueSlider("Reflected ambient", s.reflectedC, -20.0..120.0, s.unit.format(s.reflectedC, 0), 1.0) { s.reflectedC = kotlin.math.round(it) }
                 ValueSlider("Distance", s.distanceM, 0.1..30.0, formatFixed(s.distanceM, 1) + " m", 0.1) { s.distanceM = kotlin.math.round(it * 10) / 10.0 }
                 ValueSlider("Humidity", s.humidityPct, 0.0..100.0, formatFixed(s.humidityPct, 0) + " %", 1.0) { s.humidityPct = kotlin.math.round(it) }

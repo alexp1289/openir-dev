@@ -20,7 +20,7 @@ class CameraSettingsScopeTest {
         s.rotationDeg = 270; s.emissivity = 0.15; s.reflectedC = 40.0; s.gainHigh = true
         // ...and the P3's saved values are untouched.
         s.activateCamera(p3, simulated = false)
-        assertEquals(90, s.rotationDeg); assertTrue(s.mirrorH); assertEquals(0.80, s.emissivity); assertEquals(20.0, s.reflectedC); assertFalse(s.gainHigh)
+        assertEquals(90, s.rotationDeg); assertTrue(s.mirrorH); assertEquals(0.80, s.emissivity); assertEquals(22.0, s.reflectedC); assertFalse(s.gainHigh)
     }
 
     @Test fun valuesSurviveARestart() {
