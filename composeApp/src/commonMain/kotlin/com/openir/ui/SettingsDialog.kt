@@ -47,7 +47,9 @@ import kotlinx.coroutines.launch
 import com.openir.platform.FileKind
 import com.openir.settings.HudTimeout
 import com.openir.settings.ScalingMode
+import com.openir.settings.DdeMode
 import com.openir.settings.SuperResMode
+import com.openir.settings.ddeSummary
 import com.openir.settings.superResSummary
 import com.openir.settings.ThemeMode
 
@@ -118,7 +120,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Section("Settings")
-                NavCard("Display & GPU", displaySummary(s, state.superRes, state.frame?.profile?.width, state.frame?.profile?.height)) { state.screen = Screen.SETTINGS_DISPLAY }
+                NavCard("Display & GPU", displaySummary(s, state.superRes, state.frame?.profile?.width, state.frame?.profile?.height, state.ddeMode)) { state.screen = Screen.SETTINGS_DISPLAY }
                 NavCard("HUD & Overlays", hudSummary(s)) { state.screen = Screen.SETTINGS_HUD }
                 NavCard("Capture & Media", captureSummary(s, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_CAPTURE }
 
@@ -253,35 +255,57 @@ private fun SettingsFooter() {
     }
 }
 
-/** "Super Resolution": one row showing the active mode; tapping opens the Off / CPU / GPU picker. */
+/** One selectable choice in a [GpuModePicker]. */
+internal class ModeOption(val title: String, val subtitle: String, val enabled: Boolean, val selected: Boolean, val onSelect: () -> Boolean)
+
+/** Row showing the active mode (title + [summary]); tapping opens a picker of mutually exclusive [options] (disabled ones are greyed out). */
 @Composable
-internal fun SuperResolutionSetting(state: OpenIrState) {
+internal fun GpuModePicker(title: String, summary: String, options: List<ModeOption>, footer: String? = null) {
     var open by remember { mutableStateOf(false) }
-    val gpu = state.supportsGpuSuperRes
-    NavCard("Super Resolution", superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height)) { open = true }
+    NavCard(title, summary) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text("Super Resolution") },
+        title = { Text(title) },
         text = {
             Column {
-                SuperResMode.entries.forEach { m ->
-                    val enabled = m.isSelectable(gpu)
-                    val selected = state.superRes == m
-                    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                options.forEach { o ->
+                    val textColor = if (o.enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     Row(
-                        Modifier.fillMaxWidth().clickable(enabled = enabled) { if (state.setSuperRes(m)) open = false }.padding(vertical = 8.dp),
+                        Modifier.fillMaxWidth().clickable(enabled = o.enabled) { if (o.onSelect()) open = false }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected, onClick = null, enabled = enabled)
+                        RadioButton(o.selected, onClick = null, enabled = o.enabled)
                         Column(Modifier.padding(start = 12.dp)) {
-                            Text(m.optionLabel(gpu), style = MaterialTheme.typography.titleMedium, color = textColor)
-                            Text(m.subtitle(gpu), fontSize = 13.sp, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else textColor)
+                            Text(o.title, style = MaterialTheme.typography.titleMedium, color = textColor)
+                            Text(o.subtitle, fontSize = 13.sp, color = if (o.enabled) MaterialTheme.colorScheme.onSurfaceVariant else textColor)
                         }
                     }
                 }
-                Text("Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                footer?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp)) }
             }
         },
         confirmButton = { TextButton({ open = false }) { Text("Close") } },
+    )
+}
+
+/** "Super Resolution": Off / CPU / GPU (Recommended); the subtitle shows the live `W×H → 2W×2H` readout while active. */
+@Composable
+internal fun SuperResolutionSetting(state: OpenIrState) {
+    val gpu = state.supportsGpuShaders
+    GpuModePicker(
+        "Super Resolution", superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height),
+        SuperResMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.superRes == m) { state.setSuperRes(m) } },
+        "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
+    )
+}
+
+/** "Detail Enhancement (DDE)": Off / CPU / GPU (Recommended) selector. */
+@Composable
+internal fun DetailEnhancementModeSetting(state: OpenIrState) {
+    val gpu = state.supportsGpuShaders
+    GpuModePicker(
+        "Detail Enhancement (DDE)", ddeSummary(state.ddeMode, state.settings.ddeStrengthPercent),
+        DdeMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.ddeMode == m) { state.setDdeMode(m) } },
+        "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
     )
 }

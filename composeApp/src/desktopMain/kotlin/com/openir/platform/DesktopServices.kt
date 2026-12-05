@@ -15,7 +15,7 @@ object DesktopServices {
         usb = Usb4JavaTransport(),
         storage = DesktopStorage(),
         folderPicker = DesktopFolderPicker(),
-        capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux),
+        capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux, supportsGpuShaders = createGpuSuperRes() != null),
         videoEncoder = { DesktopVideoEncoder() },
         visibleCamera = DesktopVisibleCamera(),
         textFilePicker = DesktopTextFilePicker(),

@@ -56,16 +56,25 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private var ddeArgb = IntArray(0)
     /** CPU Detail Enhancement (DDE) result for display (null = draw [image]). Saved media always uses the un-enhanced [image]. */
     var displayImage by mutableStateOf<ImageBitmap?>(null); private set
-    /** Backend rendering DDE for the current settings and device. */
-    val ddeBackend: com.openir.core.DdeBackend get() = com.openir.core.DetailEnhance.backend(supportsGpuSuperRes, superRes, settings.detailEnhanceStrength)
-    /** Sets Detail Enhancement to [percent] (snapped to steps of 5) and redraws. */
-    fun setDetailEnhance(percent: Int) { settings.setDetailEnhance(percent); if (frame != null) render() }
-    val supportsGpuSuperRes: Boolean get() = services.capabilities.supportsGpuSuperRes
+    /** DDE placement actually rendered (a stored GPU choice degrades to CPU without GPU shaders). */
+    val ddeMode: com.openir.settings.DdeMode get() = settings.effectiveDdeMode(supportsGpuShaders)
+    /** DDE strength 0..1 in effect (0 when DDE is Off). */
+    val ddeStrength: Float get() = if (ddeMode == com.openir.settings.DdeMode.OFF) 0f else settings.ddeStrength
+    /** Selects a DDE mode. Returns false (state unchanged) when GPU is requested but unsupported. */
+    fun setDdeMode(mode: com.openir.settings.DdeMode): Boolean {
+        if (!settings.setDdeMode(mode, supportsGpuShaders)) { DiagnosticLogger.i("Display", "DDE ${mode.name} rejected: GPU shaders unavailable on this device"); return false }
+        DiagnosticLogger.i("Display", "DDE set to ${mode.name}")
+        if (frame != null) render()
+        return true
+    }
+    /** Sets the DDE strength (percent, snapped to steps of 5) and redraws. */
+    fun setDdeStrength(percent: Int) { settings.setDdeStrength(percent); if (frame != null) render() }
+    val supportsGpuShaders: Boolean get() = services.capabilities.supportsGpuShaders
     /** Super-resolution mode actually rendered (a stored GPU choice degrades to CPU where unsupported). */
-    val superRes: com.openir.settings.SuperResMode get() = settings.effectiveSuperRes(supportsGpuSuperRes)
+    val superRes: com.openir.settings.SuperResMode get() = settings.effectiveSuperRes(supportsGpuShaders)
     /** Selects a super-resolution mode. Returns false (state unchanged) when GPU is requested but unsupported. */
     fun setSuperRes(mode: com.openir.settings.SuperResMode): Boolean {
-        if (!settings.setSuperRes(mode, supportsGpuSuperRes)) {
+        if (!settings.setSuperRes(mode, supportsGpuShaders)) {
             DiagnosticLogger.i("Display", "Super resolution ${mode.name} rejected: GPU shaders unavailable on this device")
             return false
         }
@@ -501,9 +510,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
         // Detail Enhancement (CPU): enhance a display-only copy of the (denoised) counts before colour mapping. Measurements,
         // isotherm thresholds and saved media keep using f.raw / argb.
-        val shown = if (ddeBackend == com.openir.core.DdeBackend.CPU) {
+        val shown = if (ddeMode == com.openir.settings.DdeMode.CPU && ddeStrength > 0f) {
             if (ddeRaw.size != n) { ddeRaw = IntArray(n); ddeArgb = IntArray(n) }
-            cpuDetail.enhance(f.raw, f.profile.width, f.profile.height, spanLo, spanHi, settings.detailEnhanceStrength, ddeRaw)
+            cpuDetail.enhance(f.raw, f.profile.width, f.profile.height, spanLo, spanHi, ddeStrength, ddeRaw)
             Analyzer.colorize(ddeRaw, spanLo, spanHi, settings.palette.table(settings.invertPalette), ddeArgb)
             if (settings.isothermEnabled) com.openir.core.Isotherm.apply(
                 f.raw, ddeArgb, settings.isothermMode, com.openir.core.Isotherm.cutRaw(settings.isothermMode, settings.isothermThresholdC, ::celsius), settings.isothermColor.argb,
