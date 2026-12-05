@@ -10,6 +10,8 @@ enum class SurfaceFinish(val label: String, val emissivity: Double, val subtitle
     SHINY_METAL("Shiny Metal", 0.15, "Reflective bare metal (fresh solder, bare copper, chrome)", "Shiny");
 
     companion object {
+        /** The four one-tap presets as (label, emissivity); the single source for both the Surface picker and the Calibration screen. */
+        val presets: List<Pair<String, Double>> get() = entries.map { it.label to it.emissivity }
         fun match(e: Double): SurfaceFinish? = entries.firstOrNull { abs(it.emissivity - e) < 0.005 }
         /** A value near [e] that is not a preset, used when the user taps "Custom" while a preset is active. */
         fun customSeed(e: Double): Double {

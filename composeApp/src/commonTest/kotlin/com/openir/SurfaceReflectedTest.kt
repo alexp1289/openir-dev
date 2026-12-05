@@ -63,4 +63,29 @@ class SurfaceReflectedTest {
         assertTrue(cool > warm && cool > 40.0, "hotter surroundings reflect more, so the object is cooler than the low-e estimate: $cool vs $warm")
         assertEquals(40.0, Environment().compensate(40.0), 1e-9)
     }
+
+    @Test fun calibrationPresetsAreTheSurfacePresets() {
+        // The Calibration screen renders SurfaceFinish.presets; the Surface picker renders SurfaceFinish.entries.
+        assertEquals(SurfaceFinish.entries.map { it.label to it.emissivity }, SurfaceFinish.presets)
+        assertEquals(
+            listOf("Matte / Skin" to 0.95, "PCB / Solder Mask" to 0.90, "Oxidized Metal" to 0.60, "Shiny Metal" to 0.15),
+            SurfaceFinish.presets,
+        )
+    }
+
+    @Test fun eitherControlWritesTheSameEmissivityAndRoundTrips() {
+        val store = MapSettings()
+        val s = AppSettings(store).apply { activateCamera("cam-a", false) }
+        for ((label, e) in SurfaceFinish.presets) {            // what a Calibration-screen button does: s.emissivity = e
+            s.emissivity = e
+            assertEquals(e, s.environment.emissivity, label)
+            assertEquals(label, SurfaceFinish.match(s.environment.emissivity)?.label)   // the Surface chip / picker reads the same value
+            assertEquals(e, AppSettings(store).apply { activateCamera("cam-a", false) }.emissivity, label) // persisted
+        }
+        s.emissivity = 0.75                                    // old Semi-Gloss value is now custom in both controls
+        assertNull(SurfaceFinish.match(s.environment.emissivity))
+        assertEquals("ε0.75", SurfaceFinish.shortLabel(s.environment.emissivity))
+        s.emissivity = SurfaceFinish.customSeed(0.95)          // "Custom" tapped from a preset
+        assertNull(SurfaceFinish.match(s.emissivity))
+    }
 }

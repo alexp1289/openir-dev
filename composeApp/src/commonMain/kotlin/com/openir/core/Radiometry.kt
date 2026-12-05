@@ -77,7 +77,6 @@ data class Environment(
         const val FACTORY_EMISSIVITY = 0.95
         /** Default reflected ambient temperature. It only changes readings once emissivity differs from the factory 0.95. */
         const val DEFAULT_REFLECTED_C = 22.0
-        val presets = listOf("Matte Tape / PCB" to 0.95, "Skin" to 0.98, "Oxidized Metal" to 0.80, "Bare Solder / Copper" to 0.15)
     }
 }
 
