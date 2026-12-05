@@ -1,6 +1,6 @@
 # OpenIR
 
-Fast, 100 % offline, MIT-licensed thermal imaging studio for Windows, Linux and Android.
+Fast, 100 % offline, MIT-licensed thermal imaging app for Windows, Linux and Android.
 No accounts, cloud sync, telemetry or splash screen: it launches straight into the live view, or into a
 **simulated Demo Mode** (moving hot/cold spots, strict native 25 Hz) when no camera is attached.
 
@@ -30,7 +30,7 @@ concrete camera, resolution, VID/PID or command byte.
 
 **Reliability:** a stream watchdog resets a camera that stops delivering frames (loose OTG cable, USB glitch) without freezing the UI or clearing spots, and Settings shows a notice with a one-tap *Copy USB Diagnostic Report* for attached imaging devices that have no driver yet.
 
-**Driver layout:** every manufacturer has a brand package and one subpackage per model, under `composeApp/src/commonMain/kotlin/com/openirstudio/device/`:
+**Driver layout:** every manufacturer has a brand package and one subpackage per model, under `composeApp/src/commonMain/kotlin/com/openir/device/`:
 
 ```
 device/<brand>/                 shared protocol constants + command builders, internal transport/framing helpers,
@@ -145,7 +145,7 @@ AppImages need a small system library called FUSE. Pick one:
   ```
 
 **If *Grant USB Access* cannot open a password prompt** (`pkexec` missing), OpenIR shows the exact `udev` rule and a shell command
-with a **Copy Command** button; paste it into a terminal. The rule is also in `packaging/linux/99-openir-studio.rules`.
+with a **Copy Command** button; paste it into a terminal. The rule is also in `packaging/linux/99-openir.rules`.
 
 ## Build from source
 ```

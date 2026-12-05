@@ -1,0 +1,245 @@
+package com.openir.ui
+
+import androidx.compose.foundation.background
+import com.openir.core.SurfaceFinish
+import com.openir.core.formatFixed
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.openir.core.Palette
+import com.openir.core.TempUnit
+import com.openir.device.CameraStatus
+
+fun paletteBrush(p: Palette, inverted: Boolean, vertical: Boolean = false): Brush {
+    val colors = (0..12).map { Color(p.colorAt(it / 12.0, inverted)) }
+    return if (vertical) Brush.verticalGradient(colors.reversed()) else Brush.horizontalGradient(colors)
+}
+
+@Composable
+fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val hovered by src.collectIsHoveredAsState()
+    DisposableEffect(hovered) {
+        if (hovered) hud.lock()
+        onDispose { if (hovered) hud.unlock() }
+    }
+    Surface(
+        modifier.hoverable(src),
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
+        shadowElevation = 4.dp,
+    ) { content() }
+}
+
+@Composable
+fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, onClick: () -> Unit) {
+    val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Box(
+        modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
+            .background(bg, RoundedCornerShape(2.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = if (compact) 4.dp else 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center) }
+}
+
+/** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
+@Composable
+fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: () -> Unit, onOpenSettings: () -> Unit, onOpenFiles: () -> Unit) {
+    val s = state.settings
+    val status by state.camera.status.collectAsState()
+    val cameraPresent by state.camera.cameraPresent.collectAsState()
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
+        val narrow = maxWidth < 600.dp          // portrait phones: stack top containers, two-row action bar
+        val portrait = maxHeight > maxWidth
+        val wide = maxWidth >= 600.dp           // tablets / landscape: keep the button grid compact and centred
+        val statusBox: @Composable () -> Unit = {
+            HudPill(hud) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    when (val st = status) {
+                        is CameraStatus.Demo -> {
+                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                            Text(if (cameraPresent) "Camera attached. Simulated heat shown; turn off Demo Mode in Settings" else "Simulated heat is shown until a camera is attached", fontSize = 12.sp)
+                        }
+                        CameraStatus.Idle -> {
+                            Text("No thermal camera connected", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Plug in a camera, or turn on Demo Mode in Settings", fontSize = 12.sp)
+                        }
+                        is CameraStatus.Live -> {
+                            val p = st.profile
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(9.dp).background(Color(0xFF3DDC84), CircleShape)); Spacer(Modifier.size(8.dp))
+                                Text("LIVE · ${p.displayName}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            }
+                            Text("${p.width}×${p.height} @ ${p.nativeFps} Hz", fontSize = 12.sp)
+                        }
+                        is CameraStatus.Connecting -> Text("Connecting to ${st.profile.displayName}…", fontSize = 14.sp)
+                        CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
+                    }
+                    state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
+                    if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+                    if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        SurfaceChip(state, hud)
+                        StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
+                    }
+                }
+            }
+        }
+        val unitBox: @Composable () -> Unit = {
+            HudPill(hud) {
+                Row(Modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TempUnit.entries.forEach { u -> HudButton(u.symbol, selected = s.unit == u) { s.unit = u } }
+                    PaletteMenu(state, hud)
+                    HudButton("Invert", selected = s.invertPalette) { s.invertPalette = !s.invertPalette; state.render() }
+                }
+            }
+        }
+        if (narrow) {
+            Column(Modifier.align(Alignment.TopStart), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.Start) {
+                statusBox(); unitBox()
+            }
+        } else {
+            Box(Modifier.align(Alignment.TopStart)) { statusBox() }
+            Box(Modifier.align(Alignment.TopEnd)) { unitBox() }
+        }
+
+        // Bottom: eight equal-width rectangular buttons. One row in landscape, an exact 2x4 grid in portrait.
+        val prof = status.profile
+        val actions = listOf(
+            Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
+            Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
+            Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
+            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
+            Action("Spots", s.showSpots, true) { state.toggleSpots() },
+            Action("Files", false, true, onOpenFiles),
+            Action("Settings", false, true, onOpenSettings),
+            Action("Hide HUD", false, true) { s.cleanView = true },
+        )
+        val rows = if (portrait) actions.chunked(4) else listOf(actions)
+        val barHeight = (rows.size * 46 + 16).dp
+        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 640.dp) else Modifier).fillMaxWidth()) {
+            Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                rows.forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, onClick = a.onClick) }
+                    }
+                }
+            }
+        }
+
+        // Shutter: centred under the viewport in portrait, centred in the right-hand rail in landscape.
+        val shutterBlock = 92.dp
+        if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
+        else ShutterCluster(state, hud, false, onSnap, onRecord, Modifier.align(Alignment.CenterEnd))
+
+        // Right edge: temperature scale bar (clear of the stacked top containers, and of the shutter rail in landscape)
+        if (s.showScaleBar) {
+            HudPill(hud, Modifier.align(Alignment.CenterEnd)
+                .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
+                .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
+                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
+                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onClick: () -> Unit)
+
+@Composable
+private fun PaletteMenu(state: OpenIrState, hud: HudController) {
+    var open by remember { mutableStateOf(false) }
+    DisposableEffect(open) { if (open) hud.lock(); onDispose { if (open) hud.unlock() } }
+    val s = state.settings
+    Box {
+        Row(Modifier.heightIn(min = 44.dp).clickable { open = true }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 36.dp, height = 14.dp).background(paletteBrush(s.palette, s.invertPalette), RoundedCornerShape(2.dp)))
+            Spacer(Modifier.size(8.dp))
+            Text(s.palette.label, fontSize = 14.sp, maxLines = 1)
+        }
+        DropdownMenu(open, { open = false }) {
+            Palette.entries.forEach { p ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(width = 64.dp, height = 14.dp).background(paletteBrush(p, s.invertPalette), RoundedCornerShape(2.dp)))
+                            Spacer(Modifier.size(10.dp)); Text(p.label)
+                        }
+                    },
+                    onClick = { s.palette = p; state.render(); open = false },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun Toast(text: String?, modifier: Modifier = Modifier) {
+    if (text == null) return
+    Surface(modifier, shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.inverseSurface, contentColor = MaterialTheme.colorScheme.inverseOnSurface, shadowElevation = 6.dp) {
+        Text(text, Modifier.padding(horizontal = 18.dp, vertical = 10.dp).widthIn(max = 520.dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.heightIn(min = 32.dp).background(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))
+            .clickable(onClick = onClick).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant) }
+}
+
+/** Top-bar surface-finish button; opens the 4-preset picker for the global/default view. */
+@Composable
+private fun SurfaceChip(state: OpenIrState, hud: HudController) {
+    val e = state.settings.environment.emissivity
+    StatusChip("Surface: " + (SurfaceFinish.match(e)?.short ?: "ε" + formatFixed(e, 2)), false) { state.surfacePicker = SurfaceTarget.GLOBAL }
+}
