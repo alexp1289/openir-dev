@@ -1,7 +1,7 @@
 package com.openir.settings
 
 /**
- * Display-only 2x super-resolution (256x192 -> 512x384 on the current sensors). Never touches measurements:
+ * Display-only 2x super-resolution of whatever the active sensor delivers (output = frame size x [SUPER_RES_FACTOR]). Never touches measurements:
  * spots, ROI, isotherms, CSV and radiometric saves always read the native sensor matrix.
  */
 enum class SuperResMode(val label: String) {
@@ -9,9 +9,9 @@ enum class SuperResMode(val label: String) {
 
     /** Settings subtitle for this option, given whether the platform can run the GPU (AGSL) pipeline. */
     fun subtitle(supportsGpu: Boolean): String = when (this) {
-        OFF -> "Native 256×192 sensor resolution"
-        CPU -> "Standard 512×384 upscaling (compatible with all devices)"
-        GPU -> if (supportsGpu) "Sharpest 512×384 edge reconstruction with lower CPU load"
+        OFF -> "Native sensor resolution"
+        CPU -> "Standard 2× upscaling (compatible with all devices)"
+        GPU -> if (supportsGpu) "Sharpest 2× edge reconstruction with lower CPU load"
         else "Unavailable on this device (requires Android 13+ GPU shaders)"
     }
 
@@ -27,3 +27,16 @@ fun SuperResMode.effective(supportsGpu: Boolean): SuperResMode = if (isSelectabl
 
 /** Pixel multiplier of the CPU / GPU super-resolution pipelines. */
 const val SUPER_RES_FACTOR = 2
+
+/** Output size of super resolution for a [width] x [height] frame: always [SUPER_RES_FACTOR]x, whatever the sensor. */
+fun superResOutputSize(width: Int, height: Int): Pair<Int, Int> = width * SUPER_RES_FACTOR to height * SUPER_RES_FACTOR
+
+/**
+ * Live one-line status: just the label when Off or when no frame has arrived yet, otherwise e.g. `GPU · 256×192 → 512×384`
+ * computed from the active frame.
+ */
+fun superResSummary(mode: SuperResMode, frameWidth: Int?, frameHeight: Int?): String {
+    if (mode == SuperResMode.OFF || frameWidth == null || frameHeight == null) return mode.label
+    val (ow, oh) = superResOutputSize(frameWidth, frameHeight)
+    return "${mode.label} · ${frameWidth}×$frameHeight → ${ow}×$oh"
+}
