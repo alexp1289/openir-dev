@@ -123,6 +123,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     }
                     state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
                     if (state.csvLogging) Text("Logging • ${formatElapsed(state.csvElapsedMs)} (${state.csvSamples})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
+                    if (s.isothermEnabled && state.isothermCount > 0) Text("ISOTHERM ${if (s.isothermMode == com.openir.core.IsothermMode.ABOVE) "▲ >" else "▼ <"} ${s.unit.format(s.isothermC, 0)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(s.isothermColor.argb))
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
