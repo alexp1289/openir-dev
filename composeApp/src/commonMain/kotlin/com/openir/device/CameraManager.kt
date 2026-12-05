@@ -12,7 +12,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -78,12 +80,28 @@ class CameraManager(
     @Volatile private var requestedGain = GainMode.HIGH
     private var job: Job? = null
 
+    /** Wakes the supervisor's idle / demo wait so a plug or unplug is handled immediately (conflated: bursts count once). */
+    private val rescan = Channel<Unit>(Channel.CONFLATED)
+    private var hotplugJob: Job? = null
+
     fun start(scope: CoroutineScope) {
         if (job != null) return
         job = scope.launch(Dispatchers.Default) { supervise() }
+        hotplugJob = scope.launch(Dispatchers.Default) { usb.hotplug.collect { onHotplug(it) } }
     }
 
-    fun stop() { job?.cancel(); job = null }
+    /**
+     * Unplug: close the active driver right away, which fails its blocked read, so the stream, the USB connection and any
+     * recording unwind within milliseconds (instead of waiting for the next bulk timeout) and the app falls back to Demo Mode.
+     * Plug-in: re-scan now (opening requests USB permission when needed) and resume the live stream.
+     */
+    private fun onHotplug(e: UsbHotplug) {
+        OpenIrLogger.i("USB", "Hot-plug event: ${if (e.attached) "attached" else "detached"} ${LogMeta.vidPid(e.vendorId, e.productId)}", LogMeta.of(vidPid = LogMeta.vidPid(e.vendorId, e.productId)))
+        if (!e.attached) driver?.takeIf { it.profile.vendorId == e.vendorId && it.profile.productId == e.productId && !it.profile.isSimulated }?.let { d -> runCatching { d.close() } }
+        rescan.trySend(Unit)
+    }
+
+    fun stop() { job?.cancel(); job = null; hotplugJob?.cancel(); hotplugJob = null }
 
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
@@ -205,9 +223,9 @@ class CameraManager(
         var sinceScan = 0L
         var present = _cameraPresent.value
         while (currentCoroutineContext().isActive) {
-            delay(250)
+            val signalled = withTimeoutOrNull(250) { rescan.receive() } != null
             sinceScan += 250
-            if (sinceScan >= 2000) { sinceScan = 0; present = findCamera() != null; updatePresence(present) } else _demoMode.value = wantDemo(present)
+            if (signalled || sinceScan >= 2000) { sinceScan = 0; present = findCamera() != null; updatePresence(present) } else _demoMode.value = wantDemo(present)
             if (!stillWanted(present)) return
         }
     }

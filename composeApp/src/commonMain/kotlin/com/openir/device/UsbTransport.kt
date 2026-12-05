@@ -23,6 +23,8 @@ class UsbDeviceDescriptor(
 interface UsbTransport {
     /** True while the OS refused to open the camera for lack of USB access rights (Linux `LIBUSB_ERROR_ACCESS`). Cleared by the next successful open. */
     val accessDenied: kotlinx.coroutines.flow.StateFlow<Boolean> get() = NeverDenied
+    /** OS plug / unplug notifications (Android `ACTION_USB_DEVICE_ATTACHED` / `DETACHED`). Lets the manager react at once instead of on its 2 s poll. */
+    val hotplug: kotlinx.coroutines.flow.Flow<UsbHotplug> get() = kotlinx.coroutines.flow.emptyFlow()
     fun listDevices(): List<UsbDeviceDescriptor>
     /** Interface / endpoint layout of [device] as text lines (read from the OS descriptor cache; never opens the device). Empty when unreadable. */
     fun describeDescriptors(device: UsbDeviceDescriptor): List<String> = emptyList()
@@ -42,6 +44,9 @@ interface UsbConnection {
 
     companion object { const val TIMEOUT = -7 }
 }
+
+/** A USB device was plugged in ([attached]) or removed. */
+data class UsbHotplug(val attached: Boolean, val vendorId: Int, val productId: Int)
 
 class UsbIoException(message: String) : Exception(message)
 

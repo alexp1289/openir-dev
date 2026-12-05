@@ -95,3 +95,9 @@ class RecordingSession(
         }
     }
 }
+
+/**
+ * True when an active recording must be finalised because the camera it was started on is gone (unplugged, swapped, or the
+ * app fell back to Demo Mode / Idle). A watchdog reset keeps the same camera id, so the recording survives it.
+ */
+fun shouldStopRecording(recordingCameraId: String?, statusCameraId: String?) = recordingCameraId != null && recordingCameraId != statusCameraId
