@@ -341,8 +341,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 val s = settings; val prof = f.profile
                 val up = 3
                 val w = prof.width * up; val h = prof.height * up
-                val overlays = s.recordOverlay
-                val bar = overlays && s.showScaleBar
+                val plan = s.mediaExportPlan
+                val overlays = plan.overlays
+                val bar = plan.scaleBar
                 val barW = if (bar) (w * 0.16f).toInt() and 1.inv() else 0
                 val name = timestampName()
                 val loc = s.photoFolder
@@ -353,7 +354,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 try { enc.start(w + barW, h, prof.nativeFps, video) }
                 catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
                 rad?.write(OirStream.header(prof))
-                overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@OpenIrState, a, img, w, h, measurer, density, overlays = true, withBar = bar) }) else null
+                overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@OpenIrState, a, img, w, h, measurer, density, plan) }) else null
                 recordElapsedMs = 0
                 recordingFileName = "$name.mp4"
                 recording = RecordingSession(enc, video, rad, prof.width, prof.height, up, scope)

@@ -136,7 +136,10 @@ class AppSettings(private val store: Settings = Settings()) {
     var showScaleBar by boolPref("showScaleBar", true)
     var showAverage by boolPref("showAverage", false)
     var preciseDecimals by boolPref("preciseDecimals", true)
-    var snapshotOverlays by boolPref("snapshotOverlays", true)
+    /** Burn crosshair, spots / ROI and the colour scale into saved photos and videos (false = clean thermal frames). Sidecars are unaffected. */
+    var includeOverlaysInMedia by boolPref("includeOverlaysInMedia", true)
+    /** Export pipeline for saved photos / video frames, derived from [includeOverlaysInMedia] and [showScaleBar]. */
+    val mediaExportPlan: com.openir.core.MediaExportPlan get() = com.openir.core.MediaExportPlan.of(includeOverlaysInMedia, showScaleBar)
     /** Pop up the Rename / Tag dialog right after a photo is taken or a video stops. */
     var promptRename by boolPref("promptRename", false)
     var saveRawSidecar by boolPref("saveRawSidecar", false)
@@ -149,7 +152,6 @@ class AppSettings(private val store: Settings = Settings()) {
     var denoise by enumPref("denoise", com.openir.core.DenoiseMode.OFF)
     /** Shutter mode: false = Photo, true = Video. */
     var captureVideo by boolPref("captureVideo", false)
-    var recordOverlay by boolPref("recordOverlay", true)
     var recordRadiometric by boolPref("recordRadiometric", false)
     /** Sampling rate of the live CSV temperature log. */
     var csvRate by enumPref("csvRate", com.openir.core.CsvRate.ONE)
