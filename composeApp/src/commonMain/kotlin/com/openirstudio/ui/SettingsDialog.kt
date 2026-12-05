@@ -192,7 +192,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                     if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
                 }
                 state.services.allFilesAccess?.let { access ->
-                    Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. Saving to Pictures/OpenIR.",
+                    Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. The same OpenIR folder structure (photos, videos, logs/crashes, USB IR Camera Info) is saved inside Downloads/OpenIR.",
                         Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
                 }
