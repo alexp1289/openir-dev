@@ -48,6 +48,7 @@ import com.openir.platform.FileKind
 import com.openir.settings.HudTimeout
 import com.openir.settings.ScalingMode
 import com.openir.settings.SuperResMode
+import com.openir.settings.superResSummary
 import com.openir.settings.ThemeMode
 
 @Composable
@@ -117,7 +118,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                 Section("Settings")
-                NavCard("Display & GPU", displaySummary(s, state.superRes)) { state.screen = Screen.SETTINGS_DISPLAY }
+                NavCard("Display & GPU", displaySummary(s, state.superRes, state.frame?.profile?.width, state.frame?.profile?.height)) { state.screen = Screen.SETTINGS_DISPLAY }
                 NavCard("HUD & Overlays", hudSummary(s)) { state.screen = Screen.SETTINGS_HUD }
                 NavCard("Capture & Media", captureSummary(s, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_CAPTURE }
 
@@ -252,15 +253,15 @@ private fun SettingsFooter() {
     }
 }
 
-/** "Super Resolution (512×384)": one row showing the active mode; tapping opens the Off / CPU / GPU picker. */
+/** "Super Resolution": one row showing the active mode; tapping opens the Off / CPU / GPU picker. */
 @Composable
 internal fun SuperResolutionSetting(state: OpenIrState) {
     var open by remember { mutableStateOf(false) }
     val gpu = state.supportsGpuSuperRes
-    NavCard("Super Resolution (512×384)", state.superRes.label) { open = true }
+    NavCard("Super Resolution", superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height)) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text("Super Resolution (512×384)") },
+        title = { Text("Super Resolution") },
         text = {
             Column {
                 SuperResMode.entries.forEach { m ->

@@ -20,6 +20,7 @@ import com.openir.settings.AppSettings
 import com.openir.settings.HudTimeout
 import com.openir.settings.ScalingMode
 import com.openir.settings.SuperResMode
+import com.openir.settings.superResSummary
 import com.openir.settings.ThemeMode
 
 // ---- Root-menu summaries (pure, so they are unit-tested) -------------------------------------------------------
@@ -27,8 +28,8 @@ import com.openir.settings.ThemeMode
 private fun onOff(b: Boolean) = if (b) "on" else "off"
 
 /** One-line summary under the "Display & GPU" row. */
-fun displaySummary(s: AppSettings, effectiveSuperRes: SuperResMode): String =
-    "Super resolution ${effectiveSuperRes.label} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
+fun displaySummary(s: AppSettings, effectiveSuperRes: SuperResMode, frameWidth: Int? = null, frameHeight: Int? = null): String =
+    "Super resolution ${superResSummary(effectiveSuperRes, frameWidth, frameHeight)} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
 
 /** One-line summary under the "HUD & Overlays" row. */
 fun hudSummary(s: AppSettings): String =

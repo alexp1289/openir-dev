@@ -26,6 +26,7 @@ class SettingsMenusTest {
         val s = AppSettings(MapSettings())
         assertTrue(displaySummary(s, SuperResMode.OFF).contains("Super resolution Off"))
         assertTrue(displaySummary(s, SuperResMode.CPU).contains("Super resolution CPU"))
+        assertTrue(displaySummary(s, SuperResMode.GPU, 160, 120).contains("GPU · 160×120 → 320×240"))
         s.invertPalette = true
         assertTrue(displaySummary(s, SuperResMode.OFF).contains("inverted"))
         s.showScaleBar = false; s.isothermEnabled = true

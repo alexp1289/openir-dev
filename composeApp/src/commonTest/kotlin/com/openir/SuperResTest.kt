@@ -9,6 +9,8 @@ import com.openir.settings.AppSettings
 import com.openir.settings.SUPER_RES_FACTOR
 import com.openir.settings.SuperResMode
 import com.openir.settings.effective
+import com.openir.settings.superResOutputSize
+import com.openir.settings.superResSummary
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -58,9 +60,9 @@ class SuperResTest {
     }
 
     @Test fun selectorCopyMatchesTheSpec() {
-        assertEquals("Native 256×192 sensor resolution", SuperResMode.OFF.subtitle(true))
-        assertEquals("Standard 512×384 upscaling (compatible with all devices)", SuperResMode.CPU.subtitle(false))
-        assertEquals("Sharpest 512×384 edge reconstruction with lower CPU load", SuperResMode.GPU.subtitle(true))
+        assertEquals("Native sensor resolution", SuperResMode.OFF.subtitle(true))
+        assertEquals("Standard 2× upscaling (compatible with all devices)", SuperResMode.CPU.subtitle(false))
+        assertEquals("Sharpest 2× edge reconstruction with lower CPU load", SuperResMode.GPU.subtitle(true))
         assertEquals("Unavailable on this device (requires Android 13+ GPU shaders)", SuperResMode.GPU.subtitle(false))
         assertEquals("GPU (Recommended)", SuperResMode.GPU.optionLabel(true))
         assertEquals("GPU", SuperResMode.GPU.optionLabel(false))
@@ -125,6 +127,36 @@ class SuperResTest {
             if (m == SuperResMode.CPU) up.upscale(IntArray(w * h) { argb(raw[it] % 256, 0, 0) }, w, h)
             assertEquals(baseline, readings(), "readings changed in $m")
             assertContentEquals(rawCopy, raw)
+        }
+    }
+
+    // ---- resolution-agnostic sizing & labels ---------------------------------------------------------------------
+
+    private val sensors = listOf(160 to 120, 256 to 192, 384 to 288)
+
+    @Test fun outputIsExactlyTwoXForEverySensorAndHotSwapResizes() {
+        val up = CpuSuperRes()
+        for ((w, h) in sensors) {
+            val out = up.upscale(IntArray(w * h) { argb(it % 256, 40, 90) }, w, h)
+            assertEquals(w * 2, up.outWidth); assertEquals(h * 2, up.outHeight)
+            assertEquals(w * 2 * h * 2, out.size)
+            assertEquals(w * 2 to h * 2, superResOutputSize(w, h))
+        }
+        assertEquals(sensors.size, up.allocations) // one reallocation per distinct sensor, none within a sensor
+    }
+
+    @Test fun liveSummaryFollowsTheActiveFrame() {
+        assertEquals("Off", superResSummary(SuperResMode.OFF, 256, 192))
+        assertEquals("GPU · 256×192 → 512×384", superResSummary(SuperResMode.GPU, 256, 192))
+        assertEquals("CPU · 160×120 → 320×240", superResSummary(SuperResMode.CPU, 160, 120))
+        assertEquals("CPU · 384×288 → 768×576", superResSummary(SuperResMode.CPU, 384, 288))
+        assertEquals("CPU", superResSummary(SuperResMode.CPU, null, null)) // no frame yet
+    }
+
+    @Test fun noHardcodedResolutionInSelectorCopy() {
+        for (supported in listOf(true, false)) for (m in SuperResMode.entries) {
+            val text = m.label + m.optionLabel(supported) + m.subtitle(supported)
+            assertFalse(text.contains("512") || text.contains("384") || text.contains("256") || text.contains("192"), text)
         }
     }
 }
