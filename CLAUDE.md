@@ -5,6 +5,11 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 - **Initial Supported Hardware:** Thermal Master P3 (`VID: 0x3474`, `PID: 0x45A2`, 256×192) and P1 (`VID: 0x3474`, `PID: 0x45C2`, 160×120).
 - **Modular Multi-Camera Extensibility:** Architect the hardware layer around distinct **Camera Driver & Device Profiles** (`ThermalCameraDriver` / `CameraDeviceProfile`) so adding future thermal cameras (e.g., FLIR, Seek, Topdon, Infiray) only requires adding a new isolated driver module without touching the UI, radiometric analysis tools, or recording engine.
 
+## Naming & Package Namespace
+- The official project and app name is **OpenIR** (lowercase `openir` for identifiers, file names and paths). Never use "OpenIR Studio", `openirstudio`, `openir-studio` or `openir_studio` anywhere: code, docs, UI strings, CI, packaging or storage paths.
+- The canonical Kotlin package namespace is **`com.openir`** (also the Android `namespace` / `applicationId` and the desktop `mainClass` package, e.g. `com.openir.MainKt`). Source lives under `com/openir/...` in every source set.
+- The Linux udev file is `packaging/linux/99-openir.rules`; the desktop `packageName` / `vendor` / `menuGroup` are `OpenIR`; the user-visible storage root is `OpenIR`.
+
 ## Non-Negotiable Product Rules
 1. **Zero Friction & Privacy:** Never add logins, user accounts, cloud sync, analytics, telemetry, splash screen delays, or unnecessary OS permissions. Launch straight into the live thermal view (or synthetic Demo Mode if no camera is attached).
 2. **Direct File Exports to Any Storage Device:** Save PNG screenshots, MP4 videos, raw radiometric captures, and CSV logs directly to standard user folders or any user-selected storage device (internal drives, external SD cards, USB OTG drives, network shares)—never locked inside a proprietary gallery.
