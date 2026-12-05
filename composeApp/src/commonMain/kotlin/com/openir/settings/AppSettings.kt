@@ -151,6 +151,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var captureVideo by boolPref("captureVideo", false)
     var recordOverlay by boolPref("recordOverlay", true)
     var recordRadiometric by boolPref("recordRadiometric", false)
+    /** Sampling rate of the live CSV temperature log. */
+    var csvRate by enumPref("csvRate", com.openir.core.CsvRate.ONE)
     /** One-time Quick-Start card: true once the user tapped "Got it". */
     var welcomeSeen by boolPref("welcomeSeen", false)
     /** Rotate the whole thermal feed 180 degrees (camera mounted upside-down). */
