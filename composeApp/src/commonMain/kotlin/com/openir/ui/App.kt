@@ -91,7 +91,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
         if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
     }
-    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS) { state.refreshPermissions(); delay(800) } }
+    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_CAPTURE) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
         state.start()
@@ -184,7 +184,10 @@ private fun OpenIrScreen(state: OpenIrState) {
     SurfacePickerDialog(state, hud)
     SpanDialog(state, hud)
     PlatformOverscroll { when (state.screen) {
-        Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder() })
+        Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE })
+        Screen.SETTINGS_DISPLAY -> DisplaySettingsScreen(state, hud)
+        Screen.SETTINGS_HUD -> HudSettingsScreen(state, hud)
+        Screen.SETTINGS_CAPTURE -> CaptureSettingsScreen(state, hud) { pickFolder() }
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)

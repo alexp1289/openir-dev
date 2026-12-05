@@ -51,12 +51,12 @@ import com.openir.settings.SuperResMode
 import com.openir.settings.ThemeMode
 
 @Composable
-private fun Section(title: String) {
+internal fun Section(title: String) {
     Text(title, Modifier.padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
         Switch(checked, onChange)
@@ -64,7 +64,7 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     val rect = RoundedCornerShape(2.dp)
     // IntrinsicSize.Min + fillMaxHeight: every button takes the height of the tallest one in the row.
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -85,7 +85,7 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 
 /** Solid, edge-to-edge Settings screen (never a floating popup over the thermal canvas). */
 @Composable
-fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, onPickPhoto: () -> Unit) {
+fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) {
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
     var showDriver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val s = state.settings
@@ -116,26 +116,10 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 Text("Turns on automatically when no camera is connected and off when one is plugged in. Switch it manually to test palettes and the UI with a camera attached, or off to show the idle screen when unplugged.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Section("Appearance")
-                ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
-                if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
-
-                Section("Orientation (saved for this camera)")
-                Text("Rotate or mirror the image for right-angle USB-C adapters or an upside-down mount. Spots and taps follow the image.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-                ChoiceRow(com.openir.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) }
-                SwitchRow("Mirror horizontally", s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
-                SwitchRow("Mirror vertically", s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
-
-                Section("Display")
-                ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
-                SuperResolutionSetting(state)
-                SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
-                SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
-                SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
-                SwitchRow("Auto hot spot", s.showHotSpot) { s.showHotSpot = it }
-                SwitchRow("Auto cold spot", s.showColdSpot) { s.showColdSpot = it }
-                SwitchRow("Second spot S2 with ΔT readout", s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
-                Text("Tap the image to place spot S1 (then S2 when enabled); tap a marker or long-press to remove it. ΔT = |S1 − S2|.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Section("Settings")
+                NavCard("Display & GPU", displaySummary(s, state.superRes)) { state.screen = Screen.SETTINGS_DISPLAY }
+                NavCard("HUD & Overlays", hudSummary(s)) { state.screen = Screen.SETTINGS_HUD }
+                NavCard("Capture & Media", captureSummary(s, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_CAPTURE }
 
                 Section("Reflected ambient temperature")
                 Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -146,57 +130,6 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 }
                 Text("Temperature of surroundings reflected by the target (default 22 °C). Affects readings only when the surface emissivity is not 0.95.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Section("Isotherm / Threshold Alarm")
-                SwitchRow("Highlight pixels crossing a temperature", s.isothermEnabled) { s.isothermEnabled = it }
-                if (s.isothermEnabled) {
-                    ChoiceRow(com.openir.core.IsothermMode.entries, s.isothermMode, { it.label }) { s.isothermMode = it }
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${s.isothermMode.label} ${s.unit.format(s.isothermThresholdC, 1)}", Modifier.weight(1f), fontSize = 14.sp)
-                        listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
-                            OutlinedButton({ s.isothermThresholdC = com.openir.core.Isotherm.step(s.isothermThresholdC, s.unit, d) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
-                        }
-                    }
-                    ChoiceRow(com.openir.core.IsothermColor.entries, s.isothermColor, { it.label }) { s.isothermColor = it }
-                }
-
-                Section("Temperature alarms")
-                SwitchRow("High temperature alarm", s.alarmHighEnabled) { s.alarmHighEnabled = it }
-                if (s.alarmHighEnabled) ThresholdRow("Alert above", s.alarmHighC, s.unit) { s.alarmHighC = it }
-                SwitchRow("Low temperature alarm", s.alarmLowEnabled) { s.alarmLowEnabled = it }
-                if (s.alarmLowEnabled) ThresholdRow("Alert below", s.alarmLowC, s.unit) { s.alarmLowC = it }
-                SwitchRow("Audible alert (beep)", s.alarmSound) { s.alarmSound = it }
-                Text("A banner shows while the hottest / coldest pixel crosses a limit.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                Section("Controls")
-                Text("Auto-hide controls after", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
-                ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
-
-                Section("Image quality")
-                Text("Minimum Auto-Span", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
-                Text("Keeps the colour bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-                ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
-                Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-                ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
-
-                Section("CSV temperature log")
-                Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-                ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it }
-
-                Section("Video recording")
-                SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
-
-                Section("Photos & storage")
-                SwitchRow("Include HUD overlays in saved media", s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
-                Text("Burns crosshair, spots, ROI box and color scale into Photos and Videos. Off saves clean thermal frames. Sidecar data is always saved.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
-                SwitchRow("Also save temperatures (.radiometric.json)", s.saveRadiometricJson) { s.saveRadiometricJson = it }
-                SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
-                FolderRow("Save folder (Photos/ and Videos/ inside)", storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null }
-
-                if (state.visible.available) {
-                    Section("Visible-light camera")
-                    OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text("Camera overlay & alignment…") }
-                }
                 Section("Calibration & profile")
                 OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibrate (offset, emissivity & wizard)…") }
                 Text("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -224,11 +157,6 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                     OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB driver helper…") }
                     if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
                 }
-                state.services.allFilesAccess?.let { access ->
-                    Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. The same OpenIR folder structure (photos, videos, logs/crashes, USB IR Camera Info) is saved inside Downloads/OpenIR.",
-                        Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
-                }
                 state.services.installUsbPermissions?.let { install ->
                     Section("USB access")
                     TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
@@ -248,7 +176,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
 
 /** Limit editor: shows the limit in the display unit; steps are in whole degrees Celsius. */
 @Composable
-private fun ThresholdRow(label: String, limitC: Double, unit: com.openir.core.TempUnit, onChange: (Double) -> Unit) {
+internal fun ThresholdRow(label: String, limitC: Double, unit: com.openir.core.TempUnit, onChange: (Double) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("$label ${unit.format(limitC, 0)}", Modifier.weight(1f), fontSize = 14.sp)
         listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
@@ -258,7 +186,7 @@ private fun ThresholdRow(label: String, limitC: Double, unit: com.openir.core.Te
 }
 
 @Composable
-private fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset: () -> Unit) {
+internal fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset: () -> Unit) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(title, fontSize = 13.sp)
         Text(path, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -326,7 +254,7 @@ private fun SettingsFooter() {
 
 /** "Super Resolution (512×384)": one row showing the active mode; tapping opens the Off / CPU / GPU picker. */
 @Composable
-private fun SuperResolutionSetting(state: OpenIrState) {
+internal fun SuperResolutionSetting(state: OpenIrState) {
     var open by remember { mutableStateOf(false) }
     val gpu = state.supportsGpuSuperRes
     NavCard("Super Resolution (512×384)", state.superRes.label) { open = true }
