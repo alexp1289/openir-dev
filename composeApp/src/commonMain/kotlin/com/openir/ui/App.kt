@@ -97,6 +97,8 @@ private fun OpenIrScreen(state: OpenIrState) {
         state.start()
         onDispose { state.stop() }
     }
+    // Backgrounding the app finalises an open CSV log so the file is complete if the OS later kills the process.
+    LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
     // Frame pump: picks up each *new* genuine frame (at most once) from the lock-free triple buffer.
     LaunchedEffect(state) {
         val t0 = TimeSource.Monotonic.markNow()
