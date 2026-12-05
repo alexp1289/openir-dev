@@ -76,15 +76,16 @@ internal fun radiometricJson(state: OpenIrState, a: FrameAnalysis): String {
 
 internal fun renderSnapshot(
     state: OpenIrState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density,
-    overlays: Boolean = state.settings.snapshotOverlays, withBar: Boolean = overlays && state.settings.showScaleBar,
-): IntArray = renderSnapshotSized(state, a, img, w, h, measurer, density, overlays, withBar).first
+    plan: com.openir.core.MediaExportPlan = state.settings.mediaExportPlan,
+): IntArray = renderSnapshotSized(state, a, img, w, h, measurer, density, plan).first
 
 /** Returns the packed ARGB pixels and the actual output width (image width plus optional scale-bar strip). */
 internal fun renderSnapshotSized(
     state: OpenIrState, a: FrameAnalysis, img: ImageBitmap, w: Int, h: Int, measurer: TextMeasurer, density: Density,
-    overlays: Boolean = state.settings.snapshotOverlays, withBar: Boolean = overlays && state.settings.showScaleBar,
+    plan: com.openir.core.MediaExportPlan = state.settings.mediaExportPlan,
 ): Pair<IntArray, Int> {
     val s = state.settings
+    val overlays = plan.overlays; val withBar = plan.scaleBar
     val barW = if (withBar) (w * 0.16f).toInt() and 1.inv() else 0 // even width: required by H.264 for video frames
     val total = IntSize(w + barW, h)
     val out = ImageBitmap(total.width, total.height)
@@ -101,6 +102,10 @@ internal fun renderSnapshotSized(
             if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, whole, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null) }
             if (s.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, whole, style, state::celsius, s.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
                 suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals) }) }
+            state.spots.points.forEachIndexed { i, p ->
+                drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer, tag = "${i + 1}")
+            }
+            state.roi?.let { drawRoi(a, it, whole, style, state::celsius, measurer) }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
                 drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)

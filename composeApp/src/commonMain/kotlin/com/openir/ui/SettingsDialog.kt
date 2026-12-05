@@ -168,11 +168,11 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it }
 
                 Section("Video recording")
-                SwitchRow("Draw HUD overlays + scale bar in video", s.recordOverlay) { s.recordOverlay = it }
                 SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
 
                 Section("Photos & storage")
-                SwitchRow("Draw overlays + scale bar on photos", s.snapshotOverlays) { s.snapshotOverlays = it }
+                SwitchRow("Include HUD overlays in saved media", s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
+                Text("Burns crosshair, spots, ROI box and color scale into Photos and Videos. Off saves clean thermal frames. Sidecar data is always saved.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
                 SwitchRow("Also save temperatures (.radiometric.json)", s.saveRadiometricJson) { s.saveRadiometricJson = it }
                 SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
