@@ -23,7 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 enum class Screen(val parentName: String?) {
-    LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"), FILES("LIVE"),
+    LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"),
     /** Settings → Diagnostics, and its two sub-pages. */
     DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS"),
     /** Settings → Supported Cameras (manufacturers) → models of one manufacturer. */

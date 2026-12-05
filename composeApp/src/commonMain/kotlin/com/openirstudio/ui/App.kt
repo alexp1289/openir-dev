@@ -142,8 +142,8 @@ private fun Studio(state: StudioState) {
             }
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                // Typing in Files search / Rename dialog must not trigger bench hotkeys.
-                if (state.renameTarget != null || (state.screen == Screen.FILES && e.key != Key.Escape)) return@onPreviewKeyEvent false
+                // Typing in the Rename dialog must not trigger bench hotkeys.
+                if (state.renameTarget != null) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> { snap(); true }
                     Key.R -> { record(); true }
@@ -162,7 +162,11 @@ private fun Studio(state: StudioState) {
         if (camStatus is com.openirstudio.device.CameraStatus.Idle) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
-                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = { state.screen = Screen.FILES })
+                Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
+                    val st = state.services.storage
+                    if (!st.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders))
+                        state.toast = "No file manager found. Files are in " + st.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders)
+                })
             }
         }
         if (s.cleanView && !multiWindow) {
@@ -178,7 +182,6 @@ private fun Studio(state: StudioState) {
     SurfacePickerDialog(state, hud)
     PlatformOverscroll { when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
-        Screen.FILES -> FilesScreen(state, hud)
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
