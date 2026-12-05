@@ -230,7 +230,7 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
                 "If you skip this, OpenIR will use Downloads/OpenIR with the exact same folder layout instead.")
         },
         confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
-        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Skip for now") } },
+        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
     )
 }
 
