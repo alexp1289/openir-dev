@@ -3,6 +3,8 @@ package com.openir.diag
 import com.openir.device.CameraDeviceProfile
 import com.openir.device.CameraDriverRegistry
 import com.openir.device.CameraStatus
+import com.openir.device.ConnectedCameraDetails
+import com.openir.device.sanitizeUsbSerial
 
 /** Platform-neutral snapshot of one attached USB device (Settings → Diagnostics → USB IR Camera Info). */
 class UsbEndpointInfo(val address: Int, val directionIn: Boolean, val type: String, val maxPacketSize: Int, val interval: Int)
@@ -37,7 +39,7 @@ class UsbDeviceInfo(
     )
     fun withSerial(serial: String?) = UsbDeviceInfo(
         deviceName, vendorId, productId, productName, manufacturerName, version,
-        deviceClass, deviceSubclass, deviceProtocol, hasPermission, configurations, rawDescriptors, serial,
+        deviceClass, deviceSubclass, deviceProtocol, hasPermission, configurations, rawDescriptors, sanitizeUsbSerial(serial),
     )
     val allInterfaces: List<UsbInterfaceInfo> get() = configurations.flatMap { it.interfaces }
     val title: String get() = listOfNotNull(productName?.takeIf { it.isNotBlank() }, manufacturerName?.takeIf { it.isNotBlank() })
@@ -200,6 +202,8 @@ fun buildUsbReport(
     environment: List<String>, hostLine: String, liveInspection: Boolean,
     devices: List<UsbDeviceInfo>, status: CameraStatus, lastError: String?,
     reportedMakeModel: String? = null,
+    /** Live camera details; when given, the matching device lists the camera firmware (driver value or `bcdDevice` fallback). */
+    cameraDetails: ConnectedCameraDetails? = null,
 ): String = buildString {
     environment.forEach { appendLine(it) }
     appendLine(hostLine)
@@ -225,6 +229,9 @@ fun buildUsbReport(
         appendLine("Product: ${d.productName ?: "unavailable"}")
         appendLine("Serial: ${d.serialNumber ?: "unavailable"}")
         appendLine("Version (bcdDevice): ${d.version ?: "unknown"}")
+        cameraDetails?.takeIf { it.vendorId == d.vendorId && it.productId == d.productId }?.let {
+            appendLine("Camera firmware: ${it.firmwareVersion ?: d.version?.let { v -> "$v (USB)" } ?: "unknown"}")
+        }
         appendLine("Device class/subclass/protocol: ${hex2(d.deviceClass)} / ${hex2(d.deviceSubclass)} / ${hex2(d.deviceProtocol)}")
         decodeDeviceDescriptor(d.rawDescriptors)?.let { l -> appendLine("Device descriptor:"); l.forEach { appendLine("  $it") } }
             ?: appendLine("bcdUSB / bMaxPacketSize0: unavailable (needs the raw device descriptor)")

@@ -32,6 +32,15 @@ data class ConnectedCameraDetails(
     /** Extra driver-specific facts discovered at connect time (label to value). */
     val extras: List<Pair<String, String>> = emptyList(),
 ) {
+    /**
+     * Fills what the driver did not report from the USB descriptors: the serial falls back to the sanitized `iSerialNumber`,
+     * and the firmware falls back to the `bcdDevice` revision ("2.00 (USB)").
+     */
+    fun withUsbIdentity(id: UsbIdentity): ConnectedCameraDetails = copy(
+        serialNumber = serialNumber?.takeIf { it.isNotBlank() } ?: sanitizeUsbSerial(id.serialNumber),
+        firmwareVersion = firmwareVersion?.takeIf { it.isNotBlank() } ?: id.bcdDevice?.let { "$it (USB)" },
+    )
+
     val resolutionLabel get() = "$width×$height"
     val aspectRatio: Float get() = width.toFloat() / height
 

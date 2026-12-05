@@ -128,6 +128,12 @@ private class AndroidUsbConnection(private val dev: UsbDevice, private val conn:
     @Volatile private var closed = false
     fun matches(d: UsbDevice) = d.deviceName == dev.deviceName
 
+    /** `conn.serial` reads the string descriptor on EP0 (permission already granted); `UsbDevice.version` is bcdDevice as "2.00". */
+    override fun identity() = com.openir.device.UsbIdentity(
+        serialNumber = runCatching { conn.serial }.getOrNull(),
+        bcdDevice = runCatching { dev.version }.getOrNull()?.takeIf { it.isNotBlank() },
+    )
+
     private fun findInterface(id: Int, alt: Int): UsbInterface? =
         (0 until dev.interfaceCount).map { dev.getInterface(it) }.firstOrNull { it.id == id && it.alternateSetting == alt }
 

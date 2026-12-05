@@ -32,7 +32,23 @@ interface UsbTransport {
     suspend fun open(device: UsbDeviceDescriptor): UsbConnection?
 }
 
+/** Standard USB descriptor facts of an opened device, independent of any camera protocol. */
+class UsbIdentity(
+    /** `iSerialNumber` string as reported by the firmware (may carry padding garbage; see [sanitizeUsbSerial]). */
+    val serialNumber: String? = null,
+    /** `bcdDevice` formatted like "2.00". */
+    val bcdDevice: String? = null,
+)
+
+/** Strips firmware descriptor padding: stops at the first control char, then drops trailing characters outside `[A-Za-z0-9_-]`. Null when nothing is left. */
+fun sanitizeUsbSerial(raw: String?): String? {
+    val printable = raw?.takeWhile { it.code >= 0x20 && it.code != 0x7F } ?: return null
+    return printable.trim().trimEnd { it !in 'A'..'Z' && it !in 'a'..'z' && it !in '0'..'9' && it != '_' && it != '-' }.ifEmpty { null }
+}
+
 interface UsbConnection {
+    /** Descriptor-level identity (serial, bcdDevice). Cheap, never touches the bulk stream; empty when the platform can't read it. */
+    fun identity(): UsbIdentity = UsbIdentity()
     fun claimInterface(number: Int): Boolean
     fun setAlternateSetting(number: Int, alternate: Int): Boolean
     /** Returns bytes transferred, or a negative value on error. For IN transfers [data] receives the payload. */

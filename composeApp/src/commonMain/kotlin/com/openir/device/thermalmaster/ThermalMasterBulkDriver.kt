@@ -27,6 +27,7 @@ internal abstract class ThermalMasterBulkDriver(
     private var serial = 0L
     private var consecutiveTimeouts = 0
     private var modelRegister: String? = null
+    private var firmwareRegister: String? = null
     /** Armed after open() and setGain(): the next valid frame logs its markers + metadata rows once. */
     private var dumpNextFrame = true
 
@@ -51,6 +52,10 @@ internal abstract class ThermalMasterBulkDriver(
         }
         info("Handshake 2/7: identify (read model register)")
         modelRegister = printable(read(P.readRegister(P.REG_MODEL, 30), 30)) // identify (also wakes the command channel)
+        // Same control-channel register read as the model query, issued before the stream interface is activated, so it
+        // can never race the bulk loop on the video endpoint. A failed / non-text answer just leaves the firmware unknown.
+        firmwareRegister = runCatching { printable(read(P.readRegister(P.REG_FIRMWARE, 30), 30)) }.getOrNull()
+        info("Firmware register: ${firmwareRegister ?: "not reported (non-text or empty)"}")
         info("Handshake 3/7: initial start-stream command")
         read(P.startStream(), 1)                        // initial start
         delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
@@ -120,7 +125,7 @@ internal abstract class ThermalMasterBulkDriver(
     }
 
     override fun describe(state: CameraConnectionState) = ConnectedCameraDetails.from(
-        profile, state, extras = listOfNotNull(modelRegister?.let { "Model register" to it }),
+        profile, state, firmwareVersion = firmwareRegister, extras = listOfNotNull(modelRegister?.let { "Model register" to it }),
     )
 
     private fun le32(b: ByteArray, o: Int) =

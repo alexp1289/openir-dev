@@ -175,7 +175,7 @@ fun UsbInfoScreen(state: OpenIrState, hud: HudController) {
                 }
                 val env = runCatching { DiagnosticLogger.headerProvider() }.getOrDefault(emptyList())
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
-                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel)
+                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel, state.camera.cameraDetails.value)
                 val name = timestampName().replace("OpenIR_", "OpenIR_USB_IR_Camera_") + ".txt"
                 val res = state.services.storage.write(s.photoFolder, FileKind.DIAGNOSTICS_USB, name, "text/plain", text.encodeToByteArray())
                 state.toast = when (res) {
