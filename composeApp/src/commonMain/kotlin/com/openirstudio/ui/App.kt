@@ -122,7 +122,7 @@ private fun Studio(state: StudioState) {
 
     fun record() { state.toggleRecording(measurer, density) }
     fun snap() { if (camStatus is com.openirstudio.device.CameraStatus.Idle) return; state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
-    fun pickFolder(video: Boolean) { state.scope.launch { state.services.folderPicker.pickFolder()?.let { if (video) s.videoFolder = it else s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.PHOTO, s.separateFolders) } } }
+    fun pickFolder() { state.scope.launch { state.services.folderPicker.pickFolder()?.let { s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.DATA) } } }
 
     val multiWindow by state.services.multiWindow.collectAsState()
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
@@ -164,8 +164,8 @@ private fun Studio(state: StudioState) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
                     val st = state.services.storage
-                    if (!st.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders))
-                        state.toast = "No file manager found. Files are in " + st.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders)
+                    if (!st.openFolder(s.photoFolder, FileKind.PHOTO))
+                        state.toast = "No file manager found. Files are in " + st.describe(s.photoFolder, FileKind.PHOTO)
                 })
             }
         }
@@ -181,7 +181,7 @@ private fun Studio(state: StudioState) {
     }
     SurfacePickerDialog(state, hud)
     PlatformOverscroll { when (state.screen) {
-        Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder(false) }, { pickFolder(true) })
+        Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder() })
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
@@ -226,8 +226,8 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
         title = { Text("Save to /OpenIR?") },
         text = {
             Text("Allow All Files Access so OpenIR can create a plain /OpenIR folder in your internal storage " +
-                "(with Photos and Videos sub-folders if you enable them). Nothing leaves your device. " +
-                "If you tap Not now, the exact same OpenIR folder structure (photos, videos, logs and crash reports, and USB IR Camera Info) is created inside Downloads/OpenIR instead, and you can still pick any folder or SD card.")
+                "(with Photos and Videos sub-folders). Nothing leaves your device. " +
+                                "If you tap Not now, the exact same OpenIR folder structure (photos, videos, logs and crash reports, and USB IR Camera Info) is created inside Downloads/OpenIR instead, and you can still pick any folder or SD card.")
         },
         confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
         dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },

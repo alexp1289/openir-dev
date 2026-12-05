@@ -80,7 +80,7 @@ private fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, o
 
 /** Solid, edge-to-edge Settings screen (never a floating popup over the thermal canvas). */
 @Composable
-fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, onPickPhoto: () -> Unit, onPickVideo: () -> Unit) {
+fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, onPickPhoto: () -> Unit) {
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
     var showDriver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val s = state.settings
@@ -156,9 +156,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                 SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
                 SwitchRow("Also save temperatures (.radiometric.json)", s.saveRadiometricJson) { s.saveRadiometricJson = it }
                 SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
-                SwitchRow("Separate photo and video folders", s.separateFolders) { s.separateFolders = it }
-                FolderRow(if (s.separateFolders) "Photo folder" else "Save folder", storage.describe(s.photoFolder, FileKind.PHOTO, s.separateFolders), onPickPhoto) { s.photoFolder = null }
-                if (s.separateFolders) FolderRow("Video folder", storage.describe(s.videoFolder, FileKind.VIDEO, s.separateFolders), onPickVideo) { s.videoFolder = null }
+                FolderRow("Save folder (Photos/ and Videos/ inside)", storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null }
 
                 if (state.visible.available) {
                     Section("Visible-light camera")
@@ -171,7 +169,7 @@ fun SettingsDialog(state: StudioState, hud: HudController, onClose: () -> Unit, 
                     OutlinedButton({
                         state.scope.launch {
                             val name = timestampName().replace("OpenIR_", "OpenIR_settings_") + ".json"
-                            val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray(), s.separateFolders)
+                            val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray())
                             state.toast = when (r) { is com.openirstudio.platform.SaveResult.Saved -> r.description; is com.openirstudio.platform.SaveResult.Failed -> r.message }
                         }
                     }, shape = RoundedCornerShape(2.dp)) { Text("Export profile") }

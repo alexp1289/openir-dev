@@ -27,16 +27,19 @@ val FileKind.diagnosticsPath: String?
 
 /** Name of the root folder OpenIR owns: `/OpenIR` (All Files Access) or `Downloads/OpenIR` (MediaStore fallback). */
 const val OPENIR_ROOT_DIR = "OpenIR"
+const val PHOTOS_DIR = "Photos"
+const val VIDEOS_DIR = "Videos"
 
 /**
- * Path of the folder for [kind], relative to the OpenIR root (`""` = the root itself). Both Android roots (`/OpenIR` and
- * `Downloads/OpenIR`) use exactly this hierarchy: `Photos/`, `Videos/` (separate mode), `diagnostics/logs/...`, `diagnostics/usb`.
+ * Path of the folder for [kind], relative to the save root (`""` = the root itself). Photos always live in `Photos/`, videos in `Videos/`
+ * and diagnostics in `diagnostics/...`, identically for every root (`/OpenIR`, `Downloads/OpenIR`, a picked folder or SD card).
  */
-fun openIrRelativeDir(kind: FileKind, separate: Boolean): String = when {
-    kind.diagnosticsPath != null -> kind.diagnosticsPath!!
-    !separate -> ""
-    kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA -> "Videos"
-    else -> "Photos"
+fun openIrRelativeDir(kind: FileKind): String = when (kind) {
+    FileKind.PHOTO, FileKind.RAW -> PHOTOS_DIR
+    FileKind.VIDEO, FileKind.VIDEO_DATA -> VIDEOS_DIR
+    FileKind.DIAGNOSTICS_LOGS -> DIAGNOSTICS_LOGS_PATH
+    FileKind.DIAGNOSTICS_USB -> DIAGNOSTICS_USB_PATH
+    FileKind.DATA -> ""
 }
 
 sealed interface SaveResult {
@@ -47,21 +50,20 @@ sealed interface SaveResult {
 /** Writes exports directly to user-visible storage (internal, SD card, USB OTG, network share). */
 interface StorageService {
     /** Human label of the default folder, e.g. "/storage/emulated/0/OpenIR" or "Downloads/OpenIR". */
-    fun defaultFolderLabel(kind: FileKind, separate: Boolean = false): String
+    fun defaultFolderLabel(kind: FileKind): String
     /** Human readable name for a stored location (path or SAF URI); null means the default folder. */
-    fun describe(location: String?, kind: FileKind, separate: Boolean = false): String
-    /** [separate] = the user keeps photos and videos in separate sub-folders of the default root folder. */
-    suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean = false): SaveResult
-    fun openFolder(location: String?, kind: FileKind, separate: Boolean = false): Boolean
+    fun describe(location: String?, kind: FileKind): String
+    suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult
+    fun openFolder(location: String?, kind: FileKind): Boolean
     /** Opens a writable stream for streaming output such as video; the caller closes it. Null when unsupported. */
-    suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean = false): StorageOutput? = null
+    suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String): StorageOutput? = null
     /** Saved photos (.png) and videos (.mp4) in the save folder(s), newest first, with their `.meta.json` info loaded. */
-    suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean = false): List<StoredFile> = emptyList()
+    suspend fun listCaptures(location: String?): List<StoredFile> = emptyList()
     /**
      * Renames [file] to [newBaseName] (extension preserved, companion .oir/.oirs/.meta.json files follow) and stores [meta].
      * Never overwrites: returns [RenameResult.Exists] when the target name is taken.
      */
-    suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+    suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         RenameResult.Failed("Renaming is not supported here")
 }
 

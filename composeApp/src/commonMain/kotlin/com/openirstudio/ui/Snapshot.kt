@@ -42,16 +42,16 @@ suspend fun capturePhoto(state: StudioState, measurer: TextMeasurer, density: De
     val (pixels, outW) = renderSnapshotSized(state, a, img, w, h, measurer, density)
     val name = timestampName()
     val png = withContext(Dispatchers.Default) { encodePng(outW, h, pixels) }
-    val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png, s.separateFolders)
+    val res = state.services.storage.write(s.photoFolder, FileKind.PHOTO, "$name.png", "image/png", png)
     if (res is SaveResult.Saved && s.saveRawSidecar) {
         val rf = state.rawFrame ?: a.frame // always the genuine, unfiltered sensor matrix
         val oir = OirFile.encode(rf.profile, rf.gain, rf.raw)
-        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir, s.separateFolders)
+        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name.oir", "application/octet-stream", oir)
     }
     if (res is SaveResult.Saved && s.saveRadiometricJson) {
         // Full Celsius matrix + camera / emissivity metadata (the displayed frame, user calibration and environment applied).
         val json = withContext(Dispatchers.Default) { radiometricJson(state, a) }
-        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name${com.openirstudio.core.RadiometricSidecar.SUFFIX}", "application/json", json.encodeToByteArray(), s.separateFolders)
+        state.services.storage.write(s.photoFolder, FileKind.RAW, "$name${com.openirstudio.core.RadiometricSidecar.SUFFIX}", "application/json", json.encodeToByteArray())
     }
     if (res is SaveResult.Saved) {
         state.filesVersion++

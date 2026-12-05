@@ -140,10 +140,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var promptRename by boolPref("promptRename", false)
     var saveRawSidecar by boolPref("saveRawSidecar", false)
     var cleanView by boolPref("cleanView", false)
-    var separateFolders by boolPref("separateFolders", false)
-    /** Photo (or unified) save location: filesystem path or SAF tree URI. Null = Pictures/OpenIR. */
+    /** Save root (Photos/ and Videos/ sub-folders are created inside): filesystem path or SAF tree URI. Null = the default OpenIR folder. */
     var photoFolder by strPref(KEY_PHOTO_FOLDER)
-    var videoFolder by strPref("videoFolder")
     /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */
     var allFilesPrompted by boolPref("allFilesPrompted", false)
     /** Temporal denoising: strictly OFF by default so the raw 25 Hz zero-latency path is untouched. */
