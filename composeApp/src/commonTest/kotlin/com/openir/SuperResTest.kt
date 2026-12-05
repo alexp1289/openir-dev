@@ -27,7 +27,7 @@ class SuperResTest {
 
     @Test fun defaultsToOffAndCapabilityDefaultsToUnsupported() {
         assertEquals(SuperResMode.OFF, AppSettings(MapSettings()).superResMode)
-        assertFalse(PlatformCapabilities().supportsGpuSuperRes)
+        assertFalse(PlatformCapabilities().supportsGpuShaders)
     }
 
     @Test fun transitionsBetweenAllModesWhenGpuSupported() {
@@ -63,7 +63,7 @@ class SuperResTest {
         assertEquals("Native sensor resolution", SuperResMode.OFF.subtitle(true))
         assertEquals("Standard 2× upscaling (compatible with all devices)", SuperResMode.CPU.subtitle(false))
         assertEquals("Sharpest 2× edge reconstruction with lower CPU load", SuperResMode.GPU.subtitle(true))
-        assertEquals("Unavailable on this device (requires Android 13+ GPU shaders)", SuperResMode.GPU.subtitle(false))
+        assertEquals("Unavailable on this device", SuperResMode.GPU.subtitle(false))
         assertEquals("GPU (Recommended)", SuperResMode.GPU.optionLabel(true))
         assertEquals("GPU", SuperResMode.GPU.optionLabel(false))
         assertTrue(SuperResMode.OFF.isSelectable(false) && SuperResMode.CPU.isSelectable(false))

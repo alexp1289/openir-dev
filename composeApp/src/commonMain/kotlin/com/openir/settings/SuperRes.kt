@@ -12,7 +12,7 @@ enum class SuperResMode(val label: String) {
         OFF -> "Native sensor resolution"
         CPU -> "Standard 2× upscaling (compatible with all devices)"
         GPU -> if (supportsGpu) "Sharpest 2× edge reconstruction with lower CPU load"
-        else "Unavailable on this device (requires Android 13+ GPU shaders)"
+        else GPU_UNAVAILABLE
     }
 
     /** Option title in the picker: the GPU option carries the "Recommended" cue when it is usable. */
@@ -24,6 +24,9 @@ enum class SuperResMode(val label: String) {
 
 /** Mode actually rendered: a stored GPU choice (e.g. from an imported profile) degrades to CPU where GPU is unsupported. */
 fun SuperResMode.effective(supportsGpu: Boolean): SuperResMode = if (isSelectable(supportsGpu)) this else SuperResMode.CPU
+
+/** Shown for a GPU option when [com.openir.platform.PlatformCapabilities.supportsGpuShaders] is false. */
+const val GPU_UNAVAILABLE = "Unavailable on this device"
 
 /** Pixel multiplier of the CPU / GPU super-resolution pipelines. */
 const val SUPER_RES_FACTOR = 2

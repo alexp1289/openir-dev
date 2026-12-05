@@ -96,8 +96,8 @@ class PlatformCapabilities(
     val canInstallUsbPermissions: Boolean = false,
     /** True where the OS provides a system Back button/gesture (Android), so screens omit their own Back/Done buttons. */
     val systemBack: Boolean = false,
-    /** True where the two-pass GPU super-resolution shaders (AGSL EASU + RCAS) compile: Android 13+. False on desktop. */
-    val supportsGpuSuperRes: Boolean = false,
+    /** True where the GPU shader pipeline (DDE + FSR 1 EASU / RCAS) compiles on the active GPU context: Android 13+ (AGSL) and desktop Skiko with a hardware renderer. */
+    val supportsGpuShaders: Boolean = false,
 )
 
 class PlatformServices(
@@ -205,7 +205,7 @@ interface GpuSuperRes {
     /** RCAS: contrast-adaptive sharpening of the EASU output, [strength] in 0..0.5. */
     fun sharpenEffect(strength: Float): androidx.compose.ui.graphics.RenderEffect
 }
-/** Null when the platform cannot compile the shaders (Android < 33, desktop). Backs [PlatformCapabilities.supportsGpuSuperRes]. */
+/** Null when the platform cannot compile the shaders (Android < 33, software-only desktop contexts). Backs [PlatformCapabilities.supportsGpuShaders]. */
 expect fun createGpuSuperRes(): GpuSuperRes?
 
 /** System Back gesture / button (Android). No-op on desktop, where Escape is handled by the key handler. */

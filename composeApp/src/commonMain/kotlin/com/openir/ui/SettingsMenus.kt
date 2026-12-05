@@ -19,7 +19,9 @@ import com.openir.platform.FileKind
 import com.openir.settings.AppSettings
 import com.openir.settings.HudTimeout
 import com.openir.settings.ScalingMode
+import com.openir.settings.DdeMode
 import com.openir.settings.SuperResMode
+import com.openir.settings.ddeSummary
 import com.openir.settings.superResSummary
 import com.openir.settings.ThemeMode
 
@@ -28,8 +30,8 @@ import com.openir.settings.ThemeMode
 private fun onOff(b: Boolean) = if (b) "on" else "off"
 
 /** One-line summary under the "Display & GPU" row. */
-fun displaySummary(s: AppSettings, effectiveSuperRes: SuperResMode, frameWidth: Int? = null, frameHeight: Int? = null): String =
-    "Super resolution ${superResSummary(effectiveSuperRes, frameWidth, frameHeight)}${if (s.detailEnhancePercent > 0) " · DDE ${s.detailEnhancePercent}%" else ""} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
+fun displaySummary(s: AppSettings, effectiveSuperRes: SuperResMode, frameWidth: Int? = null, frameHeight: Int? = null, dde: DdeMode = DdeMode.OFF): String =
+    "Super resolution ${superResSummary(effectiveSuperRes, frameWidth, frameHeight)}${if (dde != DdeMode.OFF) " · DDE ${ddeSummary(dde, s.ddeStrengthPercent)}" else ""} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
 
 /** One-line summary under the "HUD & Overlays" row. */
 fun hudSummary(s: AppSettings): String =
@@ -52,10 +54,21 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
     val caps = state.services.capabilities
     SubPage(state, hud, "Display & GPU", { state.screen = Screen.SETTINGS }) {
-        Section("Super resolution")
+        // Pipeline order: temporal denoiser (CPU) -> detail enhancement -> super resolution -> fit to screen.
+        Section("1 · Temporal denoiser (CPU)")
+        Text("Minimum Auto-Span", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+        Text("Keeps the colour bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
+        Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
+
+        Section("2 · Image processing")
+        DetailEnhancementSetting(state)
+
+        Section("3 · Super resolution")
         SuperResolutionSetting(state)
-        Hint("Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.")
-        Section("Scaling")
+
+        Section("Scaling to screen")
         ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
         if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
 
@@ -71,16 +84,6 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         ChoiceRow(com.openir.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) }
         SwitchRow("Mirror horizontally", s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
         SwitchRow("Mirror vertically", s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
-
-        Section("Image processing")
-        DetailEnhancementSetting(state)
-
-        Section("Noise reduction & smoothing")
-        Text("Minimum Auto-Span", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
-        Text("Keeps the colour bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
-        Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
 
         Section("Appearance")
         ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
@@ -163,19 +166,21 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
     }
 }
 
-/** Subtitle under the Detail Enhancement (DDE) slider. */
+/** Subtitle under the Detail Enhancement (DDE) strength slider. */
 const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affecting spot or ROI temperatures"
 
-/** Detail Enhancement (DDE) slider: 0 % (Off) to 100 % in steps of 5 %. */
+/** Detail Enhancement (DDE): Off / CPU / GPU selector plus a 0-100 % strength slider in steps of 5 % (enabled while DDE is on). */
 @Composable
 private fun DetailEnhancementSetting(state: OpenIrState) {
-    val pct = state.settings.detailEnhancePercent
+    DetailEnhancementModeSetting(state)
+    val on = state.ddeMode != DdeMode.OFF
+    val pct = state.settings.ddeStrengthPercent
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("Detail Enhancement (DDE)", Modifier.weight(1f), fontSize = 15.sp)
-        Text(if (pct == 0) "Off" else "$pct%", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+        Text("Strength", Modifier.weight(1f), fontSize = 15.sp)
+        Text("$pct%", fontSize = 14.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
     }
     androidx.compose.material3.Slider(
-        value = pct.toFloat(), onValueChange = { state.setDetailEnhance(it.toInt()) },
+        value = pct.toFloat(), onValueChange = { state.setDdeStrength(it.toInt()) }, enabled = on,
         valueRange = 0f..DetailEnhance.MAX_PERCENT.toFloat(), steps = DetailEnhance.MAX_PERCENT / DetailEnhance.STEP_PERCENT - 1,
     )
     Hint(DDE_SUBTITLE)

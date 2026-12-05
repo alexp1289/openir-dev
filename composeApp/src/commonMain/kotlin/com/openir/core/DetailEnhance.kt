@@ -1,9 +1,5 @@
 package com.openir.core
 
-import com.openir.settings.SuperResMode
-
-/** Which implementation renders Detail Enhancement (DDE) for the current frame. */
-enum class DdeBackend { NONE, CPU, GPU }
 
 /**
  * Detail Enhancement (DDE): display-only local contrast. `enhanced = clamp(base + k * (src - base), 0, 1)` where `base` is an
@@ -24,16 +20,6 @@ object DetailEnhance {
     private fun roundHalfUp(v: Float): Int = (v + 0.5f).toInt()
 
     fun strengthOf(percent: Int): Float = snapPercent(percent) / MAX_PERCENT.toFloat()
-
-    /**
-     * GPU DDE needs the AGSL pipeline and a GPU draw path (Super Resolution Off or GPU). With CPU super resolution the CPU
-     * enhancer runs instead, so the 2x image is built from the enhanced buffer.
-     */
-    fun backend(supportsGpu: Boolean, superRes: SuperResMode, strength: Float): DdeBackend = when {
-        strength <= 0f -> DdeBackend.NONE
-        supportsGpu && superRes != SuperResMode.CPU -> DdeBackend.GPU
-        else -> DdeBackend.CPU
-    }
 }
 
 /**

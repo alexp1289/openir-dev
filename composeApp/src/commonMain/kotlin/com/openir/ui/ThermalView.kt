@@ -145,12 +145,15 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         if (img == null || plan == null || a == null) return@Canvas
         val srMode = state.superRes
         val srImage = state.superResImage
-        // Detail Enhancement: GPU = shader on the native image (before EASU / display), CPU = pre-enhanced display image.
-        val gpuDde = if (state.ddeBackend == com.openir.core.DdeBackend.GPU) settings.detailEnhanceStrength else 0f
+        // Super Resolution (Off / CPU / GPU) and Detail Enhancement (Off / CPU / GPU) are independent. CPU DDE is already baked into
+        // displayImage (and the CPU 2x image); GPU DDE runs in the shader, before EASU when Super Resolution is GPU.
+        val gpuDde = if (state.ddeMode == com.openir.settings.DdeMode.GPU) state.ddeStrength else 0f
+        val native = state.displayImage ?: img
         val drewGpu = gpuSuperRes != null && when {
-            srMode == SuperResMode.GPU -> runCatching { drawGpuSuperRes(gpuSuperRes, srLayer, img, plan, gpuDde) }.getOrDefault(false)
+            srMode == SuperResMode.GPU -> runCatching { drawGpuSuperRes(gpuSuperRes, srLayer, native, plan, gpuDde) }.getOrDefault(false)
             gpuDde > 0f -> runCatching {
-                drawRect(gpuSuperRes.detailBrush(img, gpuDde, plan.dst.topLeft, plan.dst.size), plan.dst.topLeft, plan.dst.size); true
+                val shown = if (srMode == SuperResMode.CPU && srImage != null) srImage else native
+                drawRect(gpuSuperRes.detailBrush(shown, gpuDde, plan.dst.topLeft, plan.dst.size), plan.dst.topLeft, plan.dst.size); true
             }.getOrDefault(false)
             else -> false
         }
@@ -159,7 +162,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
                 // Display-only 2x image; bicubic resampling to the fitted rect. Measurements still use the native matrix.
                 drawImage(srImage, dstOffset = IntOffset(plan.dst.left.toInt(), plan.dst.top.toInt()),
                     dstSize = IntSize(plan.dst.width.toInt(), plan.dst.height.toInt()), filterQuality = FilterQuality.High)
-            } else drawThermal(state.displayImage ?: img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+            } else drawThermal(native, plan, sharpener?.let { s -> { s.brush(native, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
         }
         if (settings.pipEnabled) state.visible.image?.let { drawVisible(it, plan.dst, settings) }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,

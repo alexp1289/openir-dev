@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asComposeImageBitmap
@@ -15,7 +17,11 @@ import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.CubicResampler
+import org.jetbrains.skia.FilterMipmap
+import org.jetbrains.skia.FilterMode
 import org.jetbrains.skia.FilterTileMode
+import org.jetbrains.skia.ImageFilter
+import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.ImageInfo
 import org.jetbrains.skia.RuntimeEffect
 import org.jetbrains.skia.RuntimeShaderBuilder
@@ -92,8 +98,54 @@ private class SkiaSharpener : GpuSharpener {
 
 actual fun createGpuSharpener(): GpuSharpener? = runCatching { SkiaSharpener() }.getOrNull()
 
-/** Desktop uses the CPU super-resolution path only (the AGSL two-pass pipeline is Android-specific). */
-actual fun createGpuSuperRes(): GpuSuperRes? = null
+/**
+ * Skiko twin of the AGSL pipeline: DDE (bilateral) -> FSR 1 EASU into an offscreen layer -> RCAS as the layer's render effect.
+ * Only reported as supported when all shaders compile and the renderer is not a software rasteriser.
+ */
+private class SkiaSuperRes : GpuSuperRes {
+    override val name = "FSR1 EASU+RCAS + DDE (Skia)"
+    private fun effect(src: String) = RuntimeEffect.makeForShader(src)
+    private val easu = effect(GpuShaderSources.EASU)
+    private val rcas = effect(GpuShaderSources.RCAS)
+    private val dde = effect(GpuShaderSources.DDE)
+    private val present = effect(GpuShaderSources.PRESENT)
+
+    private fun imageShader(image: ImageBitmap, nearest: Boolean) =
+        org.jetbrains.skia.Image.makeFromBitmap(image.asSkiaBitmap())
+            .makeShader(FilterTileMode.CLAMP, FilterTileMode.CLAMP, FilterMipmap(if (nearest) FilterMode.NEAREST else FilterMode.LINEAR, MipmapMode.NONE))
+
+    private fun enhanced(base: org.jetbrains.skia.Shader, detail: Float): org.jetbrains.skia.Shader =
+        RuntimeShaderBuilder(dde).also { it.child("src", base); it.uniform("gain", 3f * detail) }.makeShader()
+
+    override fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int, detail: Float): Brush {
+        val base = imageShader(image, nearest = true) // EASU fetches exact texels itself
+        val src = if (detail > 0f) enhanced(base, detail) else base // DDE wraps the source: it runs before the 2x upscale
+        val b = RuntimeShaderBuilder(easu)
+        b.child("src", src)
+        b.uniform("scale", outW.toFloat() / image.width)
+        return ShaderBrush(b.makeShader())
+    }
+
+    override fun detailBrush(image: ImageBitmap, detail: Float, origin: Offset, size: Size): Brush {
+        val b = RuntimeShaderBuilder(present)
+        b.child("src", enhanced(imageShader(image, nearest = false), detail))
+        b.uniform("origin", origin.x, origin.y)
+        b.uniform("scale", size.width / image.width)
+        return ShaderBrush(b.makeShader())
+    }
+
+    override fun sharpenEffect(strength: Float): RenderEffect {
+        val b = RuntimeShaderBuilder(rcas)
+        b.uniform("strength", strength)
+        return ImageFilter.makeRuntimeShader(b, "src", null).asComposeRenderEffect()
+    }
+}
+
+actual fun createGpuSuperRes(): GpuSuperRes? {
+    val api = System.getProperty("skiko.renderApi")?.uppercase().orEmpty()
+    if (api.startsWith("SOFTWARE")) return null // software-only context: shaders would run on the CPU, so report unsupported
+    return runCatching { SkiaSuperRes() }.getOrNull()
+}
 
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: Escape key is handled in App */ }
