@@ -78,10 +78,10 @@ class TemperatureCsvLogger(
             ).joinToString(",") { field(it) }
         }
 
-        /** `openir_log_YYYYMMDD_HHMMSS.csv` */
+        /** `openir_temp_YYYYMMDD_HHMMSS.csv` (saved inside the `CSV/` folder). */
         fun fileName(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int): String {
             fun p(v: Int, n: Int = 2) = v.toString().padStart(n, '0')
-            return "openir_log_${p(year, 4)}${p(month)}${p(day)}_${p(hour)}${p(minute)}${p(second)}.csv"
+            return "openir_temp_${p(year, 4)}${p(month)}${p(day)}_${p(hour)}${p(minute)}${p(second)}.csv"
         }
     }
 }

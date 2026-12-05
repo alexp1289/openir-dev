@@ -79,7 +79,20 @@ class TemperatureCsvLoggerTest {
     }
 
     @Test fun fileNameAndFolder() {
-        assertEquals("openir_log_20260102_030405.csv", TemperatureCsvLogger.fileName(2026, 1, 2, 3, 4, 5))
-        assertEquals("Logs", openIrRelativeDir(FileKind.LOG))
+        assertEquals("openir_temp_20260102_030405.csv", TemperatureCsvLogger.fileName(2026, 1, 2, 3, 4, 5))
+        assertEquals("CSV", openIrRelativeDir(FileKind.CSV))
+        // Sits beside Photos/ and Videos/ under the same root, on every platform (resolved as <root>/<relative dir>/<file>).
+        assertEquals(setOf("Photos", "Videos", "CSV"), setOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.CSV).map { openIrRelativeDir(it) }.toSet())
+        assertEquals("CSV/openir_temp_20260102_030405.csv", openIrRelativeDir(FileKind.CSV) + "/" + TemperatureCsvLogger.fileName(2026, 1, 2, 3, 4, 5))
+    }
+
+    @Test fun disconnectFinalisesTheFileOnce() {
+        // The state stops the log when the camera it started on is gone (same rule as video recording); stop() must then close cleanly.
+        assertTrue(com.openir.ui.shouldStopRecording("cam-a", "demo")); assertTrue(com.openir.ui.shouldStopRecording("cam-a", null))
+        assertFalse(com.openir.ui.shouldStopRecording("cam-a", "cam-a"))
+        val sink = Sink(); val log = TemperatureCsvLogger(sink, TempUnit.FAHRENHEIT, 1000, startMs = 0)
+        log.offer(0, "t", s); log.offer(1000, "t", s)
+        log.stop(); log.stop()
+        assertEquals(3, lines(sink).size); assertEquals(1, sink.finished)
     }
 }

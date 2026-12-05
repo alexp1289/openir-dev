@@ -317,12 +317,12 @@ class AndroidStorage(private val context: Context) : StorageService {
     override fun openFolder(location: String?, kind: FileKind): Boolean {
         val docUri: Uri
         if (location.isNullOrBlank()) {
-            // The root shows Photos/, Videos/ and diagnostics/; diagnostics kinds open their own sub-folder.
+            // The root shows Photos/, Videos/, CSV/ and diagnostics/; diagnostics kinds open their own sub-folder.
             val sub = kind.diagnosticsPath
             val rel: String
             if (hasAllFiles()) {
                 val dir = rootDir(FileKind.DATA).also { it.mkdirs() }
-                File(dir, PHOTOS_DIR).mkdirs(); File(dir, VIDEOS_DIR).mkdirs()
+                File(dir, PHOTOS_DIR).mkdirs(); File(dir, VIDEOS_DIR).mkdirs(); File(dir, CSV_DIR).mkdirs()
                 rel = if (sub != null && File(dir, sub).let { it.isDirectory || it.mkdirs() }) "$OPENIR_ROOT_DIR/$sub" else OPENIR_ROOT_DIR
             } else rel = if (sub != null) "$DOWNLOADS_OPENIR/$sub" else DOWNLOADS_OPENIR
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")

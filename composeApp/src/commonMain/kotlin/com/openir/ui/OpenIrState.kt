@@ -14,6 +14,7 @@ import com.openir.core.Calibration
 import com.openir.core.SpanBounds
 import com.openir.core.Radiometry
 import com.openir.core.TemporalDenoiser
+import com.openir.platform.CSV_DIR
 import com.openir.platform.FileKind
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
@@ -288,7 +289,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             try {
                 val t = kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
                 val name = TemperatureCsvLogger.fileName(t.year, t.monthNumber, t.dayOfMonth, t.hour, t.minute, t.second)
-                val out = services.storage.openOutput(settings.photoFolder, FileKind.LOG, name, "text/csv")
+                val out = services.storage.openOutput(settings.photoFolder, FileKind.CSV, name, "text/csv")
                     ?: run { toast = "Cannot create the log file in the save folder"; return@launch }
                 val sink = object : com.openir.core.CsvSink {
                     override fun write(bytes: ByteArray) { runCatching { out.write(bytes) } }
@@ -307,7 +308,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         csvLogger = null; csvLogging = false; csvCameraId = null
         log.stop()
         val name = csvFileName; csvFileName = null
-        if (why != null && name != null) { toast = "Saved $name (${log.samples} samples)"; filesVersion++ }
+        if (why != null && name != null) { toast = "Saved $CSV_DIR/$name (${log.samples} samples)"; filesVersion++ }
     }
     private var csvStarting = false
 

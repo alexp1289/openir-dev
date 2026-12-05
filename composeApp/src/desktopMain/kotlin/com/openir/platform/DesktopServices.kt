@@ -112,6 +112,7 @@ class DesktopStorage : StorageService {
             else ProcessBuilder("xdg-open", d.path).start()
             true
         }.getOrDefault(false)
+        if (kind == FileKind.DATA) listOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.CSV).forEach { dir(location, it).mkdirs() } // opening the root shows the whole layout
         val d = dir(location, kind).also { it.mkdirs() }
         if (open(d)) return true
         // diagnostics/ could not be opened: fall back to the parent save folder.

@@ -9,8 +9,8 @@ import androidx.compose.ui.geometry.Size
 import com.openir.device.UsbTransport
 import com.openir.diag.UsbInspector
 
-/** [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS_LOGS] / [DIAGNOSTICS_USB] = debug logs and USB IR camera reports, kept in `diagnostics/logs` and `diagnostics/usb` inside the save folder. */
-enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA, LOG, DIAGNOSTICS_LOGS, DIAGNOSTICS_USB }
+/** [CSV] = live temperature logs in `CSV/`. [VIDEO_DATA] = radiometric stream recorded beside a video (kept next to the .mp4). [DIAGNOSTICS_LOGS] / [DIAGNOSTICS_USB] = debug logs and USB IR camera reports, kept in `diagnostics/logs` and `diagnostics/usb` inside the save folder. */
+enum class FileKind { PHOTO, RAW, VIDEO, DATA, VIDEO_DATA, CSV, DIAGNOSTICS_LOGS, DIAGNOSTICS_USB }
 
 /** Name of the subfolder (inside the configured save folder) that holds debug logs and USB IR camera reports. */
 const val DIAGNOSTICS_DIR = "diagnostics"
@@ -29,7 +29,7 @@ val FileKind.diagnosticsPath: String?
 const val OPENIR_ROOT_DIR = "OpenIR"
 const val PHOTOS_DIR = "Photos"
 const val VIDEOS_DIR = "Videos"
-const val LOGS_DIR = "Logs"
+const val CSV_DIR = "CSV"
 
 /**
  * Path of the folder for [kind], relative to the save root (`""` = the root itself). Photos always live in `Photos/`, videos in `Videos/`
@@ -38,7 +38,7 @@ const val LOGS_DIR = "Logs"
 fun openIrRelativeDir(kind: FileKind): String = when (kind) {
     FileKind.PHOTO, FileKind.RAW -> PHOTOS_DIR
     FileKind.VIDEO, FileKind.VIDEO_DATA -> VIDEOS_DIR
-    FileKind.LOG -> LOGS_DIR
+    FileKind.CSV -> CSV_DIR
     FileKind.DIAGNOSTICS_LOGS -> DIAGNOSTICS_LOGS_PATH
     FileKind.DIAGNOSTICS_USB -> DIAGNOSTICS_USB_PATH
     FileKind.DATA -> ""
