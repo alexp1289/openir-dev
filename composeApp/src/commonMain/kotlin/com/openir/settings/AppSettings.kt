@@ -191,7 +191,7 @@ class AppSettings(private val store: Settings = Settings()) {
     // Isotherm highlight (threshold stored in Celsius whatever the display unit is).
     var isothermEnabled by boolPref("isotherm.enabled", false)
     var isothermMode by enumPref("isotherm.mode", com.openir.core.IsothermMode.ABOVE)
-    var isothermC by doublePref("isotherm.c", 50.0)
+    var isothermThresholdC by doublePref("isotherm.thresholdC", 60.0)
     var isothermColor by enumPref("isotherm.color", com.openir.core.IsothermColor.NEON_GREEN)
     /** Save `<name>.radiometric.json` (full Celsius matrix + metadata) beside every PNG snapshot. */
     var saveRadiometricJson by boolPref("saveRadiometricJson", true)
