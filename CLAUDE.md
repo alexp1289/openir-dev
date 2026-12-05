@@ -1,7 +1,7 @@
 # CLAUDE.md — OpenIR Architecture & Rules
 
 ## Project Goal
-Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging desktop and mobile studio that completely replaces proprietary vendor software across Windows, Linux, and Android. 
+Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging desktop and mobile app that completely replaces proprietary vendor software across Windows, Linux, and Android. 
 - **Initial Supported Hardware:** Thermal Master P3 (`VID: 0x3474`, `PID: 0x45A2`, 256×192) and P1 (`VID: 0x3474`, `PID: 0x45C2`, 160×120).
 - **Modular Multi-Camera Extensibility:** Architect the hardware layer around distinct **Camera Driver & Device Profiles** (`ThermalCameraDriver` / `CameraDeviceProfile`) so adding future thermal cameras (e.g., FLIR, Seek, Topdon, Infiray) only requires adding a new isolated driver module without touching the UI, radiometric analysis tools, or recording engine.
 
@@ -14,7 +14,7 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 ## Cross-Platform & Modular Camera Architecture (Kotlin + Compose Multiplatform)
 - **`commonMain` (Shared Core, Device Abstraction & UI):**
   - **Device Abstraction (`ThermalCameraDriver` & `CameraDeviceProfile`):** Define a clean hardware interface that exposes camera-specific capabilities dynamically to the UI: native sensor resolution (e.g., `256×192` for P3, `160×120` for P1), native frame rate (`25 Hz`), supported gain modes (`High Gain` / `Low Gain`), NUC shutter support, raw-to-Celsius conversion equations, and USB packet/CRC builders.
-  - **Core Studio Engine:** Must contain 100% of the radiometric math engine, optional per-camera/per-gain user calibration math, emissivity/environmental compensation, false-color colormaps, temporal denoising, spot/box/circle/line measurements, spot-to-spot `ΔT`, baseline `ΔT` frame subtraction, isotherms, time-series graphing, unified auto-hiding HUD state, and Compose Material 3 UI.
+  - **Core Engine:** Must contain 100% of the radiometric math engine, optional per-camera/per-gain user calibration math, emissivity/environmental compensation, false-color colormaps, temporal denoising, spot/box/circle/line measurements, spot-to-spot `ΔT`, baseline `ΔT` frame subtraction, isotherms, time-series graphing, unified auto-hiding HUD state, and Compose Material 3 UI.
   - **Forbidden in `commonMain`:** Never import `java.awt.*`, `javax.swing.*`, `org.usb4java.*`, or `android.*` inside `commonMain`. Render frames into Compose `ImageBitmap` / Skia primitives.
 - **`desktopMain` (Windows + Linux):** Implement `UsbTransport` using `usb4java` (`libusb`) so the exact same USB driver code works on Windows and Linux. Package Windows builds via `jpackage` (JDK 21+, standalone `.exe` / installer) and Linux builds via `.AppImage` / `.deb`.
 - **`androidMain` (Android Target):** Implement `UsbTransport` using Android's native `UsbManager` / `UsbDeviceConnection` API without altering `commonMain`.
@@ -22,7 +22,7 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 ## Camera Driver Isolation & Hot-Swap Guardrails (Mandatory)
 - **One camera = one isolated driver module.** All camera-specific knowledge lives only in that camera's driver module (its per-model `CameraDeviceProfile`s and drivers under `device/<brand>/<model>/`, the brand `ThermalCameraDriverFactory`, protocol object, and driver tests): VID/PIDs, native resolution, frame rate, gain/temperature ranges, raw-to-°C equations, command bytes, handshake sequence, frame layout/offsets, and shutter/NUC timing.
 - **Forbidden outside a driver module** (shared UI, `CameraManager`, GPU shaders / Skia effects, viewport & coordinate math, analysis, recording, snapshots, diagnostics, settings, platform `UsbTransport`s, installers): hardcoded sensor sizes (e.g. `256`, `192`, `160`, `120`, `4:3`), VID/PIDs, command bytes, or references to a concrete driver / `ThermalMasterProtocol`. Read `frame.profile.width/height/nativeFps/rangeCelsius(...)` and `ConnectedCameraDetails` instead. Never branch on camera model in shared code; add a capability to `CameraDeviceProfile` instead.
-- **Registry-only registration:** a new camera is added by registering its `ThermalCameraDriverFactory` in `CameraDriverRegistry.Default`. Everything that needs the list of supported cameras (detection, the Linux udev rule, Windows `wdi` binding, USB diagnostics, the Settings *Supported cameras* list) must derive it from the registry. If you touch `packaging/linux/99-openir-studio.rules`, keep it in sync (`UdevRuleTest` enforces this).
+- **Registry-only registration:** a new camera is added by registering its `ThermalCameraDriverFactory` in `CameraDriverRegistry.Default`. Everything that needs the list of supported cameras (detection, the Linux udev rule, Windows `wdi` binding, USB diagnostics, the Settings *Supported cameras* list) must derive it from the registry. If you touch `packaging/linux/99-openir.rules`, keep it in sync (`UdevRuleTest` enforces this).
 - **Isolation guarantee:** a bug fix or new driver for one camera must never alter another working camera's code path. Each plug-in creates a **fresh driver instance** via the factory (no shared mutable state); do not add cross-driver helpers except in vendor-neutral `commonMain` code.
 - **Hot-swap lifecycle:** on plug-in, unplug or swap to a different model, `CameraManager` must release the old session (close driver and USB connection), clear camera-bound state (denoiser history, span, spot coordinates, recording) and load the matching driver, native dimensions and capabilities for the new camera, with no app restart. Buffers (`ImageBitmap`, ARGB, denoise history) are sized from the active profile and must reallocate when it changes.
 - **`ConnectedCameraDetails`:** every driver describes itself through `ThermalCameraDriver.describe(state)` (model, manufacturer, VID/PID, resolution, frame rate, temperature ranges, firmware/serial when available, driver and protocol name, connection state). The Settings camera card and its details view render only this model.
@@ -36,7 +36,7 @@ Build **OpenIR**, a fast, 100% offline, open-source (MIT) thermal imaging deskto
 - **Contract tests:** `DriverContractTest` iterates every driver in `CameraDriverRegistry.Default` (profile / details / capabilities validity, fresh instance per plug-in, open → read → close lifecycle, exact raw unpacking, finite in-range °C, consecutive serials). Each driver must register a `DeviceFixture` in that test (a missing fixture fails the build). `CapabilityGateTest` verifies no undeclared command is sent. Both must stay green for every PR.
 
 ### Two-Tier Driver Package Layout (Mandatory)
-Every manufacturer follows this exact layout under `composeApp/src/commonMain/kotlin/com/openirstudio/device/`:
+Every manufacturer follows this exact layout under `composeApp/src/commonMain/kotlin/com/openir/device/`:
 
 ```
 device/<brand>/                      ← brand package (shared by that brand's models only)
@@ -59,7 +59,7 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 1. Copy the template into the two-tier layout above: brand files in `device/<brand>/` and the model's profile + driver in `device/<brand>/<model>/`; rename the types. All camera-specific facts live there and nowhere else.
 2. Fill in the model's own `CameraDeviceProfile`: real VID/PID, native `width × height`, frame rate, gain ranges, the factory raw → °C equation and **honest** `CameraCapabilities`.
 3. Implement `open()` / `readFrame()` / `setGain` / `triggerShutter` / idempotent `close()`. Return genuine frames only (no interpolation); `close()` must be callable from another thread to unblock a hung read (the stream watchdog does this).
-4. Add the brand factory with one line in `CameraDriverRegistry.Default` (a new model of an existing brand only extends that brand factory's model list); add the VID:PID to `packaging/linux/99-openir-studio.rules`.
+4. Add the brand factory with one line in `CameraDriverRegistry.Default` (a new model of an existing brand only extends that brand factory's model list); add the VID:PID to `packaging/linux/99-openir.rules`.
 5. Add a `DeviceFixture` for the factory id in `DriverContractTest` and make `DriverContractTest` + `CapabilityGateTest` pass.
 6. Keep the PR inside the brand / model package, the registry line, the udev lines and the fixture. Run `:composeApp:compileKotlinDesktop`, `:composeApp:compileTestKotlinDesktop`, `:composeApp:verify64BitOnly` and the tests.
 
@@ -84,7 +84,7 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 ## Plug-and-Play USB & Installer Rules (Zero Quality Compromise)
 - **Full Raw Data Path on All Platforms:** Camera drivers must read uncompressed raw radiometric frame streams directly (e.g., the Thermal Master P3's 197,632-byte raw frame stream, `rows 194–385` 16-bit radiometric matrix)—never fall back to compressed UVC/webcam video streams.
 - **Android (`androidMain`) — No USB Auto-Launch (intentional):** OpenIR must **NOT** auto-launch when a USB thermal camera is plugged in. Do not add a `USB_DEVICE_ATTACHED` intent filter or a `device_filter.xml` / `<usb-device>` meta-data reference to `AndroidManifest.xml`. The user launches the app manually; while running, the app detects supported cameras (Thermal Master P3 `0x3474:0x45A2`, P1 `0x3474:0x45C2`) via `UsbManager`, requests USB permission at runtime, and then claims the raw USB interface.
-- **Linux (`desktopMain`):** Include a `99-openir-studio.rules` `udev` file (`ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"`, plus P1 PID) in Linux packages and provide a 1-click "Install USB Permissions" button in-app if running from a standalone `.AppImage`.
+- **Linux (`desktopMain`):** Include a `99-openir.rules` `udev` file (`ATTRS{idVendor}=="3474", ATTRS{idProduct}=="45a2", MODE="0666"`, plus P1 PID) in Linux packages and provide a 1-click "Install USB Permissions" button in-app if running from a standalone `.AppImage`.
 - **Windows (`desktopMain`):** Bundle open-source `wdi-simple.exe` (`libwdi`) inside both the Windows installer (to pre-bind Microsoft's built-in `WinUSB` driver during setup for true plug-and-play) and the app's automatic driver-check dialog (1-click enable + 1-click restore factory driver option).
 
 ## Native Sensor Frame Pacing (Zero Frame Interpolation)

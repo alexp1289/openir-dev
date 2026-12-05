@@ -53,7 +53,7 @@ jobs:
           APP=composeApp/build/compose/binaries/main/app/OpenIR
           rm -rf AppDir && mkdir -p AppDir/usr AppDir/usr/share/openir
           cp -r "$APP"/* AppDir/usr/
-          cp packaging/linux/99-openir-studio.rules AppDir/usr/share/openir/
+          cp packaging/linux/99-openir.rules AppDir/usr/share/openir/
           cp LICENSE THIRD_PARTY_NOTICES.md AppDir/usr/share/openir/
           cp packaging/linux/openir.desktop AppDir/
           cp packaging/linux/openir.png AppDir/

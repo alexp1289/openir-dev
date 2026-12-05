@@ -49,7 +49,7 @@ kotlin {
 
 compose.desktop {
     application {
-        mainClass = "com.openirstudio.MainKt"
+        mainClass = "com.openir.MainKt"
         // Hardware GPU only: no Skiko software rasteriser fallback (also enforced in HardwareGuard at startup).
         jvmArgs += "-Dskiko.fallbackToSoftware=false"
         nativeDistributions {
@@ -58,7 +58,7 @@ compose.desktop {
             // 64-bit only: jpackage builds for the host JDK architecture, which the guard below requires to be x86_64 / aarch64.
             packageName = "OpenIR"
             packageVersion = openirVersion
-            description = "Open, offline thermal imaging studio"
+            description = "Open, offline thermal imaging app"
             vendor = "OpenIR"
             licenseFile.set(rootProject.file("LICENSE"))
             // Drop wdi-simple.exe (libwdi) into packaging/resources/windows/ and the Windows build bundles it for 1-click WinUSB binding.
@@ -115,9 +115,9 @@ val generateAppInfo by tasks.registering {
     inputs.property("version", version)
     outputs.dir(outDir)
     doLast {
-        val f = outDir.get().asFile.resolve("com/openirstudio/AppInfo.kt")
+        val f = outDir.get().asFile.resolve("com/openir/AppInfo.kt")
         f.parentFile.mkdirs()
-        f.writeText("package com.openirstudio\n\n/** Generated from `openir.version` in gradle.properties. */\nobject AppInfo {\n    const val VERSION = \"$version\"\n}\n")
+        f.writeText("package com.openir\n\n/** Generated from `openir.version` in gradle.properties. */\nobject AppInfo {\n    const val VERSION = \"$version\"\n}\n")
     }
 }
 kotlin.sourceSets.commonMain { kotlin.srcDir(generateAppInfo.map { it.outputs.files.singleFile }) }

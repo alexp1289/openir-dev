@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=OpenIR
-Comment=Open, offline thermal imaging studio
+Comment=Open, offline thermal imaging app
 Exec=OpenIR
 Icon=openir
 Categories=Graphics;Science;
