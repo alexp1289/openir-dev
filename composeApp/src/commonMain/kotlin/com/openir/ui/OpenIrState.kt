@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import com.openir.core.Analyzer
 import com.openir.core.FrameAnalysis
 import com.openir.core.Calibration
+import com.openir.core.SpanBounds
 import com.openir.core.Radiometry
 import com.openir.core.TemporalDenoiser
 import com.openir.platform.FileKind
@@ -61,6 +62,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Per-spot emissivity override for S1; null = follow the global surface setting. */
     var customSpotEmissivity by mutableStateOf<Double?>(null)
     /** Which surface-finish picker is open (null = closed). */
+    var spanDialog by mutableStateOf(false)
     var surfacePicker by mutableStateOf<SurfaceTarget?>(null)
     /** Emissivity currently in effect for S1. */
     val spotEmissivity: Double get() = customSpotEmissivity ?: settings.environment.emissivity
@@ -190,7 +192,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
         val a = Analyzer.analyze(f, spot)
-        if (!settings.spanLocked) {
+        if (settings.spanManual) {
+            applyManualSpan()
+        } else if (!settings.spanLocked) {
             if (!spanInit) { smoothLo = a.min.raw.toDouble(); smoothHi = a.max.raw.toDouble(); spanInit = true }
             else { smoothLo += (a.min.raw - smoothLo) * 0.15; smoothHi += (a.max.raw - smoothHi) * 0.15 }
             var lo = smoothLo.toInt(); var hi = smoothHi.toInt()
@@ -321,7 +325,44 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         return f.profile.rawToCelsius(a.max.raw, f.gain) >= f.profile.rangeCelsius(GainMode.HIGH).endInclusive - 10.0
     }
 
-    fun toggleSpanLock() { settings.spanLocked = !settings.spanLocked }
+    /** Lock Span is "on" for both a frozen auto-range and a manual span. */
+    val spanLockActive: Boolean get() = settings.spanLocked || settings.spanManual
+
+    /** Tapping while locked (frozen or manual) returns to auto-ranging; otherwise freezes the current range. */
+    fun toggleSpanLock() {
+        if (spanLockActive) { settings.spanManual = false; settings.spanLocked = false; spanInit = false }
+        else settings.spanLocked = true
+        if (frame != null) render()
+    }
+
+    /** Returns to auto-ranging (no-op when already auto). */
+    fun toggleSpanLockOff() { if (spanLockActive) toggleSpanLock() }
+
+    /** Current colour-bar span as Celsius bounds (shown in the dialog, in the active unit). */
+    fun currentSpanBounds(): SpanBounds =
+        if (settings.spanManual) SpanBounds(settings.spanMinC, settings.spanMaxC) else SpanBounds(celsius(spanLo), celsius(spanHi))
+
+    /** Locks the span to exact Celsius bounds (validate with [SpanBounds.fromUnit] first). False when min >= max. */
+    fun applyManualSpan(b: SpanBounds): Boolean {
+        if (!(b.maxC > b.minC)) return false
+        settings.spanMinC = b.minC; settings.spanMaxC = b.maxC; settings.spanManual = true; settings.spanLocked = true
+        applyManualSpan(); if (frame != null) render()
+        return true
+    }
+
+    /** Maps the manual Celsius bounds onto raw counts for the current frame (calibration / emissivity aware). */
+    private fun applyManualSpan() {
+        if (frame == null) return
+        val lo = rawForCelsius(settings.spanMinC); val hi = rawForCelsius(settings.spanMaxC)
+        spanLo = lo; spanHi = if (hi > lo) hi else lo + 1
+    }
+
+    /** Smallest raw count whose displayed Celsius is >= [c] (celsius() is monotonic in raw). */
+    private fun rawForCelsius(c: Double): Int {
+        var a = 0; var b = 65535
+        while (a < b) { val m = (a + b) ushr 1; if (celsius(m) >= c) b = m else a = m + 1 }
+        return a
+    }
 
     /** Re-colourises the current frame (also called when palette / invert change). */
     fun render() {
