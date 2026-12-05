@@ -50,7 +50,7 @@ class MeasureTest {
         assertEquals("5.0°C", st.minText(TempUnit.CELSIUS, 1))
         assertEquals("41.0°F", st.minText(TempUnit.FAHRENHEIT, 1))
         assertEquals("278.15 K", st.minText(TempUnit.KELVIN, 2))
-        assertEquals("59.0°F", st.avgText(TempUnit.FAHRENHEIT, 1))
+        assertEquals("50.0°F", st.avgText(TempUnit.FAHRENHEIT, 1))
         assertEquals("10.0°C", st.deltaText(TempUnit.CELSIUS, 1))
         assertEquals("18.0°F", st.deltaText(TempUnit.FAHRENHEIT, 1)) // difference: x9/5, no +32
         assertEquals("10.0 K", st.deltaText(TempUnit.KELVIN, 1))      // difference: no +273.15
