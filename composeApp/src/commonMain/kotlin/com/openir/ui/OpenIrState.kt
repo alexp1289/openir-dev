@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.openir.core.Analyzer
+import com.openir.core.AutoSpan
 import com.openir.core.FrameAnalysis
 import com.openir.core.Calibration
 import com.openir.core.SpanBounds
@@ -192,14 +193,21 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
         val a = Analyzer.analyze(f, spot)
+        frame = f // span maths below converts raw <-> Celsius through the new frame
         if (settings.spanManual) {
             applyManualSpan()
         } else if (!settings.spanLocked) {
             if (!spanInit) { smoothLo = a.min.raw.toDouble(); smoothHi = a.max.raw.toDouble(); spanInit = true }
             else { smoothLo += (a.min.raw - smoothLo) * 0.15; smoothHi += (a.max.raw - smoothHi) * 0.15 }
             var lo = smoothLo.toInt(); var hi = smoothHi.toInt()
-            // Keep at least ~2 degC (128 raw units) of span so sensor noise is not stretched into false detail.
-            if (hi - lo < 128) { val mid = (hi + lo) / 2; lo = mid - 64; hi = mid + 64 }
+            if (hi - lo < 1) hi = lo + 1
+            val floor = settings.minAutoSpanC
+            if (floor > 0f) {
+                // Floor is defined in Celsius; expand symmetrically about the midpoint, then map back to raw counts.
+                val cLo = celsius(lo).toFloat(); val cHi = celsius(hi).toFloat()
+                val (dLo, dHi) = AutoSpan.displayBounds(cLo, cHi, floor, locked = false)
+                if (dLo != cLo || dHi != cHi) { lo = rawForCelsius(dLo.toDouble()); hi = rawForCelsius(dHi.toDouble()) }
+            }
             spanLo = lo; spanHi = hi
         }
         frame = f; analysis = a

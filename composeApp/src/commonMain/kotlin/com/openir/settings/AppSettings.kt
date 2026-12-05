@@ -75,6 +75,7 @@ class AppSettings(private val store: Settings = Settings()) {
         Pref(key, default, { it.name }, { n -> enumValues<E>().firstOrNull { it.name == n } }, store, reloaders, persisters)
     private fun boolPref(key: String, default: Boolean) = Pref(key, default, { it.toString() }, { it.toBooleanStrictOrNull() }, store, reloaders, persisters)
     private fun intPref(key: String, default: Int) = Pref(key, default, { it.toString() }, { it.toIntOrNull() }, store, reloaders, persisters)
+    private fun floatPref(key: String, default: Float) = Pref(key, default, { it.toString() }, { it.toFloatOrNull() }, store, reloaders, persisters)
     private fun doublePref(key: String, default: Double) = Pref(key, default, { it.toString() }, { it.toDoubleOrNull() }, store, reloaders, persisters)
     private fun strPref(key: String) = Pref<String?>(key, null, { it ?: "" }, { it.ifEmpty { null } }, store, reloaders, persisters)
 
@@ -169,6 +170,8 @@ class AppSettings(private val store: Settings = Settings()) {
     /** Last selected gain mode of the active camera (true = High Gain). */
     var gainHigh by gainPref
     var spanLocked by boolPref("spanLocked", false)
+    /** Minimum spread (Celsius) auto-ranging may show; 0 = Off. Ignored while the span is locked. */
+    var minAutoSpanC by floatPref("minAutoSpanC", com.openir.core.AutoSpan.DEFAULT_FLOOR_C)
     /** True while the colour bar is pinned to user-entered [spanMinC]..[spanMaxC] (always Celsius, whatever the display unit). */
     var spanManual by boolPref("spanManual", false)
     var spanMinC by doublePref("span.minC", 20.0)
