@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openir.core.DetailEnhance
 import com.openir.core.Palette
 import com.openir.platform.FileKind
 import com.openir.settings.AppSettings
@@ -69,6 +70,9 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         ChoiceRow(com.openir.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) }
         SwitchRow("Mirror horizontally", s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
         SwitchRow("Mirror vertically", s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
+
+        Section("Image processing")
+        DetailEnhancementSetting(state)
 
         Section("Noise reduction & smoothing")
         Text("Minimum Auto-Span", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
@@ -156,4 +160,22 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
             if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
         }
     }
+}
+
+/** Subtitle under the Detail Enhancement (DDE) slider. */
+const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affecting spot or ROI temperatures"
+
+/** Detail Enhancement (DDE) slider: 0 % (Off) to 100 % in steps of 5 %. */
+@Composable
+private fun DetailEnhancementSetting(state: OpenIrState) {
+    val pct = state.settings.detailEnhancePercent
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("Detail Enhancement (DDE)", Modifier.weight(1f), fontSize = 15.sp)
+        Text(if (pct == 0) "Off" else "$pct%", fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
+    }
+    androidx.compose.material3.Slider(
+        value = pct.toFloat(), onValueChange = { state.setDetailEnhance(it.toInt()) },
+        valueRange = 0f..DetailEnhance.MAX_PERCENT.toFloat(), steps = DetailEnhance.MAX_PERCENT / DetailEnhance.STEP_PERCENT - 1,
+    )
+    Hint(DDE_SUBTITLE)
 }

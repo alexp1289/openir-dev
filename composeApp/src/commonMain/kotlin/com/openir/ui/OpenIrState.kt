@@ -51,6 +51,15 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Display-only 2x image for CPU super-resolution (null otherwise). Measurements and saved media never use it. */
     var superResImage by mutableStateOf<ImageBitmap?>(null); private set
     private val cpuSuperRes = com.openir.core.CpuSuperRes()
+    private val cpuDetail = com.openir.core.CpuDetailEnhancer()
+    private var ddeRaw = IntArray(0)
+    private var ddeArgb = IntArray(0)
+    /** CPU Detail Enhancement (DDE) result for display (null = draw [image]). Saved media always uses the un-enhanced [image]. */
+    var displayImage by mutableStateOf<ImageBitmap?>(null); private set
+    /** Backend rendering DDE for the current settings and device. */
+    val ddeBackend: com.openir.core.DdeBackend get() = com.openir.core.DetailEnhance.backend(supportsGpuSuperRes, superRes, settings.detailEnhanceStrength)
+    /** Sets Detail Enhancement to [percent] (snapped to steps of 5) and redraws. */
+    fun setDetailEnhance(percent: Int) { settings.setDetailEnhance(percent); if (frame != null) render() }
     val supportsGpuSuperRes: Boolean get() = services.capabilities.supportsGpuSuperRes
     /** Super-resolution mode actually rendered (a stored GPU choice degrades to CPU where unsupported). */
     val superRes: com.openir.settings.SuperResMode get() = settings.effectiveSuperRes(supportsGpuSuperRes)
@@ -171,7 +180,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Drops the displayed frame (idle "No thermal camera connected" screen). */
     fun clearFrame() {
-        frame = null; analysis = null; image = null; superResImage = null; rawFrame = null; spanInit = false
+        frame = null; analysis = null; image = null; displayImage = null; superResImage = null; rawFrame = null; spanInit = false
     }
 
     init {
@@ -490,8 +499,20 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             f.raw, argb, settings.isothermMode, com.openir.core.Isotherm.cutRaw(settings.isothermMode, settings.isothermThresholdC, ::celsius), settings.isothermColor.argb,
         ) else 0
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
+        // Detail Enhancement (CPU): enhance a display-only copy of the (denoised) counts before colour mapping. Measurements,
+        // isotherm thresholds and saved media keep using f.raw / argb.
+        val shown = if (ddeBackend == com.openir.core.DdeBackend.CPU) {
+            if (ddeRaw.size != n) { ddeRaw = IntArray(n); ddeArgb = IntArray(n) }
+            cpuDetail.enhance(f.raw, f.profile.width, f.profile.height, spanLo, spanHi, settings.detailEnhanceStrength, ddeRaw)
+            Analyzer.colorize(ddeRaw, spanLo, spanHi, settings.palette.table(settings.invertPalette), ddeArgb)
+            if (settings.isothermEnabled) com.openir.core.Isotherm.apply(
+                f.raw, ddeArgb, settings.isothermMode, com.openir.core.Isotherm.cutRaw(settings.isothermMode, settings.isothermThresholdC, ::celsius), settings.isothermColor.argb,
+            )
+            displayImage = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, ddeArgb)
+            ddeArgb
+        } else { displayImage = null; argb }
         superResImage = if (superRes == com.openir.settings.SuperResMode.CPU) {
-            val up = cpuSuperRes.upscale(argb, f.profile.width, f.profile.height) // reused buffer, no per-frame allocation
+            val up = cpuSuperRes.upscale(shown, f.profile.width, f.profile.height) // reused buffer, no per-frame allocation
             com.openir.platform.argbToImageBitmap(cpuSuperRes.outWidth, cpuSuperRes.outHeight, up)
         } else null
     }
