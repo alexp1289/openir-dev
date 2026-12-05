@@ -36,7 +36,7 @@ fun timestampName(): String {
 suspend fun capturePhoto(state: OpenIrState, measurer: TextMeasurer, density: Density): SaveResult {
     val a = state.analysis ?: return SaveResult.Failed("No frame yet")
     if (state.orientationStale) return SaveResult.Failed("Orientation just changed, try again")
-    val img = state.image ?: return SaveResult.Failed("No frame yet")
+    val img = state.mediaImage() ?: return SaveResult.Failed("No frame yet")
     val s = state.settings
     val w = a.frame.profile.width * SNAP_SCALE; val h = a.frame.profile.height * SNAP_SCALE
     // The rendered image can be wider than w (scale-bar strip), so encode with the true row stride.
