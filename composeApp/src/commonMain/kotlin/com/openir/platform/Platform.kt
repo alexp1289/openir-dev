@@ -195,8 +195,13 @@ expect fun createGpuSharpener(): GpuSharpener?
  */
 interface GpuSuperRes {
     val name: String
-    /** EASU: a brush that, painted over an output rect of [outW] x [outH] pixels at the origin, samples [image] edge-adaptively. */
-    fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int): Brush
+    /**
+     * EASU: a brush that, painted over an output rect of [outW] x [outH] pixels at the origin, samples [image] edge-adaptively.
+     * [detail] (0..1, 0 = off) runs the edge-preserving Detail Enhancement (DDE) on every source tap first, i.e. before upscaling.
+     */
+    fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int, detail: Float = 0f): Brush
+    /** DDE only (Super Resolution off): [image] enhanced with strength [detail] (0..1) and mapped onto the rect at [origin]/[size]. */
+    fun detailBrush(image: ImageBitmap, detail: Float, origin: Offset, size: Size): Brush
     /** RCAS: contrast-adaptive sharpening of the EASU output, [strength] in 0..0.5. */
     fun sharpenEffect(strength: Float): androidx.compose.ui.graphics.RenderEffect
 }

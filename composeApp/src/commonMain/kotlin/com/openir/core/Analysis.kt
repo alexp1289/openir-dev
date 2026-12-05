@@ -30,9 +30,11 @@ object Analyzer {
     }
 
     /** Maps raw words to ARGB using the palette LUT over [lo]..[hi] (raw units). */
-    fun colorize(frame: ThermalFrame, lo: Int, hi: Int, lut: IntArray, out: IntArray) {
+    fun colorize(frame: ThermalFrame, lo: Int, hi: Int, lut: IntArray, out: IntArray) = colorize(frame.raw, lo, hi, lut, out)
+
+    /** Same mapping for a bare raw / display-count array. */
+    fun colorize(raw: IntArray, lo: Int, hi: Int, lut: IntArray, out: IntArray) {
         val span = (hi - lo).coerceAtLeast(1)
-        val raw = frame.raw
         for (i in raw.indices) {
             val idx = ((raw[i] - lo).toLong() * 255 / span).toInt().coerceIn(0, 255)
             out[i] = lut[idx]

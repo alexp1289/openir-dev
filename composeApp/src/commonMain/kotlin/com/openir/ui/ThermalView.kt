@@ -145,13 +145,21 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         if (img == null || plan == null || a == null) return@Canvas
         val srMode = state.superRes
         val srImage = state.superResImage
-        val drewGpu = srMode == SuperResMode.GPU && gpuSuperRes != null && runCatching { drawGpuSuperRes(gpuSuperRes, srLayer, img, plan) }.getOrDefault(false)
+        // Detail Enhancement: GPU = shader on the native image (before EASU / display), CPU = pre-enhanced display image.
+        val gpuDde = if (state.ddeBackend == com.openir.core.DdeBackend.GPU) settings.detailEnhanceStrength else 0f
+        val drewGpu = gpuSuperRes != null && when {
+            srMode == SuperResMode.GPU -> runCatching { drawGpuSuperRes(gpuSuperRes, srLayer, img, plan, gpuDde) }.getOrDefault(false)
+            gpuDde > 0f -> runCatching {
+                drawRect(gpuSuperRes.detailBrush(img, gpuDde, plan.dst.topLeft, plan.dst.size), plan.dst.topLeft, plan.dst.size); true
+            }.getOrDefault(false)
+            else -> false
+        }
         if (!drewGpu) {
             if (srMode == SuperResMode.CPU && srImage != null) {
                 // Display-only 2x image; bicubic resampling to the fitted rect. Measurements still use the native matrix.
                 drawImage(srImage, dstOffset = IntOffset(plan.dst.left.toInt(), plan.dst.top.toInt()),
                     dstSize = IntSize(plan.dst.width.toInt(), plan.dst.height.toInt()), filterQuality = FilterQuality.High)
-            } else drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+            } else drawThermal(state.displayImage ?: img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
         }
         if (settings.pipEnabled) state.visible.image?.let { drawVisible(it, plan.dst, settings) }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
@@ -175,10 +183,10 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
  * Two-pass FSR 1.0: EASU paints the native image at [SUPER_RES_FACTOR]x into an offscreen layer, whose RCAS render effect
  * sharpens that result; the layer is then fitted into [ScalePlan.dst]. Returns false if the layer could not be drawn.
  */
-private fun DrawScope.drawGpuSuperRes(sr: GpuSuperRes, layer: GraphicsLayer, img: androidx.compose.ui.graphics.ImageBitmap, plan: ScalePlan): Boolean {
+private fun DrawScope.drawGpuSuperRes(sr: GpuSuperRes, layer: GraphicsLayer, img: androidx.compose.ui.graphics.ImageBitmap, plan: ScalePlan, detail: Float): Boolean {
     val ow = img.width * SUPER_RES_FACTOR; val oh = img.height * SUPER_RES_FACTOR
     layer.renderEffect = sr.sharpenEffect(plan.sharpenStrength)
-    layer.record(this, layoutDirection, IntSize(ow, oh)) { drawRect(sr.upscaleBrush(img, ow, oh), size = Size(ow.toFloat(), oh.toFloat())) }
+    layer.record(this, layoutDirection, IntSize(ow, oh)) { drawRect(sr.upscaleBrush(img, ow, oh, detail), size = Size(ow.toFloat(), oh.toFloat())) }
     val k = plan.dst.width / ow
     withTransform({ translate(plan.dst.left, plan.dst.top); scale(k, k, Offset.Zero) }) { drawLayer(layer) }
     return true
