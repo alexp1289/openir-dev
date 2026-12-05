@@ -93,8 +93,8 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
             Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 // ---- Emissivity -------------------------------------------------------------------------------
                 H("Emissivity")
-                Note("Material of the surface you are measuring. Factory default is 0.95 (matte tape, painted PCB).")
-                val presets = Environment.presets
+                Note("Material of the surface you are measuring. Same presets as the Surface button on the main screen. Factory default is 0.95 (Matte / Skin).")
+                val presets = com.openir.core.SurfaceFinish.presets
                 presets.chunked(2).forEach { row ->
                     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         row.forEach { (name, e) ->
