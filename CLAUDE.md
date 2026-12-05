@@ -158,3 +158,6 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 
 ## Verification Rule
 - Before reporting any task complete, run `./gradlew build` (and `./gradlew packageDistributionForCurrentOS` when packaging) and fix all compiler or test errors.
+
+## Pull Request Workflow
+- Always open pull requests as **ready for review** (never pass `--draft` to `gh pr create`), even if the sandbox environment blocks `dl.google.com` and prevents running Gradle tests locally. GitHub Actions CI on `main` handles full Android/Desktop builds and test verification once a standard PR is opened.
