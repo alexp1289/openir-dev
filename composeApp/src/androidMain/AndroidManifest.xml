@@ -9,7 +9,7 @@
     <!--
       All Files Access, requested on first launch via Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION so the
       app can create /storage/emulated/0/OpenIR (+ /Photos and /Videos). Intended for personal / sideloaded builds
-      only (Google Play restricts this permission). If denied, the app falls back to MediaStore Pictures/OpenIR,
+      only (Google Play restricts this permission). If denied, the app falls back to MediaStore Downloads/OpenIR with the same sub-folder hierarchy,
       and the "Save Folder" picker keeps working either way.
     -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />

@@ -1,19 +1,23 @@
 package com.openirstudio.diag
 
 import android.content.ClipData
+import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.openirstudio.platform.DIAGNOSTICS_LOGS_PATH
+import com.openirstudio.platform.OPENIR_ROOT_DIR
 import java.io.File
 import java.io.FileOutputStream
 
 /**
  * Log files live where exports go, inside a `diagnostics/logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
- * else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
+ * else `Downloads/OpenIR/diagnostics/logs` (MediaStore, no permission; the exact same hierarchy as `/OpenIR`), else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
  */
 class AndroidLogStore(context: Context, private val customLocation: () -> String?) : ReportStore {
     private val context = context.applicationContext
@@ -75,11 +79,44 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         override fun delete(sub: String, name: String) = diag(sub, false)?.findFile(name)?.delete() == true
     }
 
+    /** `Downloads/OpenIR/diagnostics/logs[/sub]` through MediaStore.Downloads: the fallback root when All Files Access is declined. */
+    private inner class DownloadsDir : Dir {
+        private val collection: Uri get() = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        override fun label() = "Downloads/OpenIR/$DIAGNOSTICS_LOGS_PATH"
+        private fun rel(sub: String) = "Download/OpenIR/$DIAGNOSTICS_LOGS_PATH" + (if (sub.isEmpty()) "" else "/$sub") + "/"
+        private fun find(sub: String, name: String): Uri? =
+            context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
+                "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(name, rel(sub)), null)?.use { c ->
+                if (c.moveToFirst()) ContentUris.withAppendedId(collection, c.getLong(0)) else null
+            }
+        override fun names(sub: String): List<String> =
+            context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME),
+                "${MediaStore.MediaColumns.RELATIVE_PATH} = ?", arrayOf(rel(sub)), null)?.use { c ->
+                buildList { while (c.moveToNext()) c.getString(0)?.let(::add) }
+            } ?: emptyList()
+        /** MediaStore creates the folder chain with the first file written into it. */
+        override fun ensure(sub: String) {}
+        override fun append(sub: String, name: String, text: String): Boolean {
+            val uri = find(sub, name) ?: context.contentResolver.insert(collection, ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, if (name.endsWith(".md")) "text/markdown" else "text/plain")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, rel(sub))
+            }) ?: return false
+            val out = context.contentResolver.openOutputStream(uri, "wa") ?: return false
+            out.use { it.write(text.encodeToByteArray()) }
+            return true
+        }
+        override fun read(sub: String, name: String): ByteArray? =
+            find(sub, name)?.let { u -> context.contentResolver.openInputStream(u)?.use { it.readBytes() } }
+        override fun delete(sub: String, name: String) = find(sub, name)?.let { context.contentResolver.delete(it, null, null) > 0 } == true
+    }
+
     private fun hasAllFiles() = Environment.isExternalStorageManager()
 
     private fun dirs(): List<Dir> = buildList {
         customLocation()?.takeIf { it.isNotBlank() }?.let { add(SafDir(Uri.parse(it))) }
-        if (hasAllFiles()) add(FileDir(File(File(Environment.getExternalStorageDirectory(), "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
+        if (hasAllFiles()) add(FileDir(File(File(Environment.getExternalStorageDirectory(), OPENIR_ROOT_DIR), DIAGNOSTICS_LOGS_PATH)))
+        else add(DownloadsDir())
         add(FileDir(File(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
     }
 

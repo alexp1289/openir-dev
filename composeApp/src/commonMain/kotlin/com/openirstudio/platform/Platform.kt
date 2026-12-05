@@ -25,6 +25,20 @@ val FileKind.diagnosticsPath: String?
         else -> null
     }
 
+/** Name of the root folder OpenIR owns: `/OpenIR` (All Files Access) or `Downloads/OpenIR` (MediaStore fallback). */
+const val OPENIR_ROOT_DIR = "OpenIR"
+
+/**
+ * Path of the folder for [kind], relative to the OpenIR root (`""` = the root itself). Both Android roots (`/OpenIR` and
+ * `Downloads/OpenIR`) use exactly this hierarchy: `Photos/`, `Videos/` (separate mode), `diagnostics/logs/...`, `diagnostics/usb`.
+ */
+fun openIrRelativeDir(kind: FileKind, separate: Boolean): String = when {
+    kind.diagnosticsPath != null -> kind.diagnosticsPath!!
+    !separate -> ""
+    kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA -> "Videos"
+    else -> "Photos"
+}
+
 sealed interface SaveResult {
     data class Saved(val description: String) : SaveResult
     data class Failed(val message: String) : SaveResult
@@ -32,7 +46,7 @@ sealed interface SaveResult {
 
 /** Writes exports directly to user-visible storage (internal, SD card, USB OTG, network share). */
 interface StorageService {
-    /** Human label of the default folder, e.g. "/storage/emulated/0/OpenIR" or "Pictures/OpenIR". */
+    /** Human label of the default folder, e.g. "/storage/emulated/0/OpenIR" or "Downloads/OpenIR". */
     fun defaultFolderLabel(kind: FileKind, separate: Boolean = false): String
     /** Human readable name for a stored location (path or SAF URI); null means the default folder. */
     fun describe(location: String?, kind: FileKind, separate: Boolean = false): String

@@ -22,38 +22,34 @@ import java.io.OutputStream
  *  1. a Storage Access Framework tree the user picked (internal storage, SD card, USB OTG) with a persisted grant;
  *  2. the root-level `/storage/emulated/0/OpenIR` folder (plus `Photos` / `Videos` when separate) when All Files
  *     Access has been granted;
- *  3. MediaStore `Pictures/OpenIR` / `Movies/OpenIR` (no permission needed).
+ *  3. MediaStore `Downloads/OpenIR` (no permission needed) with the exact same sub-folder hierarchy as `/OpenIR`.
  */
+private const val DOWNLOADS_OPENIR = "Download/OpenIR"
+
 class AndroidStorage(private val context: Context) : StorageService {
 
     private fun hasAllFiles(): Boolean = Environment.isExternalStorageManager()
 
     /** `/storage/emulated/0/OpenIR[/Photos|/Videos]`. */
     private fun rootDir(kind: FileKind, separate: Boolean): File {
-        val root = File(Environment.getExternalStorageDirectory(), "OpenIR")
-        kind.diagnosticsPath?.let { return File(root, it) }
-        if (!separate) return root
-        return File(root, if (kind == FileKind.VIDEO) "Videos" else "Photos")
+        val root = File(Environment.getExternalStorageDirectory(), OPENIR_ROOT_DIR)
+        val rel = openIrRelativeDir(kind, separate)
+        return if (rel.isEmpty()) root else File(root, rel)
     }
 
-    private fun isVideoFolder(kind: FileKind) = kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA
+    private fun folderKind(kind: FileKind) = kind
 
-    private fun folderKind(kind: FileKind) = when {
-        kind.diagnosticsPath != null -> kind
-        isVideoFolder(kind) -> FileKind.VIDEO
-        else -> FileKind.PHOTO
+    /** MediaStore `RELATIVE_PATH` of [kind]: `Download/OpenIR/<same relative path as /OpenIR>`. */
+    private fun mediaStoreLabel(kind: FileKind, separate: Boolean): String {
+        val rel = openIrRelativeDir(kind, separate)
+        return if (rel.isEmpty()) DOWNLOADS_OPENIR else "$DOWNLOADS_OPENIR/$rel"
     }
 
-    private fun mediaStoreLabel(kind: FileKind) = when (kind) {
-        FileKind.DIAGNOSTICS_LOGS, FileKind.DIAGNOSTICS_USB -> "Documents/OpenIR/${kind.diagnosticsPath}"
-        FileKind.PHOTO -> "Pictures/OpenIR"
-        FileKind.VIDEO -> "Movies/OpenIR"
-        else -> "Documents/OpenIR"
-    }
+    private val downloads: Uri get() = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
     override fun defaultFolderLabel(kind: FileKind, separate: Boolean) =
         if (hasAllFiles()) rootDir(folderKind(kind), separate).path
-        else mediaStoreLabel(kind)
+        else mediaStoreLabel(kind, separate).replace("Download/", "Downloads/")
 
     override fun describe(location: String?, kind: FileKind, separate: Boolean): String {
         if (location.isNullOrBlank()) return defaultFolderLabel(kind, separate)
@@ -107,12 +103,8 @@ class AndroidStorage(private val context: Context) : StorageService {
             }
             if (r.isSuccess) return r.getOrThrow() // otherwise fall back cleanly to MediaStore below
         }
-        val rel = mediaStoreLabel(kind)
-        val collection = when (kind) {
-            FileKind.PHOTO -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            FileKind.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            else -> MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        }
+        val rel = mediaStoreLabel(kind, separate)
+        val collection = downloads
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -155,18 +147,17 @@ class AndroidStorage(private val context: Context) : StorageService {
             }
             if (r.isSuccess) return r.getOrThrow()
         }
-        // 3) MediaStore Movies/OpenIR (or Pictures/OpenIR)
-        val collection = if (kind == FileKind.VIDEO) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        else MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        // 3) MediaStore Downloads/OpenIR (same hierarchy as /OpenIR)
+        val collection = downloads
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreLabel(kind))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreLabel(kind, separate))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
         val pfd = context.contentResolver.openFileDescriptor(uri, "rw") ?: error("Cannot open output")
-        return AndroidStorageOutput("${mediaStoreLabel(kind)}/$fileName", null, pfd, { context.contentResolver.delete(uri, null, null) }) {
+        return AndroidStorageOutput("${mediaStoreLabel(kind, separate).replace("Download/", "Downloads/")}/$fileName", null, pfd, { context.contentResolver.delete(uri, null, null) }) {
             val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             context.contentResolver.update(uri, done, null, null)
         }
@@ -199,7 +190,7 @@ class AndroidStorage(private val context: Context) : StorageService {
                     val meta = CaptureMetaJson.decode(runCatching { File(dir, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
                     add(StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), meta))
                 }
-            } else runCatching { listMediaStore(video, ::add) }
+            } else runCatching { listMediaStore(video, separate, ::add) }
         }
         out.sortedByDescending { it.modifiedMs }
     }
@@ -220,13 +211,14 @@ class AndroidStorage(private val context: Context) : StorageService {
         }
     }
 
-    private fun listMediaStore(video: Boolean, add: (StoredFile) -> Unit) {
-        val collection = if (video) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+    private fun listMediaStore(video: Boolean, separate: Boolean, add: (StoredFile) -> Unit) {
+        val collection = downloads
         val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
-        context.contentResolver.query(collection, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO) + "%"), null)?.use { c ->
+        context.contentResolver.query(collection, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
-                if (name.substringAfterLast('.', "").lowercase() !in CaptureNames.captureExtensions) continue
+                val ext = name.substringAfterLast('.', "").lowercase()
+                if (ext !in CaptureNames.captureExtensions || (ext == "mp4") != video) continue
                 val uri = android.content.ContentUris.withAppendedId(collection, c.getLong(0))
                 add(StoredFile(uri.toString(), name, video, c.getLong(2), c.getLong(3) * 1000, metaFor(name)))
             }
@@ -240,7 +232,7 @@ class AndroidStorage(private val context: Context) : StorageService {
                 if (base.isEmpty()) return@runCatching RenameResult.Failed("Enter a file name")
                 when {
                     isFileId(file.id) -> updateFile(file, base, meta)
-                    isMediaStoreId(file.id) -> updateMediaStore(file, base, meta)
+                    isMediaStoreId(file.id) -> updateMediaStore(file, base, meta, separate)
                     else -> updateSaf(file, base, meta)
                 }
             }.getOrElse { RenameResult.Failed(it.message ?: "Rename failed") }
@@ -291,23 +283,23 @@ class AndroidStorage(private val context: Context) : StorageService {
         return RenameResult.Ok("$finalBase.${file.extension}")
     }
 
-    private fun updateMediaStore(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
+    private fun updateMediaStore(file: StoredFile, base: String, meta: CaptureMeta, separate: Boolean): RenameResult {
         val uri = Uri.parse(file.id)
         val resolver = context.contentResolver
         var finalBase = file.baseName
         if (base != file.baseName) {
             val newName = "$base.${file.extension}"
-            val collection = if (file.isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val collection = downloads
             val exists = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
                 "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-                arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO) + "%"), null)?.use { it.count > 0 } ?: false
+                arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { it.count > 0 } ?: false
             if (exists) return RenameResult.Exists
             val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, newName) }
             if (resolver.update(uri, v, null, null) <= 0) return RenameResult.Failed("Could not rename")
-            // Raw sidecars live in Documents/OpenIR (Files collection): follow along when present.
-            val files = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            // Raw sidecars sit in the same Downloads/OpenIR folder as the capture: follow along when present.
+            val files = downloads
             for (ext in listOf("oir", "oirs")) runCatching {
-                resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${file.baseName}.$ext", "Documents/OpenIR%"), null)?.use { c ->
+                resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${file.baseName}.$ext", mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { c ->
                     if (c.moveToFirst()) resolver.update(android.content.ContentUris.withAppendedId(files, c.getLong(0)), ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext") }, null, null)
                 }
             }
@@ -331,7 +323,11 @@ class AndroidStorage(private val context: Context) : StorageService {
                 if (separate) { File(dir, "Photos").mkdirs(); File(dir, "Videos").mkdirs() }
                 val sub = kind.diagnosticsPath
                 rel = if (sub != null && File(dir, sub).let { it.isDirectory || it.mkdirs() }) "OpenIR/$sub" else "OpenIR"
-            } else rel = mediaStoreLabel(kind)
+            } else {
+                // Same relative layout as /OpenIR, rooted at Download/OpenIR (separate: the root shows Photos and Videos).
+                val sub = kind.diagnosticsPath
+                rel = if (sub != null) "$DOWNLOADS_OPENIR/$sub" else DOWNLOADS_OPENIR
+            }
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
         } else {
             val tree = Uri.parse(location)
