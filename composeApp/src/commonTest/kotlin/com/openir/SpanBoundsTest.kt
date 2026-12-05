@@ -2,6 +2,7 @@ package com.openir
 
 import com.openir.core.SpanBounds
 import com.openir.core.TempUnit
+import com.openir.core.spanEndpointCue
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -95,5 +96,22 @@ class SpanBoundsTest {
         // A drag result must always satisfy the same validation the dialog uses.
         val b = SpanBounds(20.0, 80.0).dragged(true, -1000.0)
         assertNotNull(SpanBounds.fromUnit(TempUnit.CELSIUS, b.minC, b.maxC))
+    }
+
+    @Test fun endpointCueFollowsLockState() {
+        assertEquals("\u21C5", spanEndpointCue(false, true)); assertEquals("\u21C5", spanEndpointCue(false, false))
+        assertEquals("\u25B2", spanEndpointCue(true, true)); assertEquals("\u25BC", spanEndpointCue(true, false))
+    }
+
+    @Test fun negativeAndThreeDigitEndpointLabels() {
+        assertEquals("-20.0°C", TempUnit.CELSIUS.format(-20.0, 1))
+        assertEquals("212.0°F", TempUnit.FAHRENHEIT.format(100.0, 1))
+        assertEquals("-4.0°F", TempUnit.FAHRENHEIT.format(-20.0, 1))
+        assertTrue(TempUnit.FAHRENHEIT.format(-40.0, 1).length <= 8 && TempUnit.CELSIUS.format(550.0, 1).length <= 8) // fits the pill's min width
+    }
+
+    @Test fun dragFromAutoSpanKeepsOtherEndAndCrossesZero() {
+        val b = SpanBounds(5.0, 40.0).dragged(false, -25.0)
+        near(b.minC, -20.0); near(b.maxC, 40.0)
     }
 }

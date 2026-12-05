@@ -43,3 +43,6 @@ data class SpanBounds(val minC: Double, val maxC: Double) {
     fun minText(unit: TempUnit, decimals: Int = 1) = unit.format(minC, decimals, withSymbol = false)
     fun maxText(unit: TempUnit, decimals: Int = 1) = unit.format(maxC, decimals, withSymbol = false)
 }
+
+/** Glyph shown on a colour-bar endpoint button: ▲ / ▼ while the span is locked, the up-down cue "⇅" in Auto. */
+fun spanEndpointCue(locked: Boolean, maxEnd: Boolean): String = if (!locked) "\u21C5" else if (maxEnd) "\u25B2" else "\u25BC"
