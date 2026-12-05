@@ -454,8 +454,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val n = f.profile.pixelCount
         if (argb.size != n) argb = IntArray(n)
         Analyzer.colorize(f, spanLo, spanHi, settings.palette.table(settings.invertPalette), argb)
+        isothermCount = if (settings.isothermEnabled) com.openir.core.Isotherm.apply(
+            f.raw, argb, settings.isothermMode, rawForCelsius(settings.isothermC), settings.isothermColor.argb,
+        ) else 0
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
     }
+    /** Pixels currently painted by the isotherm (0 when off or nothing matches); drives the HUD badge. */
+    var isothermCount by mutableStateOf(0); private set
 
     fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
