@@ -128,6 +128,16 @@ class AppSettings(private val store: Settings = Settings()) {
     var unit by enumPref("unit", TempUnit.CELSIUS)
     var hudTimeout by enumPref("hudTimeout", HudTimeout.S5)
     var scalingMode by enumPref("scalingMode", ScalingMode.AUTO)
+    /** Raw stored super-resolution choice; read it through [effectiveSuperRes] and change it through [setSuperRes]. */
+    var superResMode by enumPref("superRes", SuperResMode.OFF)
+    /** Applies [mode] unless it is [SuperResMode.GPU] on a device without GPU super-resolution. Returns whether it was accepted. */
+    fun setSuperRes(mode: SuperResMode, supportsGpu: Boolean): Boolean {
+        if (!mode.isSelectable(supportsGpu)) return false
+        superResMode = mode
+        return true
+    }
+    /** The mode to render with: the stored choice, with GPU degraded to CPU where unsupported. */
+    fun effectiveSuperRes(supportsGpu: Boolean): SuperResMode = superResMode.effective(supportsGpu)
     var showCenterSpot by boolPref("showCenterSpot", true)
     var showHotSpot by boolPref("showHotSpot", true)
     var showColdSpot by boolPref("showColdSpot", true)

@@ -92,5 +92,8 @@ private class SkiaSharpener : GpuSharpener {
 
 actual fun createGpuSharpener(): GpuSharpener? = runCatching { SkiaSharpener() }.getOrNull()
 
+/** Desktop uses the CPU super-resolution path only (the AGSL two-pass pipeline is Android-specific). */
+actual fun createGpuSuperRes(): GpuSuperRes? = null
+
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) { /* desktop: Escape key is handled in App */ }

@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -28,7 +29,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.openir.core.Palette
 import com.openir.diag.DiagnosticLogger
+import com.openir.platform.GpuSuperRes
 import com.openir.platform.createGpuSharpener
+import com.openir.platform.createGpuSuperRes
+import com.openir.settings.SUPER_RES_FACTOR
+import com.openir.settings.SuperResMode
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 
 /**
  * Full-bleed thermal canvas that fits the active camera's exact width:height (whatever the sensor, e.g. 4:3 or 5:4) inside
@@ -41,6 +50,8 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current.density
     val sharpener = remember { runCatching { createGpuSharpener() }.getOrNull() }
+    val gpuSuperRes = remember { runCatching { createGpuSuperRes() }.getOrNull() }
+    val srLayer = rememberGraphicsLayer()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val frame = state.frame
     val plan = if (frame != null && viewSize.width > 0) planScale(
@@ -132,7 +143,16 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         val img = state.image
         val a = state.analysis
         if (img == null || plan == null || a == null) return@Canvas
-        drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+        val srMode = state.superRes
+        val srImage = state.superResImage
+        val drewGpu = srMode == SuperResMode.GPU && gpuSuperRes != null && runCatching { drawGpuSuperRes(gpuSuperRes, srLayer, img, plan) }.getOrDefault(false)
+        if (!drewGpu) {
+            if (srMode == SuperResMode.CPU && srImage != null) {
+                // Display-only 2x image; bicubic resampling to the fitted rect. Measurements still use the native matrix.
+                drawImage(srImage, dstOffset = IntOffset(plan.dst.left.toInt(), plan.dst.top.toInt()),
+                    dstSize = IntSize(plan.dst.width.toInt(), plan.dst.height.toInt()), filterQuality = FilterQuality.High)
+            } else drawThermal(img, plan, sharpener?.let { s -> { s.brush(img, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
+        }
         if (settings.pipEnabled) state.visible.image?.let { drawVisible(it, plan.dst, settings) }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
             rightReserve = reservePx)
@@ -149,6 +169,19 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         if (settings.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
             suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(settings.unit, d, settings.decimals) }) }
     }
+}
+
+/**
+ * Two-pass FSR 1.0: EASU paints the native image at [SUPER_RES_FACTOR]x into an offscreen layer, whose RCAS render effect
+ * sharpens that result; the layer is then fitted into [ScalePlan.dst]. Returns false if the layer could not be drawn.
+ */
+private fun DrawScope.drawGpuSuperRes(sr: GpuSuperRes, layer: GraphicsLayer, img: androidx.compose.ui.graphics.ImageBitmap, plan: ScalePlan): Boolean {
+    val ow = img.width * SUPER_RES_FACTOR; val oh = img.height * SUPER_RES_FACTOR
+    layer.renderEffect = sr.sharpenEffect(plan.sharpenStrength)
+    layer.record(this, layoutDirection, IntSize(ow, oh)) { drawRect(sr.upscaleBrush(img, ow, oh), size = Size(ow.toFloat(), oh.toFloat())) }
+    val k = plan.dst.width / ow
+    withTransform({ translate(plan.dst.left, plan.dst.top); scale(k, k, Offset.Zero) }) { drawLayer(layer) }
+    return true
 }
 
 private fun DrawScope.drawThermal(img: androidx.compose.ui.graphics.ImageBitmap, plan: ScalePlan, gpuBrush: (() -> androidx.compose.ui.graphics.Brush?)?) {

@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -34,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,7 @@ import kotlinx.coroutines.launch
 import com.openir.platform.FileKind
 import com.openir.settings.HudTimeout
 import com.openir.settings.ScalingMode
+import com.openir.settings.SuperResMode
 import com.openir.settings.ThemeMode
 
 @Composable
@@ -123,6 +128,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
 
                 Section("Display")
                 ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
+                SuperResolutionSetting(state)
                 SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
                 SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
                 SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
@@ -316,4 +322,37 @@ private fun SettingsFooter() {
         Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
             style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.7f), textAlign = TextAlign.Center)
     }
+}
+
+/** "Super Resolution (512×384)": one row showing the active mode; tapping opens the Off / CPU / GPU picker. */
+@Composable
+private fun SuperResolutionSetting(state: OpenIrState) {
+    var open by remember { mutableStateOf(false) }
+    val gpu = state.supportsGpuSuperRes
+    NavCard("Super Resolution (512×384)", state.superRes.label) { open = true }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text("Super Resolution (512×384)") },
+        text = {
+            Column {
+                SuperResMode.entries.forEach { m ->
+                    val enabled = m.isSelectable(gpu)
+                    val selected = state.superRes == m
+                    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = enabled) { if (state.setSuperRes(m)) open = false }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected, onClick = null, enabled = enabled)
+                        Column(Modifier.padding(start = 12.dp)) {
+                            Text(m.optionLabel(gpu), style = MaterialTheme.typography.titleMedium, color = textColor)
+                            Text(m.subtitle(gpu), fontSize = 13.sp, color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else textColor)
+                        }
+                    }
+                }
+                Text("Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+            }
+        },
+        confirmButton = { TextButton({ open = false }) { Text("Close") } },
+    )
 }
