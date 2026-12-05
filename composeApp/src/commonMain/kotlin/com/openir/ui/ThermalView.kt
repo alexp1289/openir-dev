@@ -143,7 +143,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
             state.spots.points.forEachIndexed { i, p ->
                 drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "${i + 1}")
             }
-            state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer) }
+            state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKey()) }
         }
         if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null)?.let { pillHolder[0] = it } }
         if (settings.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "S2", color = Spot2Color,

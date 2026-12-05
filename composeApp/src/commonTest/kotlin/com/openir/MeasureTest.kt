@@ -3,6 +3,8 @@ package com.openir
 import com.openir.core.NormPoint
 import com.openir.core.RoiBox
 import com.openir.core.RoiStats
+import com.openir.core.RoiStatsCache
+import com.openir.core.placeSpotLabel
 import com.openir.core.SpotSet
 import com.openir.core.TempUnit
 import kotlin.test.Test
@@ -63,5 +65,54 @@ class MeasureTest {
         assertEquals(0, b[0]); assertTrue(b[2] >= b[0]); assertEquals(191, b[3])
         val tiny = RoiBox(NormPoint(0.5f, 0.5f), NormPoint(0.5f, 0.5f))
         assertEquals(1, RoiStats.measure(IntArray(160 * 120), 160, 120, tiny) { 1.0 }.pixels)
+    }
+
+    @Test fun roiStatsCacheReusesResultUntilInputsChange() {
+        val cache = RoiStatsCache()
+        val box = RoiBox(NormPoint(0.25f, 0.25f), NormPoint(0.75f, 0.75f))
+        val a = cache.measure(raw, 4, 4, box, "k", ::c)
+        // Sub-pixel drag: same pixel bounds, same frame -> no rescan, same instance.
+        val nudged = RoiBox(NormPoint(0.26f, 0.26f), NormPoint(0.76f, 0.76f))
+        assertTrue(a === cache.measure(raw, 4, 4, nudged, "k", ::c))
+        assertEquals(1, cache.scans)
+        // Different pixel bounds, new frame array, or new radiometry key each force a rescan.
+        cache.measure(raw, 4, 4, RoiBox(NormPoint(0f, 0f), NormPoint(0.5f, 0.5f)), "k", ::c); assertEquals(2, cache.scans)
+        cache.measure(raw.copyOf(), 4, 4, RoiBox(NormPoint(0f, 0f), NormPoint(0.5f, 0.5f)), "k", ::c); assertEquals(3, cache.scans)
+        val b = cache.measure(raw, 4, 4, RoiBox(NormPoint(0f, 0f), NormPoint(0.5f, 0.5f)), "other") { it / 5.0 }
+        assertEquals(4, cache.scans)
+        assertEquals(b.maxC, cache.measure(raw, 4, 4, RoiBox(NormPoint(0f, 0f), NormPoint(0.5f, 0.5f)), "other") { it / 5.0 }.maxC)
+        assertEquals(4, cache.scans)
+    }
+
+    @Test fun spotMoveToSamePointReturnsSameSet() {
+        val s = SpotSet().add(NormPoint(0.5f, 0.5f))
+        assertTrue(s === s.move(0, NormPoint(0.5f, 0.5f)))
+        assertTrue(s !== s.move(0, NormPoint(0.6f, 0.5f)))
+    }
+
+    private val L = 0f; private val T = 0f; private val R = 400f; private val B = 300f
+
+    @Test fun spotLabelBesideCrosshairInTheMiddle() {
+        val p = placeSpotLabel(100f, 150f, 60f, 20f, 16f, L, T, R, B)
+        assertEquals(116f, p.x); assertEquals(140f, p.y)
+        // Near the right edge it flips to the left side instead.
+        assertEquals(350f - 16f - 60f, placeSpotLabel(350f, 150f, 60f, 20f, 16f, L, T, R, B).x)
+    }
+
+    @Test fun spotLabelFlipsBelowNearTopEdgeAndStaysInside() {
+        val p = placeSpotLabel(200f, 4f, 60f, 20f, 16f, L, T, R, B)
+        assertEquals(20f, p.y)               // below the crosshair, not clipped above the viewport
+        assertEquals(170f, p.x)              // centred on the crosshair
+        val left = placeSpotLabel(5f, 4f, 60f, 20f, 16f, L, T, R, B)
+        assertEquals(0f, left.x); assertTrue(left.y >= T)
+        val right = placeSpotLabel(398f, 4f, 60f, 20f, 16f, L, T, R, B)
+        assertEquals(340f, right.x); assertTrue(right.x + 60f <= R)
+    }
+
+    @Test fun spotLabelRespectsReservedRightBound() {
+        val p = placeSpotLabel(330f, 150f, 60f, 20f, 16f, L, T, 360f, B) // scale bar occupies x > 360
+        assertTrue(p.x + 60f <= 360f)
+        val top = placeSpotLabel(350f, 2f, 60f, 20f, 16f, L, T, 360f, B)
+        assertTrue(top.x + 60f <= 360f && top.y >= T)
     }
 }

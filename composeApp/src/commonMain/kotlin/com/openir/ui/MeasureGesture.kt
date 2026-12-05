@@ -23,9 +23,11 @@ internal suspend fun AwaitPointerEventScope.measureGesture(down: PointerInputCha
     val start = norm(down.position)
     fun screen(q: NormPoint) = Offset(plan.dst.left + q.x * plan.dst.width, plan.dst.top + q.y * plan.dst.height)
     // Hit radius is in pixels (isotropic), nearest spot wins.
-    val hit = state.spots.points.indices
-        .map { it to (screen(state.spots.points[it]) - down.position).getDistance() }
-        .filter { it.second <= 28f * density }.minByOrNull { it.second }?.first ?: -1
+    var hit = -1
+    run {
+        val pts = state.spots.points; val maxD = 28f * density; var bestD = maxD
+        for (i in pts.indices) { val d = (screen(pts[i]) - down.position).getDistance(); if (d <= bestD) { bestD = d; hit = i } }
+    }
     val slop = viewConfiguration.touchSlop
     val id: PointerId = down.id
 
@@ -55,7 +57,15 @@ internal suspend fun AwaitPointerEventScope.measureGesture(down: PointerInputCha
         val c = ev.changes.firstOrNull { it.id == id } ?: return
         if (ev.changes.size > 1) return
         val p = norm(c.position)
-        if (hit >= 0) state.spots = state.spots.move(hit, p) else state.roi = RoiBox(start, p)
+        if (hit >= 0) {
+            val moved = state.spots.move(hit, p)
+            if (moved !== state.spots) state.spots = moved
+        } else {
+            // Skip the write (and the redraw it triggers) while the pointer stays in the same normalised spot.
+            val cur = state.roi
+            val next = RoiBox(start, p)
+            if (cur == null || cur.left != next.left || cur.top != next.top || cur.right != next.right || cur.bottom != next.bottom) state.roi = next
+        }
         c.consume()
         if (!c.pressed) {
             val r = state.roi

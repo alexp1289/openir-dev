@@ -27,8 +27,13 @@ class SpotSet private constructor(val points: List<NormPoint>) {
     /** Adds a spot at [p] (clamped); returns this set unchanged when already full. */
     fun add(p: NormPoint): SpotSet = if (isFull) this else SpotSet(points + p.clamped())
 
-    fun move(index: Int, p: NormPoint): SpotSet =
-        if (index !in points.indices) this else SpotSet(points.toMutableList().also { it[index] = p.clamped() })
+    /** Moves spot [index] to [p]; returns this set when nothing changes so a no-op drag delta never invalidates state. */
+    fun move(index: Int, p: NormPoint): SpotSet {
+        if (index !in points.indices) return this
+        val c = p.clamped()
+        if (points[index] == c) return this
+        return SpotSet(points.toMutableList().also { it[index] = c })
+    }
 
     fun removeAt(index: Int): SpotSet =
         if (index !in points.indices) this else SpotSet(points.filterIndexed { i, _ -> i != index })
@@ -84,4 +89,52 @@ class RoiStats(val minC: Double, val maxC: Double, val avgC: Double, val pixels:
             return RoiStats(mn, mx, sum / n, n)
         }
     }
+}
+
+/**
+ * Memoises the last [RoiStats] so a drag that keeps the same pixel bounds on the same frame never re-scans the matrix.
+ * Valid while the frame's [raw] array (identity), the matrix size, the covered pixel bounds and [radiometryKey]
+ * (anything that changes the raw -> Celsius mapping: calibration, environment, gain) are unchanged.
+ */
+class RoiStatsCache {
+    private var raw: IntArray? = null
+    private var width = 0; private var height = 0
+    private var x0 = -1; private var y0 = -1; private var x1 = -1; private var y1 = -1
+    private var key: Any? = null
+    private var stats: RoiStats? = null
+    /** Number of real matrix scans performed (for tests and diagnostics). */
+    var scans = 0; private set
+
+    fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, celsius: (Int) -> Double): RoiStats {
+        val b = box.pixelBounds(width, height)
+        val hit = stats
+        if (hit != null && raw === this.raw && width == this.width && height == this.height &&
+            b[0] == x0 && b[1] == y0 && b[2] == x1 && b[3] == y1 && radiometryKey == key) return hit
+        val st = RoiStats.measure(raw, width, height, box, celsius)
+        scans++
+        this.raw = raw; this.width = width; this.height = height
+        x0 = b[0]; y0 = b[1]; x1 = b[2]; y1 = b[3]; key = radiometryKey; stats = st
+        return st
+    }
+
+    fun clear() { raw = null; stats = null; key = null }
+}
+
+/** Top-left of a spot's temperature pill, in view pixels. */
+class LabelPos(val x: Float, val y: Float)
+
+/**
+ * Places a [bw] x [bh] pill for a crosshair at ([px], [py]) inside the thermal viewport [left]..[right] x [top]..[bottom].
+ * Default: beside the crosshair (right, else left), vertically centred. When that would clip the top edge the pill flips
+ * below the crosshair and is centred horizontally (shifted to stay inside the viewport near the left/right edges).
+ * [offset] is the crosshair-centre to pill gap; [right] is the usable right bound (excludes any scale bar).
+ */
+fun placeSpotLabel(px: Float, py: Float, bw: Float, bh: Float, offset: Float, left: Float, top: Float, right: Float, bottom: Float): LabelPos {
+    val maxX = (right - bw).coerceAtLeast(left); val maxY = (bottom - bh).coerceAtLeast(top)
+    if (py - bh / 2f < top) {
+        return LabelPos((px - bw / 2f).coerceIn(left, maxX), (py + offset).coerceIn(top, maxY))
+    }
+    var x = px + offset
+    if (x + bw > right) x = px - offset - bw
+    return LabelPos(x.coerceIn(left, maxX), (py - bh / 2f).coerceIn(top, maxY))
 }

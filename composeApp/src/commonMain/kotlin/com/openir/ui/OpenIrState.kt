@@ -77,6 +77,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var spots by mutableStateOf(com.openir.core.SpotSet())
     /** Dragged region-of-interest box; null = none. */
     var roi by mutableStateOf<com.openir.core.RoiBox?>(null)
+    /** Memo for ROI statistics; see [com.openir.core.RoiStatsCache]. */
+    val roiCache = com.openir.core.RoiStatsCache()
+    /** Everything (besides the raw matrix) that changes raw -> Celsius; equal keys mean cached ROI stats are still valid. */
+    fun radiometryKey(): Any? { val f = frame ?: return null; return listOf(settings.calibration(f.profile.id, f.gain), settings.environment, f.gain, f.profile.id) }
     val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || customSpot != null || customSpot2 != null
     /** Removes every spot meter and the ROI box. */
     fun clearAllMeasurements() { spots = com.openir.core.SpotSet(); roi = null; dismissCustomSpot(); dismissSpot2() }
