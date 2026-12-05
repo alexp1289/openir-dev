@@ -169,6 +169,10 @@ class AppSettings(private val store: Settings = Settings()) {
     /** Last selected gain mode of the active camera (true = High Gain). */
     var gainHigh by gainPref
     var spanLocked by boolPref("spanLocked", false)
+    /** True while the colour bar is pinned to user-entered [spanMinC]..[spanMaxC] (always Celsius, whatever the display unit). */
+    var spanManual by boolPref("spanManual", false)
+    var spanMinC by doublePref("span.minC", 20.0)
+    var spanMaxC by doublePref("span.maxC", 40.0)
     /** Second spot S2 (and the dT readout against S1). */
     var spot2Enabled by boolPref("spot2Enabled", false)
     // Temperature alarms (limits are stored in Celsius whatever the display unit is).

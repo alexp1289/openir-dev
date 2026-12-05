@@ -180,6 +180,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
     SurfacePickerDialog(state, hud)
+    SpanDialog(state, hud)
     PlatformOverscroll { when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE }, { pickFolder() })
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }

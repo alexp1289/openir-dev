@@ -3,7 +3,9 @@ package com.openir.ui
 import androidx.compose.foundation.background
 import com.openir.core.SurfaceFinish
 import com.openir.core.formatFixed
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -72,14 +74,15 @@ fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composa
     ) { content() }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, onClick: () -> Unit) {
+fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
             .background(bg, RoundedCornerShape(2.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .then(if (onLongClick != null) Modifier.combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick) else Modifier.clickable(enabled = enabled, onClick = onClick))
             .padding(horizontal = if (compact) 4.dp else 14.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center) }
@@ -151,12 +154,12 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val prof = status.profile
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
-            Action("Lock Span", s.spanLocked, true) { state.toggleSpanLock() },
+            Action("Lock Span", state.spanLockActive, true, onLongClick = { state.spanDialog = true }) { state.toggleSpanLock() },
             Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
-            Action("Files", false, true, onOpenFiles),
-            Action("Settings", false, true, onOpenSettings),
+            Action("Files", false, true, onClick = onOpenFiles),
+            Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         )
         val rows = if (portrait) actions.chunked(4) else listOf(actions)
@@ -165,7 +168,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, onClick = a.onClick) }
+                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, onLongClick = a.onLongClick, onClick = a.onClick) }
                     }
                 }
             }
@@ -182,16 +185,18 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                 .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
                 .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
                 Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { state.spanDialog = true }.heightIn(min = 32.dp).padding(horizontal = 4.dp))
                     Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
-                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { state.spanDialog = true }.heightIn(min = 32.dp).padding(horizontal = 4.dp))
                 }
             }
         }
     }
 }
 
-private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onClick: () -> Unit)
+private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val onClick: () -> Unit)
 
 @Composable
 private fun PaletteMenu(state: OpenIrState, hud: HudController) {
