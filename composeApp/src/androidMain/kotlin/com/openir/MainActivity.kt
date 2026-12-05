@@ -30,6 +30,10 @@ class MainActivity : ComponentActivity() {
     /** Mirrors Activity.isInMultiWindowMode so the shared UI can drop all chrome in split-screen. */
     private val multiWindow = kotlinx.coroutines.flow.MutableStateFlow(false)
 
+    private val appInForeground = kotlinx.coroutines.flow.MutableStateFlow(true)
+    override fun onStart() { super.onStart(); appInForeground.value = true }
+    override fun onStop() { appInForeground.value = false; super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         startDiagnostics()
@@ -41,7 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // The camera / Demo Mode is always streaming while the app is in front.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val services = AndroidServices.create(this, logStore, multiWindow)
+        val services = AndroidServices.create(this, logStore, multiWindow, appInForeground)
         setContent { App(services) }
         logHardwareAcceleration()
         multiWindow.value = isInMultiWindowMode

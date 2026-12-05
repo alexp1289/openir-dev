@@ -150,6 +150,10 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
                 ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
 
+                Section("CSV temperature log")
+                Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+                ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it }
+
                 Section("Video recording")
                 SwitchRow("Draw HUD overlays + scale bar in video", s.recordOverlay) { s.recordOverlay = it }
                 SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }

@@ -116,6 +116,8 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
   - **Configurable Save Paths:** Support either a single unified save directory or separate Photo and Video directories, defaulting to `Pictures/OpenIR` and `Videos/OpenIR` until customized.
 - **Standard Formats:**
   - **Photos:** Save standard `.png` images (with toggleable overlays/scale bar) (`OpenIR_YYYY-MM-DD_HH-MM-SS.png`), optionally paired with a raw 16-bit radiometric sidecar file (`.oir` — storing camera model metadata + raw sensor matrix) for post-capture re-analysis.
+  - **Unified storage layout:** the OpenIR root (`/OpenIR` with All Files Access, `Downloads/OpenIR` otherwise, or the user-picked folder / SD card) holds `Photos/`, `Videos/`, `CSV/` and `diagnostics/`. `openIrRelativeDir(FileKind)` is the single source of truth for these paths; never hardcode them elsewhere.
+  - **CSV logs:** the HUD **Log CSV** button writes RFC-4180 `CSV/openir_temp_YYYYMMDD_HHMMSS.csv` (`timestamp_iso,elapsed_sec,unit,center_temp,max_temp,min_temp,delta_temp,emissivity`, display unit, 2 decimals, sample rate 0.5/1/2/5 s) via `TemperatureCsvLogger`; it is finalised on manual stop, camera disconnect and app backgrounding.
   - **Videos:** Record standard `.mp4` (H.264, matched to the camera's native FPS) videos directly to the chosen storage URI/path (via `MediaCodec` + `MediaMuxer` writing to SAF file descriptors on Android and `JavaCV`/`FFmpeg` on Windows/Linux).
 
 ## Non-Destructive Adaptive Display Scaling & GPU Super Resolution

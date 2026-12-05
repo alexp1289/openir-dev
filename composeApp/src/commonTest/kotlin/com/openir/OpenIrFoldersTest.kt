@@ -14,6 +14,7 @@ class OpenIrFoldersTest {
     @Test fun videosAlwaysGoToVideosFolder() {
         assertEquals("Videos", openIrRelativeDir(FileKind.VIDEO))
         assertEquals("Videos", openIrRelativeDir(FileKind.VIDEO_DATA))
+        assertEquals("CSV", openIrRelativeDir(FileKind.CSV))
     }
 
     @Test fun diagnosticsAlwaysNested() {

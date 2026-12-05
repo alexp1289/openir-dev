@@ -6,12 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import com.openir.core.Analyzer
+import com.openir.core.CsvSample
+import com.openir.core.TemperatureCsvLogger
 import com.openir.core.AutoSpan
 import com.openir.core.FrameAnalysis
 import com.openir.core.Calibration
 import com.openir.core.SpanBounds
 import com.openir.core.Radiometry
 import com.openir.core.TemporalDenoiser
+import com.openir.platform.CSV_DIR
 import com.openir.platform.FileKind
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
@@ -23,6 +26,7 @@ import com.openir.platform.PlatformServices
 import com.openir.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toLocalDateTime
 
 enum class Screen(val parentName: String?) {
     LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"),
@@ -113,6 +117,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var recording by mutableStateOf<RecordingSession?>(null); private set
     var recordElapsedMs by mutableStateOf(0L); private set
     private var recordStarting = false
+    private var csvLogger: TemperatureCsvLogger? = null
+    private var csvCameraId: String? = null
+    private var csvStartMs = -1L
+    private var csvFileName: String? = null
+    /** True while a CSV temperature log is being written. */
+    var csvLogging by mutableStateOf(false); private set
+    var csvElapsedMs by mutableStateOf(0L); private set
+    var csvSamples by mutableStateOf(0); private set
     private var recordingCameraId: String? = null
     /** Orientation the displayed / analysed frame was built with; differs from settings for up to one frame after a Rotate tap. */
     private var frameOrientation: com.openir.core.Orientation? = null
@@ -141,6 +153,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 if (shouldStopRecording(recordingCameraId, st.profile?.id) && st !is com.openir.device.CameraStatus.Starting) {
                     stopRecording(); toast = "Recording saved: camera disconnected"
                 }
+                if (csvLogging && st !is com.openir.device.CameraStatus.Starting && shouldStopRecording(csvCameraId, st.profile?.id)) stopCsvLog("camera disconnected")
                 val p = st.profile ?: return@collect
                 if (p.id != settings.activeCameraId) {
                     settings.activateCamera(p.id, p.isSimulated)
@@ -151,7 +164,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     fun start() = camera.start(scope)
-    fun stop() { stopRecording(); camera.stop() }
+    fun stop() { stopRecording(); stopCsvLog(null); camera.stop() }
 
     fun celsius(raw: Int): Double {
         val f = frame ?: return 0.0
@@ -222,6 +235,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
         frame = f; analysis = a
         updateAlarm(a, nowMs)
+        feedCsv(a, nowMs)
         render()
         recording?.let { feedRecording(it, raw, a, nowMs) }
     }
@@ -255,6 +269,48 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             lastAlertMs = nowMs; services.alertSound?.invoke()
         }
     }
+
+    private fun feedCsv(a: FrameAnalysis, nowMs: Long) {
+        val log = csvLogger ?: return
+        val env = settings.environment
+        val t = kotlinx.datetime.Clock.System.now()
+        if (log.offer(nowMs, t.toString(), CsvSample(celsius(a.center.raw), celsius(a.max.raw), celsius(a.min.raw), env.emissivity))) csvSamples = log.samples
+        csvElapsedMs = nowMs - csvStartMs
+    }
+
+    /** Toggles live CSV temperature logging (Log CSV button). */
+    fun toggleCsvLog() { if (csvLogging) stopCsvLog("stopped") else startCsvLog() }
+
+    fun startCsvLog() {
+        if (csvLogging || csvStarting) return
+        val f = rawFrame ?: run { toast = "No frame yet"; return }
+        csvStarting = true
+        scope.launch {
+            try {
+                val t = kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+                val name = TemperatureCsvLogger.fileName(t.year, t.monthNumber, t.dayOfMonth, t.hour, t.minute, t.second)
+                val out = services.storage.openOutput(settings.photoFolder, FileKind.CSV, name, "text/csv")
+                    ?: run { toast = "Cannot create the log file in the save folder"; return@launch }
+                val sink = object : com.openir.core.CsvSink {
+                    override fun write(bytes: ByteArray) { runCatching { out.write(bytes) } }
+                    override fun finish() = out.finish()
+                }
+                csvFileName = name; csvCameraId = f.profile.id; csvStartMs = lastFrameMs; csvSamples = 0; csvElapsedMs = 0
+                csvLogger = TemperatureCsvLogger(sink, settings.unit, settings.csvRate.ms, startMs = csvStartMs)
+                csvLogging = true
+            } finally { csvStarting = false }
+        }
+    }
+
+    /** Flushes and closes the CSV (manual stop, camera disconnect, app backgrounded or closing). [why] null = silent. */
+    fun stopCsvLog(why: String?) {
+        val log = csvLogger ?: return
+        csvLogger = null; csvLogging = false; csvCameraId = null
+        log.stop()
+        val name = csvFileName; csvFileName = null
+        if (why != null && name != null) { toast = "Saved $CSV_DIR/$name (${log.samples} samples)"; filesVersion++ }
+    }
+    private var csvStarting = false
 
     private fun feedRecording(r: RecordingSession, raw: ThermalFrame, a: FrameAnalysis, nowMs: Long) {
         if (r.startMs < 0) r.startMs = nowMs

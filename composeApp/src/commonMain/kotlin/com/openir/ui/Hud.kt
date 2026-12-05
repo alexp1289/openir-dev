@@ -122,6 +122,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
                     state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
+                    if (state.csvLogging) Text("Logging • ${formatElapsed(state.csvElapsedMs)} (${state.csvSamples})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
@@ -157,14 +158,15 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("Lock Span", state.spanLockActive, true, onLongClick = { state.spanDialog = true }) { state.toggleSpanLock() },
             Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
+            Action("Log CSV", state.csvLogging, true) { state.toggleCsvLog() },
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
             Action("Files", false, true, onClick = onOpenFiles),
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         )
-        val rows = if (portrait) actions.chunked(4) else listOf(actions)
+        val rows = if (portrait) actions.chunked(5) else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
-        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 640.dp) else Modifier).fillMaxWidth()) {
+        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 720.dp) else Modifier).fillMaxWidth()) {
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
