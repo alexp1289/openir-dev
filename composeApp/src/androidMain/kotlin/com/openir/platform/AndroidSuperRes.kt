@@ -5,6 +5,8 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RenderEffect
@@ -22,13 +24,31 @@ private class AgslSuperRes : GpuSuperRes {
     // Constructing a RuntimeShader compiles the AGSL, so a device that rejects it fails here and reports "unsupported".
     private val easu = RuntimeShader(EASU)
     private val rcas = RuntimeShader(RCAS)
+    private val dde = RuntimeShader(DDE)
+    private val present = RuntimeShader(PRESENT)
 
-    override fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int): Brush {
-        val src = BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        src.filterMode = BitmapShader.FILTER_MODE_NEAREST // EASU fetches exact texels itself
-        easu.setInputShader("src", src)
+    private fun bitmapShader(image: ImageBitmap, filter: Int) =
+        BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).also { it.filterMode = filter }
+
+    override fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int, detail: Float): Brush {
+        val src = bitmapShader(image, BitmapShader.FILTER_MODE_NEAREST) // EASU fetches exact texels itself
+        if (detail > 0f) {
+            // DDE wraps the source, so every EASU tap is already enhanced: DDE runs before the 2x upscale.
+            dde.setInputShader("src", src)
+            dde.setFloatUniform("gain", 3f * detail)
+            easu.setInputShader("src", dde)
+        } else easu.setInputShader("src", src)
         easu.setFloatUniform("scale", outW.toFloat() / image.width)
         return ShaderBrush(easu)
+    }
+
+    override fun detailBrush(image: ImageBitmap, detail: Float, origin: Offset, size: Size): Brush {
+        dde.setInputShader("src", bitmapShader(image, BitmapShader.FILTER_MODE_LINEAR))
+        dde.setFloatUniform("gain", 3f * detail)
+        present.setInputShader("src", dde)
+        present.setFloatUniform("origin", origin.x, origin.y)
+        present.setFloatUniform("scale", size.width / image.width)
+        return ShaderBrush(present)
     }
 
     override fun sharpenEffect(strength: Float): RenderEffect {
@@ -121,6 +141,43 @@ private class AgslSuperRes : GpuSuperRes {
                 float3 pix = min(max4, max(min4, aC / aW));
                 return half4(half3(clamp(pix, 0.0, 1.0)), 1.0);
             }
+        """
+
+        /**
+         * Detail Enhancement: `base` is a 3x3 range-weighted (bilateral) local mean of luminance; the pixel's luminance is
+         * moved to `clamp(base + (1 + gain) * (l - base), 0, 1)` and the shift is applied to RGB. Strong edges get a tiny
+         * weight so hot spots do not ring. `gain` = 3 * strength matches the CPU path (`DetailEnhance.GAIN`).
+         */
+        const val DDE = """
+            uniform shader src;
+            uniform float gain;
+            float lum(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+            half4 main(float2 p) {
+                float3 c = src.eval(p).rgb;
+                float l = lum(c);
+                float sum = 0.0;
+                float wsum = 0.0;
+                for (int j = -1; j <= 1; j++) {
+                    for (int i = -1; i <= 1; i++) {
+                        float ln = lum(src.eval(p + float2(float(i), float(j))).rgb);
+                        float d = (ln - l) / 0.12;
+                        float w = 1.0 / (1.0 + d * d);
+                        sum += ln * w;
+                        wsum += w;
+                    }
+                }
+                float base = sum / wsum;
+                float e = clamp(base + (1.0 + gain) * (l - base), 0.0, 1.0);
+                return half4(half3(clamp(c + float3(e - l), 0.0, 1.0)), 1.0);
+            }
+        """
+
+        /** Maps the display rect onto source texel coordinates for [detailBrush]. */
+        const val PRESENT = """
+            uniform shader src;
+            uniform float2 origin;
+            uniform float scale;
+            half4 main(float2 p) { return src.eval((p - origin) / scale); }
         """
 
         /** FSR 1 RCAS with the reference 0.1875 lobe limit; runs on the EASU output (pixel coordinates, 1 px neighbours). */

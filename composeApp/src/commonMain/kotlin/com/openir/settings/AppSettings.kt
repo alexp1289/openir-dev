@@ -130,6 +130,12 @@ class AppSettings(private val store: Settings = Settings()) {
     var scalingMode by enumPref("scalingMode", ScalingMode.AUTO)
     /** Raw stored super-resolution choice; read it through [effectiveSuperRes] and change it through [setSuperRes]. */
     var superResMode by enumPref("superRes", SuperResMode.OFF)
+    /** Stored Detail Enhancement (DDE) amount, percent. Read it through [detailEnhanceStrength]; change it through [setDetailEnhance]. */
+    var detailEnhancePercent by intPref("detailEnhance", 0)
+    /** Sets DDE to [percent], snapped to the 0..100 % grid in steps of 5. */
+    fun setDetailEnhance(percent: Int) { detailEnhancePercent = com.openir.core.DetailEnhance.snapPercent(percent) }
+    /** DDE amount as 0..1 (0 = Off). */
+    val detailEnhanceStrength: Float get() = com.openir.core.DetailEnhance.strengthOf(detailEnhancePercent)
     /** Applies [mode] unless it is [SuperResMode.GPU] on a device without GPU super-resolution. Returns whether it was accepted. */
     fun setSuperRes(mode: SuperResMode, supportsGpu: Boolean): Boolean {
         if (!mode.isSelectable(supportsGpu)) return false
