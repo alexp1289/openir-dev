@@ -25,6 +25,7 @@
         android:theme="@style/Theme.OpenIR">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.OpenIR.Splash"
             android:exported="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection">
