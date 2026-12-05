@@ -258,10 +258,10 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
                 val bar = overlays && s.showScaleBar
                 val barW = if (bar) (w * 0.16f).toInt() and 1.inv() else 0
                 val name = timestampName()
-                val loc = if (s.separateFolders) s.videoFolder else s.photoFolder
-                val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4", s.separateFolders)
+                val loc = s.photoFolder
+                val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4")
                     ?: run { toast = "Cannot create video file in the save folder"; return@launch }
-                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream", s.separateFolders) else null
+                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream") else null
                 val enc = factory()
                 try { enc.start(w + barW, h, prof.nativeFps, video) }
                 catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
@@ -288,7 +288,7 @@ class StudioState(val services: PlatformServices, val settings: AppSettings, val
     /** Opens the Rename / Tag dialog for a just-saved capture (used by "Prompt to name after capture"). */
     suspend fun promptRenameFor(fileName: String) {
         val s = settings
-        services.storage.listCaptures(s.photoFolder, s.videoFolder, s.separateFolders).firstOrNull { it.name == fileName }?.let { renameTarget = it }
+        services.storage.listCaptures(s.photoFolder).firstOrNull { it.name == fileName }?.let { renameTarget = it }
     }
 
     fun toggleRecording(measurer: TextMeasurer, density: Density) { if (recording != null) stopRecording() else startRecording(measurer, density) }

@@ -50,7 +50,7 @@ fun RenameTagDialog(state: StudioState, hud: HudController, file: StoredFile) {
         if (cleaned.isEmpty()) { error = "Enter a file name"; return }
         busy = true
         scope.launch {
-            val r = state.services.storage.updateCapture(s.photoFolder, s.videoFolder, s.separateFolders, file, cleaned, CaptureMeta(tags, note.trim()))
+            val r = state.services.storage.updateCapture(s.photoFolder, file, cleaned, CaptureMeta(tags, note.trim()))
             busy = false
             when (r) {
                 is RenameResult.Ok -> { state.renameTarget = null; state.filesVersion++; state.toast = "Saved ${r.newName}" }

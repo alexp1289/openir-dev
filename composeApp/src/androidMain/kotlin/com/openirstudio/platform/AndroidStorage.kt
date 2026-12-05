@@ -20,7 +20,7 @@ import java.io.OutputStream
 /**
  * Where exports go, in priority order:
  *  1. a Storage Access Framework tree the user picked (internal storage, SD card, USB OTG) with a persisted grant;
- *  2. the root-level `/storage/emulated/0/OpenIR` folder (plus `Photos` / `Videos` when separate) when All Files
+ *  2. the root-level `/storage/emulated/0/OpenIR` folder (with `Photos/` and `Videos/` sub-folders) when All Files
  *     Access has been granted;
  *  3. MediaStore `Downloads/OpenIR` (no permission needed) with the exact same sub-folder hierarchy as `/OpenIR`.
  */
@@ -31,52 +31,50 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun hasAllFiles(): Boolean = Environment.isExternalStorageManager()
 
     /** `/storage/emulated/0/OpenIR[/Photos|/Videos]`. */
-    private fun rootDir(kind: FileKind, separate: Boolean): File {
+    private fun rootDir(kind: FileKind): File {
         val root = File(Environment.getExternalStorageDirectory(), OPENIR_ROOT_DIR)
-        val rel = openIrRelativeDir(kind, separate)
+        val rel = openIrRelativeDir(kind)
         return if (rel.isEmpty()) root else File(root, rel)
     }
 
-    private fun folderKind(kind: FileKind) = kind
-
     /** MediaStore `RELATIVE_PATH` of [kind]: `Download/OpenIR/<same relative path as /OpenIR>`. */
-    private fun mediaStoreLabel(kind: FileKind, separate: Boolean): String {
-        val rel = openIrRelativeDir(kind, separate)
+    private fun mediaStoreLabel(kind: FileKind): String {
+        val rel = openIrRelativeDir(kind)
         return if (rel.isEmpty()) DOWNLOADS_OPENIR else "$DOWNLOADS_OPENIR/$rel"
     }
 
     private val downloads: Uri get() = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
 
-    override fun defaultFolderLabel(kind: FileKind, separate: Boolean) =
-        if (hasAllFiles()) rootDir(folderKind(kind), separate).path
-        else mediaStoreLabel(kind, separate).replace("Download/", "Downloads/")
+    override fun defaultFolderLabel(kind: FileKind) =
+        if (hasAllFiles()) rootDir(kind).path
+        else mediaStoreLabel(kind).replace("Download/", "Downloads/")
 
-    override fun describe(location: String?, kind: FileKind, separate: Boolean): String {
-        if (location.isNullOrBlank()) return defaultFolderLabel(kind, separate)
+    override fun describe(location: String?, kind: FileKind): String {
+        if (location.isNullOrBlank()) return defaultFolderLabel(kind)
         val uri = Uri.parse(location)
         val name = runCatching { DocumentFile.fromTreeUri(context, uri)?.name }.getOrNull()
         val base = name ?: Uri.decode(uri.lastPathSegment ?: location)
-        return kind.diagnosticsPath?.let { "$base/$it" } ?: base
+        return openIrRelativeDir(kind).let { if (it.isEmpty()) base else "$base/$it" }
     }
 
-    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
+    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult =
         withContext(Dispatchers.IO) {
             if (!location.isNullOrBlank()) {
                 val r = runCatching { writeSaf(Uri.parse(location), kind, fileName, mime, bytes) }
                 if (r.isSuccess) return@withContext SaveResult.Saved("Saved ${r.getOrThrow()}")
                 // Graceful fallback (e.g. SD card ejected or permission revoked).
-                val fb = runCatching { writeDefault(kind, fileName, mime, bytes, separate) }
+                val fb = runCatching { writeDefault(kind, fileName, mime, bytes) }
                 return@withContext if (fb.isSuccess) SaveResult.Saved("Chosen folder unavailable (SD card removed?). Saved to ${fb.getOrThrow()}")
                 else SaveResult.Failed("Could not save: ${r.exceptionOrNull()?.message}")
             }
-            runCatching { SaveResult.Saved("Saved ${writeDefault(kind, fileName, mime, bytes, separate)}") as SaveResult }
+            runCatching { SaveResult.Saved("Saved ${writeDefault(kind, fileName, mime, bytes)}") as SaveResult }
                 .getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
     private fun targetDir(tree: Uri, kind: FileKind): DocumentFile {
         val root = DocumentFile.fromTreeUri(context, tree)
         require(root != null && root.exists() && root.canWrite()) { "Save folder not accessible" }
-        val path = kind.diagnosticsPath ?: return root
+        val path = openIrRelativeDir(kind).ifEmpty { return root }
         var cur: DocumentFile = root
         for (seg in path.split('/')) {
             cur = cur.findFile(seg)?.takeIf { it.isDirectory } ?: cur.createDirectory(seg) ?: error("Cannot create $path folder")
@@ -91,10 +89,10 @@ class AndroidStorage(private val context: Context) : StorageService {
         return "${dir.name ?: "folder"}/${file.name ?: fileName}"
     }
 
-    private fun writeDefault(kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): String {
+    private fun writeDefault(kind: FileKind, fileName: String, mime: String, bytes: ByteArray): String {
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(folderKind(kind), separate)
+                val dir = rootDir(kind)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 f.writeBytes(bytes)
@@ -103,7 +101,7 @@ class AndroidStorage(private val context: Context) : StorageService {
             }
             if (r.isSuccess) return r.getOrThrow() // otherwise fall back cleanly to MediaStore below
         }
-        val rel = mediaStoreLabel(kind, separate)
+        val rel = mediaStoreLabel(kind)
         val collection = downloads
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
@@ -118,12 +116,12 @@ class AndroidStorage(private val context: Context) : StorageService {
         return "$rel/$fileName"
     }
 
-    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean): StorageOutput? =
+    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String): StorageOutput? =
         withContext(Dispatchers.IO) {
-            runCatching { createOutput(location, kind, fileName, mime, separate) }.getOrNull()
+            runCatching { createOutput(location, kind, fileName, mime) }.getOrNull()
         }
 
-    private fun createOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean): StorageOutput {
+    private fun createOutput(location: String?, kind: FileKind, fileName: String, mime: String): StorageOutput {
         // 1) user-picked SAF tree
         if (!location.isNullOrBlank()) {
             val r = runCatching {
@@ -137,7 +135,7 @@ class AndroidStorage(private val context: Context) : StorageService {
         // 2) root /OpenIR with All Files Access
         if (hasAllFiles()) {
             val r = runCatching {
-                val dir = rootDir(folderKind(kind), separate)
+                val dir = rootDir(kind)
                 check(dir.isDirectory || dir.mkdirs()) { "Cannot create ${dir.path}" }
                 val f = File(dir, fileName)
                 val pfd = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
@@ -152,12 +150,12 @@ class AndroidStorage(private val context: Context) : StorageService {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreLabel(kind, separate))
+            put(MediaStore.MediaColumns.RELATIVE_PATH, mediaStoreLabel(kind))
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = context.contentResolver.insert(collection, values) ?: error("MediaStore insert failed")
         val pfd = context.contentResolver.openFileDescriptor(uri, "rw") ?: error("Cannot open output")
-        return AndroidStorageOutput("${mediaStoreLabel(kind, separate).replace("Download/", "Downloads/")}/$fileName", null, pfd, { context.contentResolver.delete(uri, null, null) }) {
+        return AndroidStorageOutput("${mediaStoreLabel(kind).replace("Download/", "Downloads/")}/$fileName", null, pfd, { context.contentResolver.delete(uri, null, null) }) {
             val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             context.contentResolver.update(uri, done, null, null)
         }
@@ -175,46 +173,49 @@ class AndroidStorage(private val context: Context) : StorageService {
     private fun metaFor(name: String): CaptureMeta =
         CaptureMetaJson.decode(runCatching { File(metaDir, name.substringBeforeLast('.') + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
 
-    override suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean): List<StoredFile> = withContext(Dispatchers.IO) {
+    override suspend fun listCaptures(location: String?): List<StoredFile> = withContext(Dispatchers.IO) {
         val out = mutableListOf<StoredFile>()
         val seen = HashSet<String>()
         fun add(f: StoredFile) { if (seen.add(f.id)) out += f }
-        for (video in listOf(false, true)) {
-            val loc = if (video) (if (separate) videoLocation else location) else location
-            val kind = if (video) FileKind.VIDEO else FileKind.PHOTO
-            val safOk = !loc.isNullOrBlank() && runCatching { listSaf(Uri.parse(loc), ::add) }.isSuccess
-            if (safOk) continue
+        val safOk = !location.isNullOrBlank() && runCatching { listSaf(Uri.parse(location), ::add) }.isSuccess
+        if (!safOk) {
             if (hasAllFiles()) {
-                val dir = rootDir(kind, separate)
-                dir.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.captureExtensions }.orEmpty().forEach { f ->
-                    val meta = CaptureMetaJson.decode(runCatching { File(dir, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
-                    add(StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), meta))
+                // Photos/, Videos/ and (captures from older versions) the root itself.
+                for (dir in listOf(rootDir(FileKind.PHOTO), rootDir(FileKind.VIDEO), rootDir(FileKind.DATA)).distinct()) {
+                    dir.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.captureExtensions }.orEmpty().forEach { f ->
+                        val meta = CaptureMetaJson.decode(runCatching { File(dir, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
+                        add(StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), meta))
+                    }
                 }
-            } else runCatching { listMediaStore(video, separate, ::add) }
+            } else for (video in listOf(false, true)) runCatching { listMediaStore(video, ::add) }
         }
         out.sortedByDescending { it.modifiedMs }
     }
 
+    /** Lists the `Photos/` and `Videos/` sub-folders of the chosen tree, plus its root (captures from older versions). */
     private fun listSaf(tree: Uri, add: (StoredFile) -> Unit) {
         val root = DocumentFile.fromTreeUri(context, tree)
         require(root != null && root.exists()) { "Save folder not accessible" }
-        val all = root.listFiles()
-        val metas = all.filter { it.name?.endsWith(CaptureNames.META_SUFFIX) == true }.associateBy { it.name }
-        for (d in all) {
-            val n = d.name ?: continue
-            if (!d.isFile || n.substringAfterLast('.', "").lowercase() !in CaptureNames.captureExtensions) continue
-            safParents[d.uri.toString()] = root
-            val meta = metas[n.substringBeforeLast('.') + CaptureNames.META_SUFFIX]?.let { m ->
-                CaptureMetaJson.decode(runCatching { context.contentResolver.openInputStream(m.uri)?.use { it.readBytes().decodeToString() } }.getOrNull())
-            } ?: CaptureMeta()
-            add(StoredFile(d.uri.toString(), n, n.endsWith(".mp4", true), d.length(), d.lastModified(), meta))
+        val dirs = listOf(root) + listOf(PHOTOS_DIR, VIDEOS_DIR).mapNotNull { n -> root.findFile(n)?.takeIf { it.isDirectory } }
+        for (dir in dirs) {
+            val all = dir.listFiles()
+            val metas = all.filter { it.name?.endsWith(CaptureNames.META_SUFFIX) == true }.associateBy { it.name }
+            for (d in all) {
+                val n = d.name ?: continue
+                if (!d.isFile || n.substringAfterLast('.', "").lowercase() !in CaptureNames.captureExtensions) continue
+                safParents[d.uri.toString()] = dir
+                val meta = metas[n.substringBeforeLast('.') + CaptureNames.META_SUFFIX]?.let { m ->
+                    CaptureMetaJson.decode(runCatching { context.contentResolver.openInputStream(m.uri)?.use { it.readBytes().decodeToString() } }.getOrNull())
+                } ?: CaptureMeta()
+                add(StoredFile(d.uri.toString(), n, n.endsWith(".mp4", true), d.length(), d.lastModified(), meta))
+            }
         }
     }
 
-    private fun listMediaStore(video: Boolean, separate: Boolean, add: (StoredFile) -> Unit) {
+    private fun listMediaStore(video: Boolean, add: (StoredFile) -> Unit) {
         val collection = downloads
         val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
-        context.contentResolver.query(collection, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { c ->
+        context.contentResolver.query(collection, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO) + "/"), null)?.use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1) ?: continue
                 val ext = name.substringAfterLast('.', "").lowercase()
@@ -225,14 +226,14 @@ class AndroidStorage(private val context: Context) : StorageService {
         }
     }
 
-    override suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+    override suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val base = CaptureNames.sanitize(newBaseName, file.extension)
                 if (base.isEmpty()) return@runCatching RenameResult.Failed("Enter a file name")
                 when {
                     isFileId(file.id) -> updateFile(file, base, meta)
-                    isMediaStoreId(file.id) -> updateMediaStore(file, base, meta, separate)
+                    isMediaStoreId(file.id) -> updateMediaStore(file, base, meta)
                     else -> updateSaf(file, base, meta)
                 }
             }.getOrElse { RenameResult.Failed(it.message ?: "Rename failed") }
@@ -283,7 +284,7 @@ class AndroidStorage(private val context: Context) : StorageService {
         return RenameResult.Ok("$finalBase.${file.extension}")
     }
 
-    private fun updateMediaStore(file: StoredFile, base: String, meta: CaptureMeta, separate: Boolean): RenameResult {
+    private fun updateMediaStore(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
         val uri = Uri.parse(file.id)
         val resolver = context.contentResolver
         var finalBase = file.baseName
@@ -292,14 +293,14 @@ class AndroidStorage(private val context: Context) : StorageService {
             val collection = downloads
             val exists = resolver.query(collection, arrayOf(MediaStore.MediaColumns._ID),
                 "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?",
-                arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { it.count > 0 } ?: false
+                arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO) + "/"), null)?.use { it.count > 0 } ?: false
             if (exists) return RenameResult.Exists
             val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, newName) }
             if (resolver.update(uri, v, null, null) <= 0) return RenameResult.Failed("Could not rename")
             // Raw sidecars sit in the same Downloads/OpenIR folder as the capture: follow along when present.
             val files = downloads
             for (ext in listOf("oir", "oirs")) runCatching {
-                resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${file.baseName}.$ext", mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO, separate) + "/"), null)?.use { c ->
+                resolver.query(files, arrayOf(MediaStore.MediaColumns._ID), "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("${file.baseName}.$ext", mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO) + "/"), null)?.use { c ->
                     if (c.moveToFirst()) resolver.update(android.content.ContentUris.withAppendedId(files, c.getLong(0)), ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, "$base.$ext") }, null, null)
                 }
             }
@@ -313,21 +314,17 @@ class AndroidStorage(private val context: Context) : StorageService {
         return RenameResult.Ok("$finalBase.${file.extension}")
     }
 
-    override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
+    override fun openFolder(location: String?, kind: FileKind): Boolean {
         val docUri: Uri
         if (location.isNullOrBlank()) {
+            // The root shows Photos/, Videos/ and diagnostics/; diagnostics kinds open their own sub-folder.
+            val sub = kind.diagnosticsPath
             val rel: String
             if (hasAllFiles()) {
-                // With separate folders the parent /OpenIR is the most useful place: it shows Photos and Videos.
-                val dir = rootDir(FileKind.PHOTO, false).also { it.mkdirs() }
-                if (separate) { File(dir, "Photos").mkdirs(); File(dir, "Videos").mkdirs() }
-                val sub = kind.diagnosticsPath
-                rel = if (sub != null && File(dir, sub).let { it.isDirectory || it.mkdirs() }) "OpenIR/$sub" else "OpenIR"
-            } else {
-                // Same relative layout as /OpenIR, rooted at Download/OpenIR (separate: the root shows Photos and Videos).
-                val sub = kind.diagnosticsPath
-                rel = if (sub != null) "$DOWNLOADS_OPENIR/$sub" else DOWNLOADS_OPENIR
-            }
+                val dir = rootDir(FileKind.DATA).also { it.mkdirs() }
+                File(dir, PHOTOS_DIR).mkdirs(); File(dir, VIDEOS_DIR).mkdirs()
+                rel = if (sub != null && File(dir, sub).let { it.isDirectory || it.mkdirs() }) "$OPENIR_ROOT_DIR/$sub" else OPENIR_ROOT_DIR
+            } else rel = if (sub != null) "$DOWNLOADS_OPENIR/$sub" else DOWNLOADS_OPENIR
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
         } else {
             val tree = Uri.parse(location)

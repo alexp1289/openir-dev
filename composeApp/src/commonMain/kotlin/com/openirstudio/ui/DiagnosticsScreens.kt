@@ -110,13 +110,13 @@ internal fun openSaveFolder(state: StudioState, kind: FileKind) {
     val s = state.settings
     val storage = state.services.storage
     // diagnostics/ first, then the parent save folder, then a toast with the full path.
-    if (!storage.openFolder(s.photoFolder, kind, s.separateFolders) && !storage.openFolder(s.photoFolder, FileKind.PHOTO, s.separateFolders))
+    if (!storage.openFolder(s.photoFolder, kind) && !storage.openFolder(s.photoFolder, FileKind.PHOTO))
         state.toast = "No file manager found. Files are in " + saveFolderPath(state, kind)
 }
 
 private fun saveFolderPath(state: StudioState, kind: FileKind): String {
     val s = state.settings
-    return state.services.storage.describe(s.photoFolder, kind, s.separateFolders)
+    return state.services.storage.describe(s.photoFolder, kind)
 }
 
 @Composable
@@ -177,7 +177,7 @@ fun UsbInfoScreen(state: StudioState, hud: HudController) {
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
                 val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel)
                 val name = timestampName().replace("OpenIR_", "OpenIR_USB_IR_Camera_") + ".txt"
-                val res = state.services.storage.write(s.photoFolder, FileKind.DIAGNOSTICS_USB, name, "text/plain", text.encodeToByteArray(), s.separateFolders)
+                val res = state.services.storage.write(s.photoFolder, FileKind.DIAGNOSTICS_USB, name, "text/plain", text.encodeToByteArray())
                 state.toast = when (res) {
                     is SaveResult.Saved -> {
                         DiagnosticLogger.i("USB", "Exported USB IR camera report for \"$makeModel\" (${scanned.size} device${if (scanned.size == 1) "" else "s"}) to $name")

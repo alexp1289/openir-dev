@@ -29,19 +29,17 @@ object DesktopServices {
 }
 
 class DesktopStorage : StorageService {
-    private fun defaultDir(kind: FileKind): File {
-        val home = File(System.getProperty("user.home"))
-        return if (kind == FileKind.VIDEO || kind == FileKind.VIDEO_DATA) File(home, "Videos/OpenIR") else File(home, "Pictures/OpenIR")
-    }
+    private fun root(location: String?) = if (location.isNullOrBlank()) File(File(System.getProperty("user.home")), "Pictures/$OPENIR_ROOT_DIR") else File(location)
+    /** `<root>/Photos`, `<root>/Videos` or `<root>/diagnostics/...`, the same layout on every platform. */
     private fun dir(location: String?, kind: FileKind): File {
-        val base = if (location.isNullOrBlank()) defaultDir(kind) else File(location)
-        return kind.diagnosticsPath?.let { File(base, it) } ?: base
+        val rel = openIrRelativeDir(kind)
+        return if (rel.isEmpty()) root(location) else File(root(location), rel)
     }
 
-    override fun defaultFolderLabel(kind: FileKind, separate: Boolean) = defaultDir(kind).path
-    override fun describe(location: String?, kind: FileKind, separate: Boolean) = dir(location, kind).path
+    override fun defaultFolderLabel(kind: FileKind) = dir(null, kind).path
+    override fun describe(location: String?, kind: FileKind) = dir(location, kind).path
 
-    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String, separate: Boolean): StorageOutput? =
+    override suspend fun openOutput(location: String?, kind: FileKind, fileName: String, mime: String): StorageOutput? =
         withContext(Dispatchers.IO) {
             runCatching {
                 val d = dir(location, kind).also { it.mkdirs() }
@@ -57,7 +55,7 @@ class DesktopStorage : StorageService {
             }.getOrNull()
         }
 
-    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray, separate: Boolean): SaveResult =
+    override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray): SaveResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val d = dir(location, kind).also { it.mkdirs() }
@@ -67,20 +65,21 @@ class DesktopStorage : StorageService {
             }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
         }
 
-    private fun captureDirs(location: String?, videoLocation: String?, separate: Boolean): List<File> =
-        listOf(dir(location, FileKind.PHOTO), dir(if (separate) videoLocation else location, FileKind.VIDEO)).distinctBy { it.absoluteFile.normalize().path }
+    /** Photos/, Videos/ and (captures from older versions) the root itself. */
+    private fun captureDirs(location: String?): List<File> =
+        listOf(dir(location, FileKind.PHOTO), dir(location, FileKind.VIDEO), root(location)).distinctBy { it.absoluteFile.normalize().path }
 
     private fun readMeta(f: File): CaptureMeta =
         CaptureMetaJson.decode(runCatching { File(f.parentFile, f.nameWithoutExtension + CaptureNames.META_SUFFIX).takeIf { it.isFile }?.readText() }.getOrNull())
 
-    override suspend fun listCaptures(location: String?, videoLocation: String?, separate: Boolean): List<StoredFile> = withContext(Dispatchers.IO) {
-        captureDirs(location, videoLocation, separate).flatMap { d ->
+    override suspend fun listCaptures(location: String?): List<StoredFile> = withContext(Dispatchers.IO) {
+        captureDirs(location).flatMap { d ->
             d.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.captureExtensions }.orEmpty().toList()
         }.map { f -> StoredFile(f.path, f.name, f.extension.equals("mp4", true), f.length(), f.lastModified(), readMeta(f)) }
             .sortedByDescending { it.modifiedMs }
     }
 
-    override suspend fun updateCapture(location: String?, videoLocation: String?, separate: Boolean, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
+    override suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 val src = File(file.id)
@@ -107,7 +106,7 @@ class DesktopStorage : StorageService {
             }.getOrElse { RenameResult.Failed(it.message ?: "Rename failed") }
         }
 
-    override fun openFolder(location: String?, kind: FileKind, separate: Boolean): Boolean {
+    override fun openFolder(location: String?, kind: FileKind): Boolean {
         fun open(d: File) = runCatching {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) Desktop.getDesktop().open(d)
             else ProcessBuilder("xdg-open", d.path).start()
