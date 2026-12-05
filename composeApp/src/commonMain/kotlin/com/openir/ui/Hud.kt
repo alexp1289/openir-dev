@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -79,16 +81,16 @@ fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composa
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
             .background(bg, RoundedCornerShape(2.dp))
             .then(if (onLongClick != null) Modifier.combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick) else Modifier.clickable(enabled = enabled, onClick = onClick))
-            .padding(horizontal = if (compact) 4.dp else 14.dp),
+            .padding(horizontal = if (compact) 2.dp else 14.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, textAlign = TextAlign.Center) }
+    ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (fontSize != androidx.compose.ui.unit.TextUnit.Unspecified) fontSize else if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, textAlign = TextAlign.Center) }
 }
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
@@ -171,11 +173,14 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         )
         val rows = if (portrait) actions.chunked(5) else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
-        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = 720.dp) else Modifier).fillMaxWidth()) {
+        // Landscape keeps every item on one row: the cap is lifted so full labels fit, and the label size follows the width.
+        val barCap = if (portrait && wide) 720.dp else 1200.dp
+        val barFont = com.openir.core.HudLayout.bottomBarFontSp((minOf(maxWidth, barCap) - 8.dp).value, rows.maxOf { it.size })
+        HudPill(hud, Modifier.align(Alignment.BottomCenter).then(if (wide) Modifier.widthIn(max = barCap) else Modifier).fillMaxWidth()) {
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, onLongClick = a.onLongClick, onClick = a.onClick) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
+                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, onClick = a.onClick) }
                     }
                 }
             }
@@ -190,10 +195,12 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         if (s.showScaleBar) {
             HudPill(hud, Modifier.align(Alignment.CenterEnd)
                 .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
-                .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                .heightIn(max = com.openir.core.HudLayout.MAX_CARD_DP.dp).fillMaxHeight().clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
+                // Card height is bounded by the free space between the top controls and bottom bar; only the gradient flexes,
+                // so the Max / Min pills (measured first) can never be pushed out of the card.
+                Column(Modifier.fillMaxHeight().padding(horizontal = 8.dp, vertical = com.openir.core.HudLayout.CARD_PAD_DP.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     SpanEndpointPill(state, hud, maxEnd = true)
-                    Box(Modifier.padding(vertical = 8.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
+                    Box(Modifier.weight(1f).heightIn(min = com.openir.core.HudLayout.MIN_GRADIENT_DP.dp).padding(vertical = com.openir.core.HudLayout.GAP_DP.dp).width(16.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
                     SpanEndpointPill(state, hud, maxEnd = false)
                 }
             }
@@ -219,7 +226,7 @@ private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boo
     }
     val cue = com.openir.core.spanEndpointCue(locked, maxEnd)
     Row(
-        Modifier.heightIn(min = 36.dp).widthIn(min = 84.dp) // wide enough for "-20.0°C" / "212.0°F" without wrapping
+        Modifier.heightIn(min = com.openir.core.HudLayout.ENDPOINT_PILL_DP.dp).widthIn(min = 84.dp) // wide enough for "-20.0°C" / "212.0°F" without wrapping
             .background(if (locked) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f), shape)
             .border(if (locked) 1.5.dp else 1.dp, if (locked) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape)
             .clickable { state.spanDialog = true }
