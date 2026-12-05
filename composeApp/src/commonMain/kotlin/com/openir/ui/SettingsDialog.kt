@@ -131,6 +131,15 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 SwitchRow("Second spot S2 with ΔT readout", s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
                 Text("Tap the image to place spot S1 (then S2 when enabled); tap a marker or long-press to remove it. ΔT = |S1 − S2|.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+                Section("Reflected ambient temperature")
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(s.unit.format(s.reflectedC, 1), Modifier.weight(1f), fontSize = 14.sp)
+                    listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
+                        OutlinedButton({ s.reflectedC = s.unit.toCelsius(kotlin.math.round((s.unit.fromCelsius(s.reflectedC) + d) * 10) / 10.0).coerceIn(-50.0, 200.0) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
+                    }
+                }
+                Text("Temperature of surroundings reflected by the target (default 22 °C). Affects readings only when the surface emissivity is not 0.95.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
                 Section("Isotherm highlight")
                 SwitchRow("Highlight pixels by temperature", s.isothermEnabled) { s.isothermEnabled = it }
                 if (s.isothermEnabled) {

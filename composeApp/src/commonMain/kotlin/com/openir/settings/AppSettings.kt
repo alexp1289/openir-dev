@@ -202,7 +202,7 @@ class AppSettings(private val store: Settings = Settings()) {
     // Stored per camera model: a new camera starts at the factory assumption and never changes another camera's values.
     private val emissivityPref = cameraDouble("env.emissivity", Environment.FACTORY_EMISSIVITY)
     var emissivity by emissivityPref
-    private val reflectedPref = cameraDouble("env.reflectedC", 20.0)
+    private val reflectedPref = cameraDouble("env.reflectedC", Environment.DEFAULT_REFLECTED_C)
     var reflectedC by reflectedPref
     private val distancePref = cameraDouble("env.distanceM", 1.0)
     var distanceM by distancePref

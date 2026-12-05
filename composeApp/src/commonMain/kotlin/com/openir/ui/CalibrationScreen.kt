@@ -106,7 +106,7 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
 
                 // ---- Environment ------------------------------------------------------------------------------
                 H("Environment")
-                Note("Reflected ambient, distance and humidity refine the reading for low-emissivity or distant targets. Defaults (20 °C, 1 m, 50 %) apply no correction.")
+                Note("Reflected ambient, distance and humidity refine the reading for low-emissivity or distant targets. Defaults (22 °C, 1 m, 50 %) apply no correction.")
                 ValueSlider("Reflected ambient", s.reflectedC, -20.0..120.0, s.unit.format(s.reflectedC, 0), 1.0) { s.reflectedC = kotlin.math.round(it) }
                 ValueSlider("Distance", s.distanceM, 0.1..30.0, formatFixed(s.distanceM, 1) + " m", 0.1) { s.distanceM = kotlin.math.round(it * 10) / 10.0 }
                 ValueSlider("Humidity", s.humidityPct, 0.0..100.0, formatFixed(s.humidityPct, 0) + " %", 1.0) { s.humidityPct = kotlin.math.round(it) }

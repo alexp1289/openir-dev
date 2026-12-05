@@ -47,7 +47,15 @@ fun SurfacePickerDialog(state: OpenIrState, hud: HudController) {
                         Text(f.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                Text("Custom (0.01 – 1.00): ${formatFixed(current, 2)}", fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                val custom = SurfaceFinish.match(current) == null
+                Column(
+                    Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                        .background(if (custom) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))
+                        .clickable { if (!custom) set(SurfaceFinish.customSeed(current)) }.padding(10.dp),
+                ) {
+                    Text("Custom (${formatFixed(current, 2)})", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("Any emissivity from 0.01 to 1.00 using the slider below", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Slider(current.toFloat(), { set(kotlin.math.round(it * 100) / 100.0) }, valueRange = 0.01f..1f)
             }
         },

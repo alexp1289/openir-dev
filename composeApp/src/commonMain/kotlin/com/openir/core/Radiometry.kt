@@ -10,6 +10,8 @@ enum class TempUnit(val symbol: String) {
     CELSIUS("°C"), FAHRENHEIT("°F"), KELVIN("K");
 
     fun fromCelsius(c: Double) = when (this) { CELSIUS -> c; FAHRENHEIT -> c * 9.0 / 5.0 + 32.0; KELVIN -> c + 273.15 }
+    /** A value typed / shown in this unit -> Celsius (inverse of [fromCelsius]). */
+    fun toCelsius(v: Double) = when (this) { CELSIUS -> v; FAHRENHEIT -> (v - 32.0) * 5.0 / 9.0; KELVIN -> v - 273.15 }
     /** Temperature *difference* conversion (no offset). */
     fun deltaFromCelsius(d: Double) = if (this == FAHRENHEIT) d * 9.0 / 5.0 else d
 
@@ -50,7 +52,7 @@ data class Calibration(val slope: Double = 1.0, val offsetC: Double = 0.0) {
 /** Emissivity / environment compensation relative to the factory assumption (emissivity 0.95). */
 data class Environment(
     val emissivity: Double = FACTORY_EMISSIVITY,
-    val reflectedC: Double = 20.0,
+    val reflectedC: Double = DEFAULT_REFLECTED_C,
     val distanceM: Double = 1.0,
     val humidityPct: Double = 50.0,
 ) {
@@ -73,6 +75,8 @@ data class Environment(
 
     companion object {
         const val FACTORY_EMISSIVITY = 0.95
+        /** Default reflected ambient temperature. It only changes readings once emissivity differs from the factory 0.95. */
+        const val DEFAULT_REFLECTED_C = 22.0
         val presets = listOf("Matte Tape / PCB" to 0.95, "Skin" to 0.98, "Oxidized Metal" to 0.80, "Bare Solder / Copper" to 0.15)
     }
 }
