@@ -2,6 +2,7 @@ package com.openir.ui
 
 import androidx.compose.foundation.background
 import com.openir.core.SurfaceFinish
+import androidx.compose.animation.core.animateFloat
 import com.openir.core.formatFixed
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -123,7 +124,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     }
                     state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
                     if (state.csvLogging) Text("Logging • ${formatElapsed(state.csvElapsedMs)} (${state.csvSamples})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
-                    if (s.isothermEnabled && state.isothermCount > 0) Text("ISOTHERM ${if (s.isothermMode == com.openir.core.IsothermMode.ABOVE) "▲ >" else "▼ <"} ${s.unit.format(s.isothermC, 0)}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(s.isothermColor.argb))
+                    if (s.isothermEnabled) IsothermPill(state, onOpenSettings)
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
                     if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
@@ -251,4 +252,26 @@ private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun SurfaceChip(state: OpenIrState, hud: HudController) {
     val e = state.settings.environment.emissivity
     StatusChip("Surface: " + (SurfaceFinish.match(e)?.short ?: "ε" + formatFixed(e, 2)), false) { state.surfacePicker = SurfaceTarget.GLOBAL }
+}
+
+/** Compact "ALARM > 60.0°C" pill; pulses in the isotherm colour while a pixel crosses the threshold. Tap opens Settings. */
+@Composable
+private fun IsothermPill(state: OpenIrState, onOpen: () -> Unit) {
+    val s = state.settings
+    val hit = state.isothermCount > 0
+    val pulse = androidx.compose.animation.core.rememberInfiniteTransition()
+    val alpha by pulse.animateFloat(
+        1f, if (hit) 0.45f else 1f,
+        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(600), androidx.compose.animation.core.RepeatMode.Reverse),
+    )
+    val color = Color(s.isothermColor.argb)
+    Box(
+        Modifier.padding(top = 4.dp).heightIn(min = 32.dp)
+            .background(if (hit) color.copy(alpha = alpha) else MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(2.dp))
+            .clickable(onClick = onOpen).padding(horizontal = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(com.openir.core.Isotherm.pillText(s.isothermMode, s.isothermThresholdC, s.unit), fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            color = if (hit) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

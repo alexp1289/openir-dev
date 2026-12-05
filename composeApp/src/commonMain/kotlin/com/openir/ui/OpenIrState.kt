@@ -324,7 +324,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (r.startMs < 0) r.startMs = nowMs
         val img = image ?: return
         val renderer = overlayRenderer
-        val pixels = if (renderer != null) renderer(a, img) else argb.copyOf()
+        val pixels = if (renderer != null) renderer(a, img) else (cleanArgb ?: argb).copyOf()
         r.offer(RecordingSession.Pending(pixels, renderer == null, (nowMs - r.startMs) * 1000, if (settings.recordRadiometric) raw.raw else null, raw.gain))
         recordElapsedMs = nowMs - r.startMs
     }
@@ -455,13 +455,23 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val n = f.profile.pixelCount
         if (argb.size != n) argb = IntArray(n)
         Analyzer.colorize(f, spanLo, spanHi, settings.palette.table(settings.invertPalette), argb)
+        // Saved media follows includeOverlaysInMedia: keep an un-highlighted copy when overlays are to be left out of photos / videos.
+        cleanArgb = if (settings.isothermEnabled && !settings.includeOverlaysInMedia) argb.copyOf() else null
         isothermCount = if (settings.isothermEnabled) com.openir.core.Isotherm.apply(
-            f.raw, argb, settings.isothermMode, rawForCelsius(settings.isothermC), settings.isothermColor.argb,
+            f.raw, argb, settings.isothermMode, com.openir.core.Isotherm.cutRaw(settings.isothermMode, settings.isothermThresholdC, ::celsius), settings.isothermColor.argb,
         ) else 0
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
     }
     /** Pixels currently painted by the isotherm (0 when off or nothing matches); drives the HUD badge. */
     var isothermCount by mutableStateOf(0); private set
+    /** The palette-only frame (no isotherm paint) while saved media must be clean; null = use the displayed frame. */
+    private var cleanArgb: IntArray? = null
+    /** Frame image for saved photos: the displayed image, or the clean one when isotherm paint is an overlay excluded from media. */
+    fun mediaImage(): ImageBitmap? {
+        val c = cleanArgb ?: return image
+        val f = frame ?: return image
+        return com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, c)
+    }
 
     fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }

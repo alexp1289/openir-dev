@@ -140,14 +140,14 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit, 
                 }
                 Text("Temperature of surroundings reflected by the target (default 22 °C). Affects readings only when the surface emissivity is not 0.95.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Section("Isotherm highlight")
-                SwitchRow("Highlight pixels by temperature", s.isothermEnabled) { s.isothermEnabled = it }
+                Section("Isotherm / Threshold Alarm")
+                SwitchRow("Highlight pixels crossing a temperature", s.isothermEnabled) { s.isothermEnabled = it }
                 if (s.isothermEnabled) {
                     ChoiceRow(com.openir.core.IsothermMode.entries, s.isothermMode, { it.label }) { s.isothermMode = it }
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("${s.isothermMode.label} ${s.unit.format(s.isothermC, 0)}", Modifier.weight(1f), fontSize = 14.sp)
+                        Text("${s.isothermMode.label} ${s.unit.format(s.isothermThresholdC, 1)}", Modifier.weight(1f), fontSize = 14.sp)
                         listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
-                            OutlinedButton({ s.isothermC = com.openir.core.Isotherm.step(s.isothermC, s.unit, d) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
+                            OutlinedButton({ s.isothermThresholdC = com.openir.core.Isotherm.step(s.isothermThresholdC, s.unit, d) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
                         }
                     }
                     ChoiceRow(com.openir.core.IsothermColor.entries, s.isothermColor, { it.label }) { s.isothermColor = it }
