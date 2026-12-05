@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.openir.platform.hideSystemBars
 import com.openir.diag.AndroidLogStore
 import com.openir.diag.DiagnosticLogger
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
     private val multiWindow = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         startDiagnostics()
         // The viewfinder is always dark, so system bar icons stay light for contrast over the thermal image.
         enableEdgeToEdge(
