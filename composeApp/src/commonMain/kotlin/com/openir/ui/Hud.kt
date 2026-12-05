@@ -5,7 +5,9 @@ import com.openir.core.SurfaceFinish
 import androidx.compose.animation.core.animateFloat
 import com.openir.core.formatFixed
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -189,15 +191,47 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             HudPill(hud, Modifier.align(Alignment.CenterEnd)
                 .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
                 .heightIn(max = 360.dp).clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
-                Column(Modifier.padding(horizontal = 10.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(s.unit.format(state.celsius(state.spanHi), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { state.spanDialog = true }.heightIn(min = 32.dp).padding(horizontal = 4.dp))
-                    Box(Modifier.padding(vertical = 6.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
-                    Text(s.unit.format(state.celsius(state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { state.spanDialog = true }.heightIn(min = 32.dp).padding(horizontal = 4.dp))
+                Column(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    SpanEndpointPill(state, hud, maxEnd = true)
+                    Box(Modifier.padding(vertical = 8.dp).size(width = 16.dp, height = 200.dp).background(paletteBrush(s.palette, s.invertPalette, vertical = true), RoundedCornerShape(2.dp)))
+                    SpanEndpointPill(state, hud, maxEnd = false)
                 }
             }
         }
+    }
+}
+
+/**
+ * Max (top) / Min (bottom) readout of the colour bar, styled as a draggable control: tap opens the span dialog, a vertical
+ * drag moves just this bound (engaging the manual span lock when it starts in Auto). Auto shows a muted outline and a
+ * "⇅" cue; Lock Span shows the accent border / tint with ▲ (Max) or ▼ (Min).
+ */
+@Composable
+private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boolean) {
+    val s = state.settings
+    val locked = state.spanLockActive
+    val accent = MaterialTheme.colorScheme.primary
+    val shape = RoundedCornerShape(8.dp)
+    val barPx = with(androidx.compose.ui.platform.LocalDensity.current) { 200.dp.toPx() } // the gradient's height: one bar = one span
+    val drag = androidx.compose.foundation.gestures.rememberDraggableState { dy ->
+        val span = state.currentSpanBounds().let { it.maxC - it.minC }
+        state.dragSpanEndpoint(maxEnd, -dy / barPx * span) // screen y grows downwards, temperature upwards
+    }
+    val cue = com.openir.core.spanEndpointCue(locked, maxEnd)
+    Row(
+        Modifier.heightIn(min = 36.dp).widthIn(min = 84.dp) // wide enough for "-20.0°C" / "212.0°F" without wrapping
+            .background(if (locked) accent.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f), shape)
+            .border(if (locked) 1.5.dp else 1.dp, if (locked) accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), shape)
+            .clickable { state.spanDialog = true }
+            .draggable(drag, androidx.compose.foundation.gestures.Orientation.Vertical,
+                onDragStarted = { hud.lock() }, onDragStopped = { hud.unlock() })
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(cue, fontSize = 11.sp, color = if (locked) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+        Spacer(Modifier.size(4.dp))
+        Text(s.unit.format(state.celsius(if (maxEnd) state.spanHi else state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
