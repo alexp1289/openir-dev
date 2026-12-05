@@ -96,6 +96,8 @@ class PlatformCapabilities(
     val canInstallUsbPermissions: Boolean = false,
     /** True where the OS provides a system Back button/gesture (Android), so screens omit their own Back/Done buttons. */
     val systemBack: Boolean = false,
+    /** True where the two-pass GPU super-resolution shaders (AGSL EASU + RCAS) compile: Android 13+. False on desktop. */
+    val supportsGpuSuperRes: Boolean = false,
 )
 
 class PlatformServices(
@@ -186,6 +188,20 @@ interface GpuSharpener {
     fun brush(image: ImageBitmap, origin: Offset, size: Size, strength: Float): Brush?
 }
 expect fun createGpuSharpener(): GpuSharpener?
+
+/**
+ * Two-pass AMD FSR 1.0 pipeline for the GPU super-resolution mode. Pass 1 ([upscaleBrush], EASU) reconstructs edges while
+ * upscaling the native image; pass 2 ([sharpenEffect], RCAS) is applied to that result as a layer render effect.
+ */
+interface GpuSuperRes {
+    val name: String
+    /** EASU: a brush that, painted over an output rect of [outW] x [outH] pixels at the origin, samples [image] edge-adaptively. */
+    fun upscaleBrush(image: ImageBitmap, outW: Int, outH: Int): Brush
+    /** RCAS: contrast-adaptive sharpening of the EASU output, [strength] in 0..0.5. */
+    fun sharpenEffect(strength: Float): androidx.compose.ui.graphics.RenderEffect
+}
+/** Null when the platform cannot compile the shaders (Android < 33, desktop). Backs [PlatformCapabilities.supportsGpuSuperRes]. */
+expect fun createGpuSuperRes(): GpuSuperRes?
 
 /** System Back gesture / button (Android). No-op on desktop, where Escape is handled by the key handler. */
 @Composable expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)

@@ -46,6 +46,22 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var frame by mutableStateOf<ThermalFrame?>(null); private set
     var analysis by mutableStateOf<FrameAnalysis?>(null); private set
     var image by mutableStateOf<ImageBitmap?>(null); private set
+    /** Display-only 2x image for CPU super-resolution (null otherwise). Measurements and saved media never use it. */
+    var superResImage by mutableStateOf<ImageBitmap?>(null); private set
+    private val cpuSuperRes = com.openir.core.CpuSuperRes()
+    val supportsGpuSuperRes: Boolean get() = services.capabilities.supportsGpuSuperRes
+    /** Super-resolution mode actually rendered (a stored GPU choice degrades to CPU where unsupported). */
+    val superRes: com.openir.settings.SuperResMode get() = settings.effectiveSuperRes(supportsGpuSuperRes)
+    /** Selects a super-resolution mode. Returns false (state unchanged) when GPU is requested but unsupported. */
+    fun setSuperRes(mode: com.openir.settings.SuperResMode): Boolean {
+        if (!settings.setSuperRes(mode, supportsGpuSuperRes)) {
+            DiagnosticLogger.i("Display", "Super resolution ${mode.name} rejected: GPU shaders unavailable on this device")
+            return false
+        }
+        DiagnosticLogger.i("Display", "Super resolution set to ${mode.name}")
+        if (frame != null) render() else superResImage = null
+        return true
+    }
     var spanLo by mutableStateOf(0); private set
     var spanHi by mutableStateOf(1); private set
     var toast by mutableStateOf<String?>(null)
@@ -153,7 +169,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Drops the displayed frame (idle "No thermal camera connected" screen). */
     fun clearFrame() {
-        frame = null; analysis = null; image = null; rawFrame = null; spanInit = false
+        frame = null; analysis = null; image = null; superResImage = null; rawFrame = null; spanInit = false
     }
 
     init {
@@ -472,6 +488,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             f.raw, argb, settings.isothermMode, com.openir.core.Isotherm.cutRaw(settings.isothermMode, settings.isothermThresholdC, ::celsius), settings.isothermColor.argb,
         ) else 0
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
+        superResImage = if (superRes == com.openir.settings.SuperResMode.CPU) {
+            val up = cpuSuperRes.upscale(argb, f.profile.width, f.profile.height) // reused buffer, no per-frame allocation
+            com.openir.platform.argbToImageBitmap(cpuSuperRes.outWidth, cpuSuperRes.outHeight, up)
+        } else null
     }
     /** Pixels currently painted by the isotherm (0 when off or nothing matches); drives the HUD badge. */
     var isothermCount by mutableStateOf(0); private set

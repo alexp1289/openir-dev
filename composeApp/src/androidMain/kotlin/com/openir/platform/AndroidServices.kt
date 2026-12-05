@@ -36,7 +36,7 @@ object AndroidServices {
         usb = AndroidUsbTransport(activity.applicationContext),
         storage = AndroidStorage(activity.applicationContext),
         folderPicker = SafFolderPicker(activity),
-        capabilities = PlatformCapabilities(dynamicColor = true, brightnessBoost = true, systemBack = true),
+        capabilities = PlatformCapabilities(dynamicColor = true, brightnessBoost = true, systemBack = true, supportsGpuSuperRes = createGpuSuperRes() != null),
         allFilesAccess = AndroidAllFilesAccess(activity.applicationContext),
         videoEncoder = { AndroidVideoEncoder() },
         visibleCamera = AndroidVisibleCamera(activity),
