@@ -160,6 +160,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
             Action("Log CSV", state.csvLogging, true) { state.toggleCsvLog() },
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
+        ) + (if (s.showSpots && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
             Action("Files", false, true, onClick = onOpenFiles),
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },

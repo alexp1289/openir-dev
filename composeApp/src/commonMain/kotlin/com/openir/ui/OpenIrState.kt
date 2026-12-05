@@ -73,6 +73,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val spotEmissivity: Double get() = customSpotEmissivity ?: settings.environment.emissivity
     fun placeCustomSpot(p: androidx.compose.ui.geometry.Offset) { customSpot = p; customSpotEmissivity = null }
     fun dismissCustomSpot() { customSpot = null; customSpotEmissivity = null; if (surfacePicker == SurfaceTarget.SPOT) surfacePicker = null }
+    /** Movable spot meters (max [com.openir.core.SpotSet.MAX]) in normalised displayed-frame space. */
+    var spots by mutableStateOf(com.openir.core.SpotSet())
+    /** Dragged region-of-interest box; null = none. */
+    var roi by mutableStateOf<com.openir.core.RoiBox?>(null)
+    val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || customSpot != null || customSpot2 != null
+    /** Removes every spot meter and the ROI box. */
+    fun clearAllMeasurements() { spots = com.openir.core.SpotSet(); roi = null; dismissCustomSpot(); dismissSpot2() }
     fun placeSpot2(p: androidx.compose.ui.geometry.Offset) { customSpot2 = p }
     fun dismissSpot2() { customSpot2 = null }
 
@@ -248,6 +255,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
         DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}")
         denoiser.reset(); spanInit = false; nucActive = false
+        spots = com.openir.core.SpotSet(); roi = null // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
             if (settings.userSpotX >= 0) setUserSpot(
@@ -452,7 +460,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
-    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) dismissCustomSpot() }
+    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         val all = com.openir.core.Palette.entries
