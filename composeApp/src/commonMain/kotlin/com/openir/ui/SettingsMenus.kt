@@ -29,7 +29,7 @@ private fun onOff(b: Boolean) = if (b) "on" else "off"
 
 /** One-line summary under the "Display & GPU" row. */
 fun displaySummary(s: AppSettings, effectiveSuperRes: SuperResMode, frameWidth: Int? = null, frameHeight: Int? = null): String =
-    "Super resolution ${superResSummary(effectiveSuperRes, frameWidth, frameHeight)} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
+    "Super resolution ${superResSummary(effectiveSuperRes, frameWidth, frameHeight)}${if (s.detailEnhancePercent > 0) " · DDE ${s.detailEnhancePercent}%" else ""} · ${s.palette.label}${if (s.invertPalette) " (inverted)" else ""} · Denoise ${s.denoise.label}"
 
 /** One-line summary under the "HUD & Overlays" row. */
 fun hudSummary(s: AppSettings): String =

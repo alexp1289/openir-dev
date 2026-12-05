@@ -9,6 +9,7 @@ import com.openir.core.RoiStats
 import com.openir.settings.AppSettings
 import com.openir.settings.SuperResMode
 import com.openir.ui.DDE_SUBTITLE
+import com.openir.ui.displaySummary
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -83,6 +84,13 @@ class DetailEnhanceTest {
         val before = readings()
         CpuDetailEnhancer().enhance(raw, w, h, lo, hi, 1f, IntArray(w * h)) // display-only copy
         assertEquals(before, readings()); assertContentEquals(copy, raw)
+    }
+
+    @Test fun summaryShowsDdeOnlyWhenActive() {
+        val s = AppSettings(MapSettings())
+        assertTrue(!displaySummary(s, SuperResMode.OFF).contains("DDE"))
+        s.setDetailEnhance(40)
+        assertTrue(displaySummary(s, SuperResMode.OFF).contains("DDE 40%"))
     }
 
     @Test fun subtitleMatchesTheSpec() {
