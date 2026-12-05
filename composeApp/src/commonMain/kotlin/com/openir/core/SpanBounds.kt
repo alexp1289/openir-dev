@@ -29,6 +29,16 @@ data class SpanBounds(val minC: Double, val maxC: Double) {
         fun parseNumber(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
     }
 
+    /**
+     * Moves one endpoint by [deltaC] (a temperature difference in Celsius; positive = warmer), leaving the other fixed.
+     * The moved bound stops [minSpreadC] short of the other one, so the span can never invert or collapse.
+     */
+    fun dragged(maxEnd: Boolean, deltaC: Double, minSpreadC: Double = MIN_SPREAD_C): SpanBounds {
+        if (!deltaC.isFinite()) return this
+        return if (maxEnd) SpanBounds(minC, maxOf(maxC + deltaC, minC + minSpreadC))
+        else SpanBounds(minOf(minC + deltaC, maxC - minSpreadC), maxC)
+    }
+
     /** Bounds as text in [unit] (no symbol), for pre-filling the dialog fields. */
     fun minText(unit: TempUnit, decimals: Int = 1) = unit.format(minC, decimals, withSymbol = false)
     fun maxText(unit: TempUnit, decimals: Int = 1) = unit.format(maxC, decimals, withSymbol = false)

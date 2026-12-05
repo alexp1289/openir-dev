@@ -431,6 +431,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun currentSpanBounds(): SpanBounds =
         if (settings.spanManual) SpanBounds(settings.spanMinC, settings.spanMaxC) else SpanBounds(celsius(spanLo), celsius(spanHi))
 
+    /**
+     * Drags one colour-bar endpoint by [deltaC] (difference, Celsius). Dragging in Auto or frozen mode first adopts the
+     * current span, then engages the manual lock; the other endpoint stays put. Returns false if nothing could change.
+     */
+    fun dragSpanEndpoint(maxEnd: Boolean, deltaC: Double): Boolean =
+        applyManualSpan(currentSpanBounds().dragged(maxEnd, deltaC, com.openir.core.SpanBounds.minSpreadC(settings.unit)))
+
     /** Locks the span to exact Celsius bounds (validate with [SpanBounds.fromUnit] first). False when min >= max. */
     fun applyManualSpan(b: SpanBounds): Boolean {
         if (!(b.maxC > b.minC)) return false
