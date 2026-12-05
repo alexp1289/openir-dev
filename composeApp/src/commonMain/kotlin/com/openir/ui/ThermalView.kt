@@ -77,6 +77,12 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
                 val secondary = down.type == PointerType.Mouse && currentEvent.buttons.isSecondaryPressed
                 val primary = down.type != PointerType.Mouse || currentEvent.buttons.isPrimaryPressed
                 if (!secondary && !primary) return@awaitEachGesture
+                if (!settings.spot2Enabled) {
+                    val pl0 = planNow ?: return@awaitEachGesture
+                    if (!settings.showSpots && !secondary) return@awaitEachGesture
+                    measureGesture(down, secondary, pl0, state, density)
+                    return@awaitEachGesture
+                }
                 var ok = true
                 while (true) {
                     val ev = awaitPointerEvent()
@@ -133,6 +139,12 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
         pillHolder[0] = null
         val two = settings.spot2Enabled
+        if (settings.showSpots) {
+            state.spots.points.forEachIndexed { i, p ->
+                drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "${i + 1}")
+            }
+            state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer) }
+        }
         if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null)?.let { pillHolder[0] = it } }
         if (settings.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
             suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(settings.unit, d, settings.decimals) }) }

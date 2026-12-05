@@ -125,3 +125,27 @@ fun DrawScope.drawCustomSpot(
     drawText(layout, topLeft = Offset(bx + padX, by + padY))
     return Rect(Offset(bx, by), Size(bw, bh))
 }
+
+private val RoiColor = Color(0xFFFFD54F)
+
+/** Draws the ROI rectangle with a Min / Max / Avg / ΔT readout, measured on the native matrix. */
+fun DrawScope.drawRoi(a: FrameAnalysis, box: com.openir.core.RoiBox, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, measurer: TextMeasurer) {
+    val tl = Offset(dst.left + box.left * dst.width, dst.top + box.top * dst.height)
+    val sz = Size((box.right - box.left) * dst.width, (box.bottom - box.top) * dst.height)
+    drawRect(Color.Black, tl, sz, style = Stroke(4f * style.px))
+    drawRect(RoiColor, tl, sz, style = Stroke(2f * style.px))
+    val st = com.openir.core.RoiStats.measure(a.frame.raw, a.frame.profile.width, a.frame.profile.height, box, celsius)
+    val d = style.decimals
+    val text = "Min ${st.minText(style.unit, d)}\nMax ${st.maxText(style.unit, d)}\nAvg ${st.avgText(style.unit, d)}\nΔT ${st.deltaText(style.unit, d)}"
+    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((12f * style.px / density) * fontScale).sp))
+    val padX = 5f * style.px; val padY = 3f * style.px
+    val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
+    val labelRight = minOf(dst.right, size.width - style.rightReserve)
+    var by = tl.y + sz.height + 3f * style.px                       // below the box,
+    if (by + bh > dst.bottom) by = (tl.y - bh - 3f * style.px)      // else above it,
+    if (by < dst.top) by = tl.y + 3f * style.px                     // else inside it.
+    val bx = tl.x.coerceIn(dst.left, (labelRight - bw).coerceAtLeast(dst.left))
+    drawRoundRect(Color.Black.copy(alpha = 0.65f), Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px))
+    drawRoundRect(RoiColor, Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px), style = Stroke(1f * style.px))
+    drawText(layout, topLeft = Offset(bx + padX, by + padY))
+}
