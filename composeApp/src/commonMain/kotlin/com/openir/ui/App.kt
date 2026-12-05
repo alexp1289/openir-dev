@@ -223,14 +223,14 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
     AlertDialog(
         onDismissRequest = onSkip,
         shape = RoundedCornerShape(4.dp),
-        title = { Text("Save to /OpenIR?") },
+        title = { Text("OpenIR Storage Access") },
         text = {
-            Text("Allow All Files Access so OpenIR can create a plain /OpenIR folder in your internal storage " +
-                "(with Photos and Videos sub-folders). Nothing leaves your device. " +
-                                "If you tap Not now, the exact same OpenIR folder structure (photos, videos, logs and crash reports, and USB IR Camera Info) is created inside Downloads/OpenIR instead, and you can still pick any folder or SD card.")
+            Text("To save captures and logs directly in /OpenIR on your internal storage, allow All Files Access in settings. " +
+                "Your data never leaves your phone. " +
+                "If you skip this, OpenIR will use Downloads/OpenIR with the exact same folder layout instead.")
         },
         confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
-        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
+        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Skip for now") } },
     )
 }
 
