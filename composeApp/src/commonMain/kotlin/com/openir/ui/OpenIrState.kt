@@ -112,6 +112,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var recording by mutableStateOf<RecordingSession?>(null); private set
     var recordElapsedMs by mutableStateOf(0L); private set
     private var recordStarting = false
+    private var recordingCameraId: String? = null
+    /** Orientation the displayed / analysed frame was built with; differs from settings for up to one frame after a Rotate tap. */
+    private var frameOrientation: com.openir.core.Orientation? = null
+    /** True right after a Rotate / mirror change, until the next frame arrives in the new orientation. Captures wait so files never save sideways. */
+    val orientationStale: Boolean get() = frame != null && frameOrientation != settings.orientation
     private var overlayRenderer: ((FrameAnalysis, ImageBitmap) -> IntArray)? = null
 
     private var argb = IntArray(0)
@@ -131,6 +136,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         // Hardware-specific preferences (flip, gain, emissivity / environment) follow whichever camera model is active.
         scope.launch {
             camera.status.collect { st ->
+                // Unplug / swap / fall back to Demo or Idle: finalise the MP4 now so it is playable instead of left half-written.
+                if (shouldStopRecording(recordingCameraId, st.profile?.id) && st !is com.openir.device.CameraStatus.Starting) {
+                    stopRecording(); toast = "Recording saved: camera disconnected"
+                }
                 val p = st.profile ?: return@collect
                 if (p.id != settings.activeCameraId) {
                     settings.activateCamera(p.id, p.isSimulated)
@@ -179,6 +188,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         // Orientation (rotate / mirror) is applied once to the raw matrix: lossless, and every downstream consumer
         // (markers, snapshots, video, 3D, clicks) then agrees on orientation. A 90 / 270 turn swaps width and height.
         val o = settings.orientation
+        frameOrientation = o
         val raw = if (o.isIdentity) incoming else ThermalFrame(
             if (o.swapsAxes) orientedProfiles.getOrPut(incoming.profile.id) { incoming.profile.transposed() } else incoming.profile,
             incoming.gain, o.apply(incoming.raw, incoming.profile.width, incoming.profile.height), incoming.serial,
@@ -252,6 +262,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (recording != null || recordStarting) return
         val factory = services.videoEncoder ?: run { toast = "Video recording is not available on this device"; return }
         val f = rawFrame ?: run { toast = "No frame yet"; return }
+        if (orientationStale) { toast = "Orientation just changed, try again"; return }
         recordStarting = true
         scope.launch {
             try {
@@ -274,13 +285,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 recordElapsedMs = 0
                 recordingFileName = "$name.mp4"
                 recording = RecordingSession(enc, video, rad, prof.width, prof.height, up, scope)
+                recordingCameraId = prof.id
             } finally { recordStarting = false }
         }
     }
 
     fun stopRecording() {
         val r = recording ?: return
-        recording = null; overlayRenderer = null
+        recording = null; overlayRenderer = null; recordingCameraId = null
         val saved = recordingFileName
         scope.launch {
             toast = r.finish()

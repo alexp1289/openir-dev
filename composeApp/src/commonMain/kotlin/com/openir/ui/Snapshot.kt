@@ -35,6 +35,7 @@ fun timestampName(): String {
 /** Renders the current view to a PNG (optionally with overlays + scale bar) and saves it. */
 suspend fun capturePhoto(state: OpenIrState, measurer: TextMeasurer, density: Density): SaveResult {
     val a = state.analysis ?: return SaveResult.Failed("No frame yet")
+    if (state.orientationStale) return SaveResult.Failed("Orientation just changed, try again")
     val img = state.image ?: return SaveResult.Failed("No frame yet")
     val s = state.settings
     val w = a.frame.profile.width * SNAP_SCALE; val h = a.frame.profile.height * SNAP_SCALE

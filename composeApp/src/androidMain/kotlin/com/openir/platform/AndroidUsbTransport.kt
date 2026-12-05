@@ -14,6 +14,7 @@ import android.hardware.usb.UsbManager
 import androidx.core.content.ContextCompat
 import com.openir.device.UsbConnection
 import com.openir.device.UsbDeviceDescriptor
+import com.openir.device.UsbHotplug
 import com.openir.device.UsbTransport
 import com.openir.diag.DiagnosticLogger
 import com.openir.diag.LogMeta
@@ -27,6 +28,24 @@ private fun vidPid(d: UsbDevice) = "VID 0x${d.vendorId.toString(16).padStart(4, 
 /** Native Android USB host transport (UsbManager / UsbDeviceConnection). */
 class AndroidUsbTransport(private val context: Context) : UsbTransport {
     private val manager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+
+    private val events = kotlinx.coroutines.flow.MutableSharedFlow<UsbHotplug>(extraBufferCapacity = 8)
+    override val hotplug: kotlinx.coroutines.flow.Flow<UsbHotplug> = events
+    private val openConnections = java.util.concurrent.CopyOnWriteArrayList<AndroidUsbConnection>()
+
+    init {
+        // Plug / unplug while OpenIR is open. (The manifest deliberately has no USB_DEVICE_ATTACHED launch filter.)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val dev = i.getParcelableExtraCompat<UsbDevice>(UsbManager.EXTRA_DEVICE) ?: return
+                val attached = i.action == UsbManager.ACTION_USB_DEVICE_ATTACHED
+                if (!attached) openConnections.filter { it.matches(dev) }.forEach { runCatching { it.close() } } // tears the transfers down; unblocks the read
+                events.tryEmit(UsbHotplug(attached, dev.vendorId, dev.productId))
+            }
+        }
+        val filter = IntentFilter().apply { addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED); addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+    }
 
     override fun listDevices(): List<UsbDeviceDescriptor> =
         manager.deviceList.values.map { d ->
@@ -62,7 +81,7 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
         if (conn == null) { OpenIrLogger.e("USB", "openDevice returned null for $id", meta); return null }
         OpenIrLogger.i("USB", "Opened $id, ${dev.interfaceCount} interface descriptor(s)", meta)
         logDescriptors(dev)
-        return AndroidUsbConnection(dev, conn)
+        return AndroidUsbConnection(dev, conn) { openConnections -= it }.also { openConnections += it }
     }
 
     private fun logDescriptors(dev: UsbDevice) {
@@ -100,8 +119,14 @@ class AndroidUsbTransport(private val context: Context) : UsbTransport {
     } ?: false
 }
 
-private class AndroidUsbConnection(private val dev: UsbDevice, private val conn: UsbDeviceConnection) : UsbConnection {
+@Suppress("DEPRECATION")
+private inline fun <reified T : android.os.Parcelable> Intent.getParcelableExtraCompat(name: String): T? =
+    if (android.os.Build.VERSION.SDK_INT >= 33) getParcelableExtra(name, T::class.java) else getParcelableExtra(name) as? T
+
+private class AndroidUsbConnection(private val dev: UsbDevice, private val conn: UsbDeviceConnection, private val onClosed: (AndroidUsbConnection) -> Unit) : UsbConnection {
     private val claimed = mutableListOf<UsbInterface>()
+    @Volatile private var closed = false
+    fun matches(d: UsbDevice) = d.deviceName == dev.deviceName
 
     private fun findInterface(id: Int, alt: Int): UsbInterface? =
         (0 until dev.interfaceCount).map { dev.getInterface(it) }.firstOrNull { it.id == id && it.alternateSetting == alt }
@@ -136,6 +161,7 @@ private class AndroidUsbConnection(private val dev: UsbDevice, private val conn:
         }
 
     override fun bulkRead(endpoint: Int, buffer: ByteArray, length: Int, timeoutMs: Int): Int {
+        if (closed) return -1 // unplugged / closed: a hard error (not TIMEOUT) so the driver stops and the stream unwinds
         val ep = findEndpoint(endpoint) ?: return -1
         val n = conn.bulkTransfer(ep, buffer, length, timeoutMs)
         return if (n < 0) UsbConnection.TIMEOUT else n // Android reports timeouts and errors alike as -1
@@ -143,7 +169,9 @@ private class AndroidUsbConnection(private val dev: UsbDevice, private val conn:
 
     override fun clearHalt(endpoint: Int) {}
 
-    override fun close() {
+    @Synchronized override fun close() {
+        if (closed) return
+        closed = true; onClosed(this)
         DiagnosticLogger.i("USB", "Closing connection")
         claimed.forEach { runCatching { conn.releaseInterface(it) } }
         conn.close()
