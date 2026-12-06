@@ -18,6 +18,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private class GainRead(val at: Long, val source: String, val raw: Int?)
     private class ShutterPoll(val at: Long, val raw: Int?, val state: ShutterState?, val source: String)
     private class StatusEvent(val at: Long, val command: String, val busyRetries: Int, val finalStatus: Int?, val outcome: String)
+    /** One command transaction exactly as it went over the wire: the 18-byte packet, the status bytes polled after it and the answer. */
+    private class Wire(val at: Long, val name: String, val packet: ByteArray, val sendStatus: List<Int>, val response: ByteArray?, val responseResult: Int, val responseStatus: List<Int>)
     private class Cycle(val reason: String) {
         var preShutterAt: Long? = null; var startedAt = 0L; var closedAt: Long? = null; var reopenedAt: Long? = null
         var endedAt: Long? = null; var endReason: String? = null; var heldFrames = 0
@@ -31,6 +33,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var shutterPollCount = 0
     private val statusEvents = ArrayList<StatusEvent>()
     private var busyRetries = 0; private var busyTimeouts = 0; private var rejected = 0; private var unreadable = 0
+    private val firstWire = LinkedHashMap<String, Wire>()
+    private val lastWire = ArrayList<Wire>()
     private val cycles = ArrayList<Cycle>()
     private var open: Cycle? = null
     private var pendingPreShutterAt: Long? = null
@@ -60,10 +64,21 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         }
     }
 
+    /**
+     * One command transaction: [packet] (18 bytes), the status bytes read after sending it, and for reads the [response] with its
+     * transfer result ([responseResult], -1 when none) and the status bytes read after it. The first transaction of every command
+     * is kept for good; the most recent ones are kept in a ring.
+     */
+    fun onWire(name: String, packet: ByteArray, sendStatus: List<Int>, response: ByteArray?, responseResult: Int, responseStatus: List<Int>) = lock.withLock {
+        val w = Wire(now(), name, packet.copyOf(), sendStatus, response?.copyOf(), responseResult, responseStatus)
+        if (firstWire.size < MAX_WIRE_COMMANDS) firstWire.putIfAbsent(name, w)
+        lastWire.add(w); capList(lastWire, MAX_WIRE_RECENT)
+    }
+
     /** One finished status wait: [busy] polls returned "busy" before [finalStatus] (the raw status byte, null when unreadable). */
     fun onStatus(command: String, busy: Int, finalStatus: Int?, outcome: String) = lock.withLock {
         busyRetries += busy
-        when (outcome) { "busy-timeout" -> busyTimeouts++; "rejected" -> rejected++; "unreadable" -> unreadable++ }
+        when (outcome) { "busy-timeout" -> busyTimeouts++; "error-status" -> rejected++; "unreadable" -> unreadable++ }
         if (busy > 0 || outcome != "done") { statusEvents.add(StatusEvent(now(), command, busy, finalStatus, outcome)); capList(statusEvents, MAX_STATUS_EVENTS) }
     }
 
@@ -126,12 +141,26 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
                 (if (end == null) "still running" else "ended after ${end - c.startedAt} ms (${c.endReason})") + "; ${c.heldFrames} frames held"
         }
         out += ""
-        out += "-- 4. Command status polls (0xC1/0x22: 0 done, 1 busy, 2/3 error) --"
-        out += "Busy retries: $busyRetries; busy time-outs: $busyTimeouts; rejected (status 2/3): $rejected; status unreadable: $unreadable"
+        out += "-- 4. Command status polls (0xC1/0x22: 1 busy, 2 = answer ready / 3 = complete are success, anything else = not accepted) --"
+        out += "Busy retries: $busyRetries; busy time-outs: $busyTimeouts; unexpected status (not 1/2/3): $rejected; status unreadable: $unreadable"
         if (statusEvents.isEmpty()) out += "  (no busy retry or error status this session)"
         for (e in statusEvents) out += "  +${fmtMs(e.at)} ${e.command}: ${e.outcome}, ${e.busyRetries} busy retries" + (e.finalStatus?.let { ", final status byte 0x${hex2(it)}" } ?: "")
+        out += ""
+        out += "-- 5. Wire trace: 18-byte command packets (control OUT 0x41/0x20) and raw status / answer bytes (0xC1/0x22, 0xC1/0x21) --"
+        out += "First transaction of each command, then the most recent ones. Packet byte 0..1 type, 2 param, 4..5 argument, 12..13 answer length, 16..17 CRC."
+        out += "First of each command:"
+        if (firstWire.isEmpty()) out += "  (none)"
+        for (w in firstWire.values) out += wireLine(w)
+        out += "Most recent ${lastWire.size}:"
+        for (w in lastWire) out += wireLine(w)
         out
     }
+
+    private fun wireLine(w: Wire): String =
+        "  +${fmtMs(w.at)} ${w.name} TX ${hex(w.packet, w.packet.size)} | status after send: ${statusText(w.sendStatus)}" +
+            (w.response?.let { r -> " | answer (transfer=${w.responseResult}, ${r.size} B${if (r.size > WIRE_ANSWER_BYTES) ", first $WIRE_ANSWER_BYTES shown" else ""}): ${hex(r, minOf(r.size, WIRE_ANSWER_BYTES))} | status after answer: ${statusText(w.responseStatus)}" } ?: "")
+
+    private fun statusText(s: List<Int>) = if (s.isEmpty()) "(none read)" else s.joinToString(" ") { hex2(it) }
 
     private fun fieldBytes(s: ByteArray): List<String> = listOf(
         "  FFC countdown [byte ${ThermalMasterInfoLine.FFC_COUNTDOWN}..${ThermalMasterInfoLine.FFC_COUNTDOWN + 1}] = ${hexAt(s, ThermalMasterInfoLine.FFC_COUNTDOWN, 2)}",
@@ -156,6 +185,9 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         const val MAX_SHUTTER_POLLS = 40
         const val MAX_STATUS_EVENTS = 50
         const val MAX_CYCLES = 30
+        const val MAX_WIRE_COMMANDS = 40
+        const val MAX_WIRE_RECENT = 30
+        const val WIRE_ANSWER_BYTES = 32
         /** How much of the info line is kept: through the last decoded flag (byte 138) with room around it. */
         const val SLICE_BYTES = 160
         const val HEADING = "[P3-HARDWARE-VERIFY]"

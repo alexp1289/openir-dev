@@ -25,9 +25,12 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var autoShutterCycle = true
     /** Next shutter-state answers (1 open, 0 closed); when empty the camera answers [shutterOpen]. */
     val shutterScript = ArrayDeque<Int>()
-    /** Status bytes returned by the next status reads (e.g. 1,1,1 = busy three times); when empty the status is 0 (done). */
+    /**
+     * Status bytes returned by the next status reads (e.g. 1,1,1 = busy three times); when empty the status follows the real P3: a read
+     * command reports 2 ("answer ready") after it was sent and 3 once the answer was fetched, a write reports 3.
+     */
     val statusScript = ArrayDeque<Int>()
-    /** Commands (type shl 8 or param) whose status is "rejected" (2). */
+    /** Commands (type shl 8 or param) the camera does not accept: their status reads 0 instead of 2 / 3. */
     val rejected = mutableSetOf<Int>()
     var counterBigEndian = false
     var frozenCounter = false
@@ -47,7 +50,8 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     private val queue = ArrayDeque<ByteArray>()
     private var frameIndex = 0
     private var lastCommand = ByteArray(P.COMMAND_SIZE)
-    private var nextStatusRejected = false
+    private var commandRejected = false
+    private var nextStatus = 3
 
     /** The next bulk read returns a short 12-byte chunk first, like the partial duplicate the camera emits after a shutter move. */
     fun injectPartialFrame() { queue.addFirst(ByteArray(P.MARKER_SIZE)) }
@@ -61,16 +65,18 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
         when {
             requestType == P.REQ_TYPE_OUT_INTERFACE && request == P.REQ_SEND_COMMAND && data != null -> {
                 lastCommand = data.copyOf(length); sentCommands += lastCommand
-                nextStatusRejected = ((type() shl 8) or u8(2)) in rejected
+                commandRejected = ((type() shl 8) or u8(2)) in rejected
+                nextStatus = if (commandRejected) 0 else if (u8(2) and 0x80 != 0) 2 else 3
                 apply()
             }
             requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_STATUS && data != null -> {
                 statusReads++
-                data[0] = (if (nextStatusRejected) 2 else (statusScript.removeFirstOrNull() ?: 0)).toByte()
-                nextStatusRejected = false
+                data[0] = (statusScript.removeFirstOrNull() ?: nextStatus).toByte()
                 return 1
             }
-            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_RESPONSE && data != null -> { respond().copyInto(data, 0, 0, minOf(length, data.size)); return length }
+            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_RESPONSE && data != null -> {
+                respond().copyInto(data, 0, 0, minOf(length, data.size)); nextStatus = if (commandRejected) 0 else 3; return length
+            }
         }
         return maxOf(length, 0)
     }

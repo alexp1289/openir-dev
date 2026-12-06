@@ -63,12 +63,14 @@ object ThermalMasterProtocol {
     const val SHUTTER_CLOSED = 0
     const val SHUTTER_OPEN = 1
 
-    // Command status byte (control request 0xC1 / REQ_READ_STATUS): bits 0-1
-    const val STATUS_MASK = 0x03
-    const val STATUS_DONE = 0
-    const val STATUS_BUSY = 1             // 2 and 3 are command errors
+    // Command status byte (control request 0xC1 / REQ_READ_STATUS), read as the whole byte. Confirmed from the vendor library's own
+    // check and from a real P3: 1 = busy (poll again after 1 ms), 2 and 3 = success. A read command reports 2 ("answer ready")
+    // after it was sent and 3 once the answer was fetched; a write reports 3. Anything else (0, 0xFF) = the command was not accepted.
+    const val STATUS_BUSY = 1
+    const val STATUS_DATA_READY = 2
+    const val STATUS_COMPLETE = 3
     const val STATUS_RETRY_DELAY_MS = 1L
-    const val STATUS_MAX_BUSY_POLLS = 1_000
+    const val STATUS_MAX_BUSY_POLLS = 200
 
     /** Device temperature register is reported in hundredths of a degree. */
     const val DEVICE_TEMP_DIVISOR = 100.0

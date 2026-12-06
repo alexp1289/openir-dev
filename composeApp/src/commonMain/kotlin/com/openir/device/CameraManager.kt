@@ -277,7 +277,13 @@ class CameraManager(
         try {
             // Descriptor strings are read before the driver starts the stream, so they can never interleave with bulk reads.
             val usbId = withContext(Dispatchers.IO) { runCatching { conn.identity() }.getOrDefault(UsbIdentity()) }
-            withContext(Dispatchers.IO) { d.open(); if (d.capabilities.gainSwitching) d.setGain(requestedGain) }
+            withContext(Dispatchers.IO) {
+                d.open()
+                // A rejected / failed initial gain command must never stop the stream: video keeps working with the camera's own gain.
+                if (d.capabilities.gainSwitching) try { d.setGain(requestedGain) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { OpenIrLogger.w(driverId, "Initial gain command failed (${e.message}); streaming with the camera's current gain", meta, e) }
+            }
             driver = d; retainedDiagnostics = emptyList()
             _details.value = d.describe(CameraConnectionState.STREAMING).withUsbIdentity(usbId)
             _status.value = CameraStatus.Live(profile)

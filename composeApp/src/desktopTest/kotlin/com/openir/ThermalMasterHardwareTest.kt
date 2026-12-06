@@ -80,34 +80,51 @@ class ThermalMasterHardwareTest {
         assertEquals(0, fake.gain)
     }
 
-    @Test fun rejectedCommandIsLoggedAsErrorAndFailsTheCall() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
-        fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_GAIN
-        assertFailsWith<UsbIoException> { d.setGain(GainMode.LOW) }
-        assertTrue(logs(LogLevel.ERROR).any { it.contains("rejected") && it.contains("0x012f") }, "status 2 / 3 is logged through OpenIrLogger")
+    @Test fun realP3StatusCodesTwoAndThreeAreSuccessAndNeverWarn() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW); d.triggerShutter(); d.readTelemetry()
+        assertTrue(logs(LogLevel.WARN).isEmpty() && logs(LogLevel.ERROR).isEmpty(), "status 2 (answer ready) and 3 (complete) are normal: ${logs(LogLevel.WARN)}")
+        assertEquals("00.00.02.21", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "identity reads answered with status 2 / 3 are used")
+        assertNotNull(d.readTelemetry())
+        Unit
     }
 
-    @Test fun statusAbove1IsAnErrorForBothErrorCodes() = runBlocking {
-        for (code in listOf(2, 3)) {
+    @Test fun anUnacceptedGainCommandIsWarnedAboutButNeverFailsStartup() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_GAIN; val d = driver(fake); d.open()
+        d.setGain(GainMode.LOW) // must not throw: video must keep working
+        assertTrue(logs(LogLevel.WARN).any { it.contains("unexpected status 0x00") && it.contains("0x012f/0x41") }, logs(LogLevel.WARN).toString())
+        assertTrue(logs(LogLevel.ERROR).isEmpty(), "no error report for a command the camera did not confirm")
+        assertNotNull(d.stepUntilFrame())
+        Unit
+    }
+
+    @Test fun unexpectedStatusBytesAreWarnedAndTolerated() = runBlocking {
+        for (code in listOf(0, 0xFF)) {
             OpenIrLogger.resetForTest()
             val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
             fake.statusScript.addFirst(code)
-            assertFailsWith<UsbIoException> { d.triggerShutter() }
-            assertTrue(logs(LogLevel.ERROR).any { it.contains("status $code") }, "status $code")
+            d.triggerShutter()
+            assertTrue(logs(LogLevel.WARN).any { it.contains("unexpected status 0x" + code.toString(16).padStart(2, '0')) }, "status $code")
         }
     }
 
-    @Test fun cameraStuckBusyTimesOutAndWarns() = runBlocking {
+    @Test fun anUnconfirmedAnswerIsNeverTakenForAReading() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_READ; val d = driver(fake); d.open()
+        assertNull(d.describe(CameraConnectionState.STREAMING).extras.toMap()["Gain at connect"], "all-zero answer to an unconfirmed read must not become LOW gain")
+        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain)
+    }
+
+    @Test fun cameraStuckBusyTimesOutAndWarnsButTheCommandStillGoesThrough() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         repeat(P.STATUS_MAX_BUSY_POLLS + 5) { fake.statusScript.add(1) }
-        assertFailsWith<UsbIoException> { d.triggerShutter() }
-        assertTrue(logs(LogLevel.WARN).any { it.contains("still busy") })
+        d.triggerShutter()
+        assertEquals(1, fake.shutterTriggers)
+        assertTrue(logs(LogLevel.WARN).any { it.contains("still reports busy") })
     }
 
     @Test fun p1KeepsTheLegacyStatusBehaviour() = runBlocking {
         assertFalse(ThermalMasterP1.profile.capabilities.telemetry); assertFalse(ThermalMasterP1.profile.capabilities.hardwareNucState)
         val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake)
-        fake.statusScript.addFirst(2)                  // would be an error for the P3, but the P1 never interpreted it
+        fake.statusScript.addFirst(0)                  // would be unexpected for the P3, but the P1 never interpreted it
         d.triggerShutter()
         assertEquals(1, fake.statusReads, "exactly one status read per command, result ignored")
         assertNull(d.readTelemetry())
@@ -327,14 +344,30 @@ class ThermalMasterHardwareTest {
         assertTrue(b.contains("reg 9 (Sensor ID): 64 B") && b.contains("\"SENSOR-9A\""), b)
     }
 
-    @Test fun nonTextAndRejectedRegistersAreShownHonestly() = runBlocking {
-        val fake = FakeThermalMaster(p3); fake.registers[0x07] = "\u0001\u0002"; fake.rejected += (P.CMD_READ_REGISTER shl 8) or P.PARAM_READ
+    @Test fun nonTextRegistersAreShownAsRawBytesWithNoDecodedText() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.registers[0x07] = "\u0001\u0002"
         val d = driver(fake); d.open()
         val b = d.block()
-        assertTrue(b.contains("(read failed / rejected)  |  (none)"), b)
-        fake.rejected.clear()
-        val d2 = driver(fake); d2.open()
-        assertTrue(d2.block().contains("reg 7 (Part number): 64 B  01 02") && d2.block().contains("(not printable text)"))
+        assertTrue(b.contains("reg 7 (Part number): 64 B  01 02") && b.contains("(not printable text)"), b)
+    }
+
+    @Test fun identityIsStillReadWhenTheCameraDoesNotConfirmTheCommand() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.rejected += (P.CMD_READ_REGISTER shl 8) or P.PARAM_READ
+        val d = driver(fake); d.open()
+        assertEquals("00.00.02.21", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "text answers validate themselves")
+        assertTrue(d.block().contains("status after send: 00"), d.block())
+    }
+
+    @Test fun wireTraceShowsTheExactPacketsAndStatusBytes() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW)
+        val b = d.block()
+        fun hex(a: ByteArray) = a.joinToString(" ") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        assertTrue(b.contains("-- 5. Wire trace"), b)
+        val first = b.lines().first { it.contains("0x0101/0x81 TX ${hex(P.readRegister(1, 30))}") }
+        assertTrue(first.contains("status after send: 02") && first.contains("status after answer: 03") && first.contains("answer (transfer=30, 30 B)"), first)
+        val set = b.lines().first { it.contains("0x012f/0x41 TX ${hex(P.setGain(false))}") }
+        assertTrue(set.contains("status after send: 03") && !set.contains("answer"), "a write has no answer\n$set")
+        assertEquals(18, P.readRegister(1, 30).size)
     }
 
     @Test fun telemetryIsShownRawAndScaledAfterAPoll() = runBlocking {
@@ -410,11 +443,11 @@ class ThermalMasterHardwareTest {
         fake.statusScript.addAll(listOf(1, 1, 1))
         d.setGain(GainMode.LOW)
         fake.rejected += (P.CMD_SHUTTER shl 8) or P.PARAM_SHUTTER
-        assertFailsWith<UsbIoException> { d.triggerShutter() }
+        d.triggerShutter()
         val b = d.block()
-        assertTrue(b.contains("Busy retries: 3; busy time-outs: 0; rejected (status 2/3): 1"), b)
-        assertTrue(b.contains("0x012f/0x41: done, 3 busy retries, final status byte 0x00"), b)
-        assertTrue(b.contains("0x0136/0x43: rejected, 0 busy retries, final status byte 0x02"), b)
+        assertTrue(b.contains("Busy retries: 3; busy time-outs: 0; unexpected status (not 1/2/3): 1"), b)
+        assertTrue(b.contains("0x012f/0x41: done, 3 busy retries, final status byte 0x03"), b)
+        assertTrue(b.contains("0x0136/0x43: error-status, 0 busy retries, final status byte 0x00"), b)
     }
 
     @Test fun exportingTheBlockSendsNoUsbCommand() = runBlocking {

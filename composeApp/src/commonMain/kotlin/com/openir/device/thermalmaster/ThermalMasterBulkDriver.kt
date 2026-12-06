@@ -10,18 +10,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.TimeSource
 
-/** Outcome of waiting for a command's status byte. */
-internal enum class CommandStatus {
-    DONE,
-    /** The status could not be read (transfer failed); the command is treated as sent, as before status polling existed. */
-    UNVERIFIED,
-    /** Still busy after [P.STATUS_MAX_BUSY_POLLS] polls. */
-    BUSY_TIMEOUT,
-    /** The camera rejected the command (status bits 2 or 3). */
-    ERROR;
-
-    val ok: Boolean get() = this == DONE || this == UNVERIFIED
-}
+/**
+ * What the camera's status byte said about a command: [DONE] = 2 or 3 (success), [BUSY_TIMEOUT] = still 1 after the poll limit,
+ * [ERROR] = any other value (0, 0xFF: the command was not accepted), [UNVERIFIED] = the status could not be read at all.
+ * Never fatal: a command that was not confirmed is logged and recorded, and the camera keeps streaming, because a control command
+ * must never be able to take video away. Only confirmed answers are trusted for gain, shutter and telemetry values.
+ */
+internal enum class CommandStatus { DONE, UNVERIFIED, BUSY_TIMEOUT, ERROR }
 
 /**
  * Shared bulk-stream engine for Thermal Master cameras that speak the raw radiometric bulk protocol (P3, P1).
@@ -69,14 +64,26 @@ internal abstract class ThermalMasterBulkDriver(
 
     override val nucPhase: NucPhase get() = tracker.phase
 
+    /** Raw status bytes seen while waiting for the latest command (callers hold [commandLock]). */
+    private val statusBytes = ArrayList<Int>()
+    /** Commands whose non-zero status has already been warned about once (later ones stay at debug level). */
+    private val warnedStatus = HashSet<String>()
+
     // ---- command / status / response helpers (callers hold [commandLock]) ----
-    private suspend fun sendLocked(cmd: ByteArray): CommandStatus {
-        check(connection.controlTransfer(P.REQ_TYPE_OUT_INTERFACE, P.REQ_SEND_COMMAND, 0, P.INTERFACE_CONTROL, cmd, cmd.size, 1000) >= 0) { "command write failed" }
-        return awaitStatus(cmd)
+    private suspend fun sendLocked(cmd: ByteArray, record: Boolean = true): CommandStatus {
+        val n = connection.controlTransfer(P.REQ_TYPE_OUT_INTERFACE, P.REQ_SEND_COMMAND, 0, P.INTERFACE_CONTROL, cmd, cmd.size, 1000)
+        check(n >= 0) { "command write failed" }
+        val status = awaitStatus(cmd)
+        if (record && diagnosticsEnabled) diag.onWire(cmdName(cmd), cmd, statusBytes.toList(), null, -1, emptyList())
+        return status
     }
 
-    /** Reads the status byte. With [ThermalMasterFeatures.statusPolling]: waits while busy (1 ms steps) and reports rejections. */
+    /**
+     * Reads the status byte after a command, as the vendor library does: 1 = busy (wait 1 ms, poll again, bounded), 2 or 3 = success,
+     * anything else = not accepted. The outcome is logged (a warning the first time per command) and recorded, never thrown.
+     */
     private suspend fun awaitStatus(cmd: ByteArray): CommandStatus {
+        statusBytes.clear()
         val buf = ByteArray(1)
         if (!features.statusPolling) { connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, buf, 1, 1000); return CommandStatus.UNVERIFIED }
         var polls = 0
@@ -85,45 +92,57 @@ internal abstract class ThermalMasterBulkDriver(
             buf[0] = 0
             val n = connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, buf, 1, 1000)
             if (n < 1) {
-                OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.read", "Command status could not be read (transfer returned $n)", meta())
+                OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.read", "Command status could not be read (transfer returned $n); continuing", meta())
                 if (diagnosticsEnabled) diag.onStatus(name, polls, null, "unreadable")
                 return CommandStatus.UNVERIFIED
             }
-            when (val code = buf[0].toInt() and P.STATUS_MASK) {
-                P.STATUS_DONE -> { if (diagnosticsEnabled && polls > 0) diag.onStatus(name, polls, buf[0].toInt() and 0xFF, "done"); return CommandStatus.DONE }
+            val raw = buf[0].toInt() and 0xFF
+            if (statusBytes.size < MAX_STATUS_BYTES) statusBytes.add(raw)
+            when (raw) {
+                P.STATUS_DATA_READY, P.STATUS_COMPLETE -> { if (diagnosticsEnabled && polls > 0) diag.onStatus(name, polls, raw, "done"); return CommandStatus.DONE }
                 P.STATUS_BUSY -> {
                     if (++polls >= P.STATUS_MAX_BUSY_POLLS) {
-                        OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.busy", "Camera still busy after $polls status polls for command ${cmdName(cmd)}", meta())
-                        if (diagnosticsEnabled) diag.onStatus(name, polls, buf[0].toInt() and 0xFF, "busy-timeout")
+                        OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.busy", "Camera still reports busy after $polls status polls for command $name; continuing", meta())
+                        if (diagnosticsEnabled) diag.onStatus(name, polls, raw, "busy-timeout")
                         return CommandStatus.BUSY_TIMEOUT
                     }
                     sleep(P.STATUS_RETRY_DELAY_MS)
                 }
                 else -> {
-                    OpenIrLogger.throttled(LogLevel.ERROR, TAG, "$TAG.status.error.${cmdName(cmd)}", "Camera rejected command ${cmdName(cmd)} (status $code)", meta())
-                    if (diagnosticsEnabled) diag.onStatus(name, polls, buf[0].toInt() and 0xFF, "rejected")
+                    val msg = "Command $name returned unexpected status 0x${raw.hex2()} (success is 0x02 / 0x03); continuing, its answer is not trusted"
+                    if (warnedStatus.add(name)) OpenIrLogger.w(TAG, msg, meta()) else OpenIrLogger.throttled(LogLevel.DEBUG, TAG, "$TAG.status.$name", msg, meta())
+                    if (diagnosticsEnabled) diag.onStatus(name, polls, raw, "error-status")
                     return CommandStatus.ERROR
                 }
             }
         }
     }
 
-    /** Writes [cmd], then returns its [length]-byte answer, or null when the camera rejected the command (never null without status polling). */
-    private suspend fun readLocked(cmd: ByteArray, length: Int): ByteArray? {
-        if (!sendLocked(cmd).ok) return null
+    /**
+     * Writes [cmd], then returns the camera's [length]-byte answer, or null when it could not be fetched. With [requireConfirmed]
+     * (the default) the answer is also null when the camera did not confirm the command with status 2 then 3, so a value that was
+     * never really answered (all zeros) can never be taken for a reading; identity text is validated by its content instead.
+     */
+    private suspend fun readLocked(cmd: ByteArray, length: Int, requireConfirmed: Boolean = true): ByteArray? {
+        val sent = sendLocked(cmd, record = false)
+        val sendStatus = statusBytes.toList()
         val out = ByteArray(length)
-        connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_RESPONSE, 0, P.INTERFACE_CONTROL, out, length, 1000)
-        return if (awaitStatus(cmd).ok) out else null
+        val n = connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_RESPONSE, 0, P.INTERFACE_CONTROL, out, length, 1000)
+        val fetched = awaitStatus(cmd)
+        if (diagnosticsEnabled) diag.onWire(cmdName(cmd), cmd, sendStatus, out, n, statusBytes.toList())
+        if (n < 1) { OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.response.${cmdName(cmd)}", "No answer to command ${cmdName(cmd)} (transfer returned $n, send status was $sent)", meta()); return null }
+        val confirmed = !features.statusPolling || (sent == CommandStatus.DONE && fetched == CommandStatus.DONE)
+        return if (confirmed || !requireConfirmed) out else null
     }
     private suspend fun send(cmd: ByteArray): CommandStatus = commandLock.withLock { sendLocked(cmd) }
-    private suspend fun read(cmd: ByteArray, length: Int): ByteArray? = commandLock.withLock { readLocked(cmd, length) }
+    private suspend fun read(cmd: ByteArray, length: Int, requireConfirmed: Boolean = true): ByteArray? = commandLock.withLock { readLocked(cmd, length, requireConfirmed) }
 
     private fun cmdName(cmd: ByteArray) = "0x" + "%02x%02x".format(cmd[0].toInt() and 0xFF, cmd[1].toInt() and 0xFF) + "/0x" + "%02x".format(cmd[2].toInt() and 0xFF)
     private fun Int.hex2() = toString(16).padStart(2, '0')
 
     /** Reads an identity register, records its raw bytes and decoded text for the export, and returns the text (null when absent / non-text). */
     private suspend fun readIdentity(reg: Int, length: Int, label: String): String? {
-        val raw = runCatching { read(P.readRegister(reg, length), length) }.getOrNull()
+        val raw = runCatching { read(P.readRegister(reg, length), length, requireConfirmed = false) }.getOrNull()
         val text = raw?.let { printable(it) }
         if (diagnosticsEnabled) diag.onRegister(reg, label, raw, text)
         return text
@@ -292,7 +311,7 @@ internal abstract class ThermalMasterBulkDriver(
         commandLock.withLock {
             var attempt = 0
             while (true) {
-                if (!sendLocked(P.setGain(gain == GainMode.HIGH)).ok) throw UsbIoException("Camera rejected the gain command ($gain)")
+                sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
                 val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
                 if (reported == null) { this.gain = gain; info("Gain set to $gain (read-back unavailable)"); break }
                 if (reported == gain) { this.gain = gain; info("Gain set to $gain (verified by read-back)"); break }
@@ -307,7 +326,7 @@ internal abstract class ThermalMasterBulkDriver(
     }
 
     override suspend fun triggerShutter() {
-        if (!send(P.shutter()).ok) throw UsbIoException("Camera rejected the shutter command")
+        send(P.shutter())
         if (features.hardwareNuc) tracker.requestUserCycle()
         info("NUC shutter command sent")
     }
@@ -325,6 +344,7 @@ internal abstract class ThermalMasterBulkDriver(
 
     companion object {
         private const val TAG = "thermalmaster"
+        private const val MAX_STATUS_BYTES = 8
         private fun defaultClock(): () -> Long { val start = TimeSource.Monotonic.markNow(); return { start.elapsedNow().inWholeMilliseconds } }
         private fun u16le(b: ByteArray) = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8)
         /** Hundredths of a degree; a value above 200 deg C can only be hundredths of a kelvin, so it is converted. */
