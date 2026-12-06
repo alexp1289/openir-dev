@@ -21,7 +21,9 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var ignoreGainSet = false
     var deviceTempRaw = 2750           // hundredths of a degree
     var vtempRaw = 3100
-    var fpcRaw = 4100
+    /** A real P3 answers every realtime-status request with the VTEMP value (it has no separate FPC read). */
+    /** VTEMP calibration answer 0x1010/0x94: three int32, each divided by 10000 by the host. */
+    var vtempKn = intArrayOf(15000, -20000, 100)
     var shutterOpen = true
     /** A real shutter closes for a moment after the trigger command: queue closed, closed, open. Tests that script the shutter themselves switch this off. */
     var autoShutterCycle = true
@@ -102,7 +104,8 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
             type() == P.CMD_READ_REGISTER && u8(2) == P.PARAM_READ -> (binaryRegisters[u8(4)] ?: registers[u8(4)]?.encodeToByteArray())?.copyInto(out)
             type() == P.CMD_GAIN && u8(2) == P.PARAM_READ -> out[0] = gain.toByte()
             type() == P.CMD_SYSTEM && u8(2) == P.PARAM_DEVICE_TEMP -> le16(deviceTempRaw)
-            type() == P.CMD_REALTIME && u8(2) == P.PARAM_REALTIME -> le16(if (u8(4) == P.REALTIME_SENSOR_VTEMP) vtempRaw else fpcRaw)
+            type() == P.CMD_REALTIME && u8(2) == P.PARAM_REALTIME -> le16(vtempRaw)
+            type() == P.CMD_SYSTEM && u8(2) == P.PARAM_VTEMP_KN -> vtempKn.forEachIndexed { i, v -> for (k in 0..3) out[4 * i + k] = (v shr (8 * k)).toByte() }
             type() == P.CMD_FFC && u8(2) == P.PARAM_SHUTTER_STATE -> out[0] = (shutterScript.removeFirstOrNull() ?: if (shutterOpen) 1 else 0).toByte()
         }
         return out

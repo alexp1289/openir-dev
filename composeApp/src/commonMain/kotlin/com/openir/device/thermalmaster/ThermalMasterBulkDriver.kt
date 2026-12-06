@@ -240,7 +240,18 @@ internal abstract class ThermalMasterBulkDriver(
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
+        if (infoLine != null) sampleExtrema(raw)
         return ThermalFrame(profile, gain, raw, serial++, hardware)
+    }
+
+    /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
+    private fun sampleExtrema(raw: IntArray) {
+        val b = metaStart
+        if (frameBuf[b + 140].toInt() == 0) return
+        fun u(o: Int) = (frameBuf[b + o].toInt() and 0xFF) or ((frameBuf[b + o + 1].toInt() and 0xFF) shl 8)
+        val mx = u(141); val my = u(143); val nx = u(147); val ny = u(149)
+        if (mx >= w || my >= h || nx >= w || ny >= h) return
+        diag.onExtrema(gain.name, raw[my * w + mx], u(145), raw[ny * w + nx], u(151))
     }
 
     /** Advances the NUC tracker with this frame; true = the frame belongs to a shutter cycle and must be discarded (the last genuine frame stays on screen). */
@@ -251,7 +262,7 @@ internal abstract class ThermalMasterBulkDriver(
         else if (tracker.phase == NucPhase.IDLE) diag.onPreShutterCleared()
         if (tracker.phase != NucPhase.RUNNING) return false
         if (before != NucPhase.RUNNING) { info("NUC hold started: ${tracker.lastReason}"); diag.onNucStart(tracker.lastReason) }
-        if (tracker.needsShutterPoll()) tracker.onShutterState(runCatching { readShutterState("NUC hold") }.getOrNull())
+        if (tracker.needsShutterPoll()) tracker.onShutterState(if (inQuietWindow()) null else runCatching { readShutterState("NUC hold") }.getOrNull())
         val held = tracker.holdFrame()
         if (held) diag.onNucHeldFrame() else { info("NUC hold ended: ${tracker.lastReason}"); diag.onNucEnd(tracker.lastReason) }
         return held
@@ -267,8 +278,11 @@ internal abstract class ThermalMasterBulkDriver(
         return state
     }
 
-    /** Consecutive unconfirmed answers per telemetry field (device temp, VTEMP, FPC, shutter); a refused field is dropped from polling. */
+    /** Consecutive unconfirmed answers per telemetry field (0 device temp, 1 VTEMP, 2 shutter state, 3 VTEMP K/N); a refused field is dropped from polling. */
     private val telemetryFailures = IntArray(TELEMETRY_FIELDS)
+    private var vtempKnRead = false
+    /** The latest telemetry, served while the control channel is quiet so the Diagnostics card does not blank out. */
+    @Volatile private var lastTelemetry: CameraTelemetry? = null
 
     /** One telemetry read that gives up on a field the camera keeps refusing (a firmware may not support it while streaming), so it stops costing bus time. */
     private suspend fun telemetryField(index: Int, name: String, cmd: ByteArray, length: Int): ByteArray? {
@@ -282,15 +296,40 @@ internal abstract class ThermalMasterBulkDriver(
         return answer
     }
 
+    // ---- control-channel quiet window (see ThermalMasterFeatures.gainQuietMs) ----
+    @Volatile private var quietUntil: Long? = null
+    private var gainVerifyPending = false
+    private var quietSkips = 0
+
+    /** True while the camera is recalibrating after a gain command: no control transfer may be sent. */
+    private fun inQuietWindow(): Boolean = quietUntil?.let { clock() < it } == true
+
+    private suspend fun verifyGainAfterQuietWindow() {
+        gainVerifyPending = false
+        val reported = runCatching { readGainLocked("verify after quiet window") { readLocked(P.readGain(), 1) } }.getOrNull()
+        when {
+            reported == null -> info("Gain verification after the quiet window was not confirmed; keeping $gain")
+            reported == gain -> { gainConfirmed = true; info("Gain $gain verified after the quiet window") }
+            else -> { OpenIrLogger.w(TAG, "Gain after the quiet window is $reported although $gain was requested; following the camera", meta()); gain = reported; gainConfirmed = true }
+        }
+    }
+
     override suspend fun readTelemetry(): CameraTelemetry? {
         if (!features.telemetry) return null
+        // Checked before taking the command lock: a poll must never queue behind (or break) a gain change in progress.
+        if (inQuietWindow()) {
+            if (++quietSkips == 1 && diagnosticsEnabled) diag.onNote("telemetry polling paused: control channel quiet after the gain command")
+            return lastTelemetry
+        }
         return commandLock.withLock {
+            quietSkips = 0
+            if (gainVerifyPending) verifyGainAfterQuietWindow()
             val temp = telemetryField(0, "device temperature", P.readDeviceTemp(), 2)?.let { u16le(it) }
             val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
-            val fpc = telemetryField(2, "FPC temperature", P.readRealtime(P.REALTIME_FPC_TEMP), 2)?.let { u16le(it) }
-            val shutter = if (telemetryFailures[3] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(3, "shutter state", P.readShutterState(), 1), "telemetry poll")
-            if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp, fpc)
-            CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, fpcTempRaw = fpc, shutter = shutter).takeUnless { it.isEmpty }
+            val shutter = if (telemetryFailures[2] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(2, "shutter state", P.readShutterState(), 1), "telemetry poll")
+            if (!vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
+            if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp)
+            CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, shutter = shutter).takeUnless { it.isEmpty }.also { lastTelemetry = it }
         }
     }
 
@@ -326,25 +365,40 @@ internal abstract class ThermalMasterBulkDriver(
 
     override suspend fun setGain(gain: GainMode) {
         commandLock.withLock {
-            var attempt = 0
-            while (true) {
-                sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
-                // The camera reloads its tables and may briefly drop off the bus: reading back at once only gets "not ready" (status 4).
-                if (features.gainSettleDelay) { info("Gain command sent; waiting ${P.GAIN_SETTLE_MS} ms for the camera to settle before verifying"); sleep(P.GAIN_SETTLE_MS) }
-                val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
-                if (reported == null) { this.gain = gain; gainConfirmed = false; info("Gain set to $gain (read-back unavailable)"); break }
-                if (reported == gain) { this.gain = gain; gainConfirmed = true; info("Gain set to $gain (verified by read-back)"); break }
-                if (++attempt >= 2) {
-                    this.gain = reported; gainConfirmed = true // frames must carry the gain the camera really uses
-                    OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.gain.verify", "Gain read-back mismatch: asked for $gain, camera reports $reported", meta())
-                    break
-                }
-            }
+            if (features.gainQuietMs > 0) setGainQuiet(gain) else setGainWithReadBack(gain)
         }
         dumpNextFrame = true
     }
 
+    /** Sends the gain command, then keeps the control channel silent for the camera's recalibration; the gain is verified once afterwards. */
+    private suspend fun setGainQuiet(gain: GainMode) {
+        quietUntil?.let { until -> val wait = until - clock(); if (wait > 0) { info("Previous gain change still settling; waiting $wait ms before the next command"); sleep(wait) } }
+        sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
+        this.gain = gain; gainConfirmed = true // the camera now streams in this gain: report it right away
+        gainVerifyPending = true; quietSkips = 0
+        quietUntil = clock() + features.gainQuietMs
+        info("Gain set to $gain; control channel quiet for ${features.gainQuietMs} ms while the camera recalibrates (no read-back, telemetry or shutter-state polls)")
+        if (diagnosticsEnabled) diag.onNote("gain $gain sent; control channel quiet for ${features.gainQuietMs} ms")
+    }
+
+    /** Immediate read-back, for cameras that answer right after a gain change. */
+    private suspend fun setGainWithReadBack(gain: GainMode) {
+        var attempt = 0
+        while (true) {
+            sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
+            val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
+            if (reported == null) { this.gain = gain; gainConfirmed = false; info("Gain set to $gain (read-back unavailable)"); break }
+            if (reported == gain) { this.gain = gain; gainConfirmed = true; info("Gain set to $gain (verified by read-back)"); break }
+            if (++attempt >= 2) {
+                this.gain = reported; gainConfirmed = true // frames must carry the gain the camera really uses
+                OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.gain.verify", "Gain read-back mismatch: asked for $gain, camera reports $reported", meta())
+                break
+            }
+        }
+    }
+
     override suspend fun triggerShutter() {
+        if (inQuietWindow()) { OpenIrLogger.w(TAG, "Shutter command ignored: the camera is recalibrating after a gain change", meta()); return }
         send(P.shutter())
         if (features.hardwareNuc) tracker.requestUserCycle()
         info("NUC shutter command sent")
