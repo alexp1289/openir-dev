@@ -12,7 +12,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Spots-mode gesture for one press ([down] already received):
  *  - on a spot: drag moves it; a tap or long-press removes it;
- *  - on empty image: a tap adds a spot (max [SpotSet.MAX]); dragging draws the ROI box;
+ *  - on empty image: a tap adds a spot (max [SpotSet.MAX]); dragging draws the ROI box and clears all placed spots;
  *  - mouse right-click clears everything.
  * All positions go through the fitted rectangle [ScalePlan.dst], so letterbox bars never receive spots.
  */
@@ -62,6 +62,8 @@ internal suspend fun AwaitPointerEventScope.measureGesture(down: PointerInputCha
             if (moved !== state.spots) state.spots = moved
         } else {
             // Skip the write (and the redraw it triggers) while the pointer stays in the same normalised spot.
+            // Drawing a box replaces any placed spot meters (the ROI readout is the measurement now).
+            if (!state.spots.isEmpty) state.spots = SpotSet()
             val cur = state.roi
             val next = RoiBox(start, p)
             if (cur == null || cur.left != next.left || cur.top != next.top || cur.right != next.right || cur.bottom != next.bottom) state.roi = next

@@ -171,8 +171,8 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         pillHolder[0] = null
         val two = settings.spot2Enabled
         if (settings.showSpots) {
-            state.spots.points.forEachIndexed { i, p ->
-                drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "${i + 1}")
+            state.spots.points.forEach { p ->
+                drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer)
             }
             state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKey()) }
         }
