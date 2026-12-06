@@ -70,6 +70,8 @@ class ThermalFrame(
     val gain: GainMode,
     val raw: IntArray,
     val serial: Long,
+    /** What the camera itself reported alongside this frame (shutter / NUC state, sun-protect flags); null when it reports nothing. */
+    val hardware: FrameHardwareStatus? = null,
 ) {
     /** Factory-calibrated temperature of every pixel in deg C (before any user calibration), same layout as [raw]. */
     val celsius: FloatArray by lazy(LazyThreadSafetyMode.NONE) { FloatArray(raw.size) { profile.rawToCelsius(raw[it], gain).toFloat() } }

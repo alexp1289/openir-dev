@@ -1,6 +1,7 @@
 package com.openir.ui
 
 import androidx.compose.foundation.background
+import com.openir.device.CameraTelemetry
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -223,11 +224,30 @@ fun UsbInfoScreen(state: OpenIrState, hud: HudController) {
         val details by state.camera.cameraDetails.collectAsState()
         val (dot, headline) = usbInfoStatus(devices, details, inspector?.permissionPrompt == true)
         CameraStatusCard(dot, headline.title, headline.subtitle)
+        val telemetry by state.camera.telemetry.collectAsState()
+        telemetry?.let { CameraTelemetryCard(it) }
         Text("This tool reads your thermal camera's USB hardware descriptors so we can add support for unsupported USB IR cameras in OpenIR. Connect your camera, enter its make and model below, and generate the report to share with the developer.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 10.dp, bottom = 10.dp))
         when {
             !live -> Text("USB inspection is not available on this platform", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else -> devices.forEach { d -> UsbDeviceCard(d, driverState(d, camStatus, lastError), canGrant = inspector?.permissionPrompt == true, onGrant = { inspector?.requestPermission(d) { rescan() } }) }
+        }
+    }
+}
+
+/** Live housekeeping values the active camera reports (temperatures, shutter state) plus any sun-protection warning. */
+@Composable
+private fun CameraTelemetryCard(t: CameraTelemetry) {
+    val sub = MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
+        Column(Modifier.padding(12.dp)) {
+            Text("Camera telemetry", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            t.rows().forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, fontSize = 13.sp, color = sub); Text(value, fontSize = 13.sp)
+                }
+            }
+            t.warnings().forEach { Text(it, Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold) }
         }
     }
 }

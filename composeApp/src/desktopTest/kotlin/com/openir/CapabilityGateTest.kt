@@ -26,7 +26,7 @@ import kotlin.test.assertTrue
 
 /** Proves the manager never sends a command the active camera does not declare, whatever the UI asks for. */
 class CapabilityGateTest {
-    private class Counts { val gain = AtomicInteger(); val shutter = AtomicInteger(); val hwEmissivity = AtomicInteger(); val hwOffset = AtomicInteger() }
+    private class Counts { val gain = AtomicInteger(); val shutter = AtomicInteger(); val hwEmissivity = AtomicInteger(); val hwOffset = AtomicInteger(); val telemetry = AtomicInteger() }
 
     private fun profile(id: String, pid: Int, caps: CameraCapabilities) = CameraDeviceProfile(
         id = id, displayName = id, manufacturer = "Test", driverName = "Test driver", protocolName = "Test",
@@ -49,6 +49,7 @@ class CapabilityGateTest {
                 override suspend fun triggerShutter() { counts.shutter.incrementAndGet() }
                 override suspend fun setHardwareEmissivity(emissivity: Double) { counts.hwEmissivity.incrementAndGet() }
                 override suspend fun setHardwareOffset(offsetC: Double) { counts.hwOffset.incrementAndGet() }
+                override suspend fun readTelemetry(): com.openir.device.CameraTelemetry? { counts.telemetry.incrementAndGet(); return com.openir.device.CameraTelemetry(deviceTempC = 31.5) }
                 override fun close() {}
             }
         }
@@ -84,5 +85,15 @@ class CapabilityGateTest {
         assertTrue(m.setHardwareEmissivity(0.8)); assertEquals(false, m.setHardwareOffset(1.0))
         assertEquals(initialGain + 1, c.gain.get()); assertEquals(1, c.shutter.get())
         assertEquals(1, c.hwEmissivity.get()); assertEquals(0, c.hwOffset.get())
+    }
+
+    @Test fun telemetryIsNeverPolledForACameraThatDoesNotDeclareIt() = run(CameraCapabilities.Minimal) { m, c ->
+        delay(com.openir.device.TELEMETRY_POLL_MS + 700)
+        assertEquals(0, c.telemetry.get()); assertEquals(null, m.telemetry.value)
+    }
+
+    @Test fun telemetryIsPolledAndPublishedWhenDeclared() = run(CameraCapabilities(manualShutter = false, gainSwitching = false, telemetry = true)) { m, c ->
+        withTimeout(8_000) { while (m.telemetry.value == null) delay(50) }
+        assertTrue(c.telemetry.get() >= 1); assertEquals(31.5, m.telemetry.value?.deviceTempC)
     }
 }

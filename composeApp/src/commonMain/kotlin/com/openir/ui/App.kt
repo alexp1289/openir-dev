@@ -2,6 +2,7 @@ package com.openir.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import com.openir.device.NucPhase
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.verticalScroll
@@ -178,6 +179,8 @@ private fun OpenIrScreen(state: OpenIrState) {
         if (!multiWindow && state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
         if (!multiWindow && state.screen == Screen.LIVE && (state.alarmHigh || state.alarmLow)) AlarmBadge(state, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
         if (!multiWindow && state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
+        val nuc by state.camera.nucPhase.collectAsState()
+        if (!multiWindow && state.screen == Screen.LIVE && nuc != NucPhase.IDLE) NucBadge(nuc, Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp, end = 12.dp))
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
@@ -238,6 +241,13 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
         confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
         dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
     )
+}
+
+/** Subtle pre-shutter indicator, driven by the camera's own NUC state; the last genuine frame stays on screen while it calibrates. */
+@Composable
+private fun NucBadge(phase: NucPhase, modifier: Modifier = Modifier) {
+    Text(if (phase == NucPhase.IMMINENT) "Shutter soon" else "NUC…", modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(2.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+        color = Color(0xFF80DEEA), fontSize = 11.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
 }
 
 /** Red recording indicator + timer. Stays visible even when the HUD has auto-hidden. */
