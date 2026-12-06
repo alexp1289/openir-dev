@@ -123,7 +123,6 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         }
         prevMax = pMax; prevMin = pMin
     }
-    }
 
     private fun extremaLines(): List<String> {
         val lo = extremaLowest ?: return listOf("  (none: no confirmed LOW-gain frame with frame-info yet, or positions out of range)")
