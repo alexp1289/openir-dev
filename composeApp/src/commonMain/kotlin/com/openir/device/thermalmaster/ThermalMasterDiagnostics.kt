@@ -48,6 +48,11 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var extremaHighest: ExtremaPoint? = null
     private val extremaBuckets = HashMap<Int, ExtremaPoint>()
     private var extremaSamples = 0L
+    private var prevMax: ExtremaPoint? = null
+    private var prevMin: ExtremaPoint? = null
+    private var untrustedCount = 0L
+    private var untrustedHighest: ExtremaPoint? = null
+    private var untrustedLowest: ExtremaPoint? = null
     private val notes = ArrayList<String>()
     private var vtempKn: ByteArray? = null
 
@@ -102,15 +107,26 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         if (gain != "LOW") return@withLock
         val t = now()
         extremaSamples++
-        for (p in listOf(ExtremaPoint(t, "max", maxRaw, maxInfoK64), ExtremaPoint(t, "min", minRaw, minInfoK64))) {
+        val pMax = ExtremaPoint(t, "max", maxRaw, maxInfoK64); val pMin = ExtremaPoint(t, "min", minRaw, minInfoK64)
+        for ((p, prev) in listOf(pMax to prevMax, pMin to prevMin)) {
+            // A single hot / dead pixel or a one-frame USB glitch must not become a session extreme: a point only counts once the previous
+            // frame's same-side point was within EXTREMA_CONFIRM_DELTA counts. Unconfirmed points are only summarised separately.
+            if (prev == null || kotlin.math.abs(p.raw - prev.raw) > EXTREMA_CONFIRM_DELTA) {
+                untrustedCount++
+                if (untrustedHighest.let { it == null || p.raw > it.raw }) untrustedHighest = p
+                if (untrustedLowest.let { it == null || p.raw < it.raw }) untrustedLowest = p
+                continue
+            }
             if (extremaLowest.let { it == null || p.raw < it.raw }) extremaLowest = p
             if (extremaHighest.let { it == null || p.raw > it.raw }) extremaHighest = p
             extremaBuckets.putIfAbsent(p.raw / EXTREMA_BUCKET, p)
         }
+        prevMax = pMax; prevMin = pMin
+    }
     }
 
     private fun extremaLines(): List<String> {
-        val lo = extremaLowest ?: return listOf("  (none: no LOW-gain frame with frame-info yet, or positions out of range)")
+        val lo = extremaLowest ?: return listOf("  (none: no confirmed LOW-gain frame with frame-info yet, or positions out of range)")
         val hi = extremaHighest ?: lo
         fun c(k: Int) = k / 64.0 - 273.15
         fun line(tag: String, p: ExtremaPoint) = "  $tag +${fmtMs(p.at)} ${p.side} pixel: matrix raw=${p.raw} (0x${hex16(p.raw)}) info=${p.infoK64} (${c(p.infoK64)} C)"
@@ -121,6 +137,9 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             add(line("LOWEST ", lo))
             for (p in spread) add(line("spread ", p))
             if (hi.raw != lo.raw) add(line("HIGHEST", hi))
+            for ((tag, p) in listOf("single-frame HIGH" to untrustedHighest, "single-frame LOW" to untrustedLowest)) {
+                if (p != null && (p.raw > hi.raw || p.raw < lo.raw)) add(line("$tag (not trusted: no neighbouring frame within $EXTREMA_CONFIRM_DELTA counts)", p))
+            }
         }
     }
 
@@ -262,6 +281,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         const val SLICE_BYTES = 160
         const val MAX_EXTREMA_SPREAD = 10
         const val EXTREMA_BUCKET = 25
+        const val EXTREMA_CONFIRM_DELTA = 50
         const val HEADING = "[P3-HARDWARE-VERIFY]"
     }
 }

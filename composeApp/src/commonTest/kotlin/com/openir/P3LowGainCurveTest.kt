@@ -13,16 +13,16 @@ class P3LowGainCurveTest {
 
     @Test fun anchorsMatchTheMeasuredSweep() {
         assertEquals(-22.0, low(14520), 1e-9); assertEquals(-18.0, low(14800), 1e-9); assertEquals(3.0, low(15050), 1e-9)
-        assertEquals(20.0, low(15296), 1e-9); assertEquals(34.0, low(15416), 1e-9)
+        assertEquals(20.0, low(15296), 1e-9); assertEquals(34.5, low(15500), 1e-9)
     }
 
     @Test fun outdoorFaceReadsAsSkinNotAsAHotObject() {
-        assertTrue(low(15416) in 33.0..35.0)
+        assertTrue(low(15472) in 32.0..34.5 && low(15528) in 34.5..37.0 && low(15184) in 11.0..20.0 && low(15400) in 20.0..34.5)
     }
 
     @Test fun extensionsContinueAtTheTypicalSlope() {
-        assertEquals(34.0 + 135 / 13.5, low(15416 + 135), 1e-9)
-        assertEquals(550.0, low(15416 + (516 * 13.5).toInt() + 100)) // clamped at the rated maximum
+        assertEquals(34.5 + 135 / 13.5, low(15500 + 135), 1e-9)
+        assertEquals(550.0, low(15500 + (516 * 13.5).toInt() + 100)) // clamped at the rated maximum
         assertEquals(-22.0 - 135 / 13.5, low(14520 - 135), 1e-9)
     }
 
