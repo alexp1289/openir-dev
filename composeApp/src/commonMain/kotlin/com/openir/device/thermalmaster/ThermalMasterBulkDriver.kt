@@ -40,14 +40,16 @@ internal abstract class ThermalMasterBulkDriver(
     private val frameBuf = ByteArray(total)
     private val chunk = ByteArray(P.BULK_CHUNK)
     @Volatile private var gain = GainMode.HIGH
+    /** True once the camera itself told us its gain (at connect or in a verified read-back). */
+    @Volatile private var gainConfirmed = false
+    override val reportedGain: GainMode? get() = if (gainConfirmed) gain else null
     private var serial = 0L
     private var consecutiveTimeouts = 0
     private var chipId: String? = null
     private var compileDate: String? = null
     private var firmwareVersion: String? = null
-    private var partNumber: String? = null
+    /** Register 7 on a real P3: model + serial string (matches the USB descriptor serial). */
     private var serialNumber: String? = null
-    private var sensorId: String? = null
     private var gainAtConnect: GainMode? = null
     /** Armed after open() and setGain(): the next valid frame logs its markers + metadata rows once. */
     private var dumpNextFrame = true
@@ -162,22 +164,23 @@ internal abstract class ThermalMasterBulkDriver(
         if (!connection.claimInterface(P.INTERFACE_CONTROL) || !connection.claimInterface(P.INTERFACE_STREAM)) {
             throw UsbIoException("Could not claim camera interfaces")
         }
-        info("Handshake 2/7: identify (read chip id, compile date" + if (features.identityRegisters) ", firmware, part / serial number, sensor id)" else ")")
+        info("Handshake 2/7: identify (read chip id, firmware revision" + if (features.identityRegisters) ", firmware version, serial number)" else ")")
         // The first register read also wakes the command channel. All reads use the control channel before the stream interface
         // is activated, so they can never race the bulk loop on the video endpoint. A failed / non-text answer just leaves a field unknown.
         chipId = readIdentity(P.REG_CHIP_ID, P.LEN_CHIP_ID, "Chip ID")
-        compileDate = readIdentity(P.REG_FIRMWARE_COMPILE_DATE, P.LEN_FIRMWARE_COMPILE_DATE, "Firmware compile date")
+        compileDate = readIdentity(P.REG_FIRMWARE_COMPILE_DATE, P.LEN_FIRMWARE_COMPILE_DATE, "Firmware revision")
         if (features.identityRegisters) {
             firmwareVersion = readIdentity(P.REG_FIRMWARE_VERSION, P.LEN_IDENTITY_TEXT, "Firmware version")
-            partNumber = readIdentity(P.REG_PART_NUMBER, P.LEN_IDENTITY_TEXT, "Part number")
-            serialNumber = readIdentity(P.REG_SERIAL_NUMBER, P.LEN_IDENTITY_TEXT, "Serial number")
-            sensorId = readIdentity(P.REG_SENSOR_ID, P.LEN_IDENTITY_TEXT, "Sensor ID")
-            info("Identity: firmware ${firmwareVersion ?: "not reported"}, part number ${partNumber ?: "not reported"}, sensor id ${sensorId ?: "not reported"} (serial number read: ${serialNumber != null})")
+            serialNumber = readIdentity(P.REG_SERIAL_STRING, P.LEN_IDENTITY_TEXT, "Model / serial number string")
+            // Registers 8 and 9 hold binary calibration / sensor tables on a real P3, not text: kept raw for the hardware-verification block only.
+            readIdentity(P.REG_BINARY_TABLE_A, P.LEN_IDENTITY_TEXT, "Binary table (calibration)")
+            readIdentity(P.REG_BINARY_TABLE_B, P.LEN_IDENTITY_TEXT, "Binary table (sensor)")
+            info("Identity: firmware ${firmwareVersion ?: "not reported"}, serial ${if (serialNumber != null) "read" else "not reported"}")
         }
-        info("Chip id: ${chipId ?: "not reported (non-text or empty)"}; firmware compile date: ${compileDate ?: "not reported"}")
+        info("Chip id: ${chipId ?: "not reported (non-text or empty)"}; firmware revision: ${compileDate ?: "not reported"}")
         info("Handshake 3/7: read the camera's current gain")
         gainAtConnect = runCatching { readGain("at connect") }.getOrNull()
-        gainAtConnect?.let { gain = it }
+        gainAtConnect?.let { gain = it; gainConfirmed = true }
         info("Gain at connect: ${gainAtConnect ?: "unreadable"}")
         sleep(P.DELAY_BEFORE_STREAM_IFACE_MS)
         info("Handshake 4/7: activate stream interface (alt ${P.ALT_STREAM_ACTIVE})")
@@ -188,7 +191,7 @@ internal abstract class ThermalMasterBulkDriver(
         info("Handshake 6/7: flush stream endpoint")
         connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
         info("Handshake 7/7: final gain read (start-stream confirmation)")
-        runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it }
+        runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it; gainConfirmed = true }
         dumpNextFrame = true
         infoLine?.reset(); tracker.reset(); infoLineLogged = false
         info("Handshake complete")
@@ -264,13 +267,28 @@ internal abstract class ThermalMasterBulkDriver(
         return state
     }
 
+    /** Consecutive unconfirmed answers per telemetry field (device temp, VTEMP, FPC, shutter); a refused field is dropped from polling. */
+    private val telemetryFailures = IntArray(TELEMETRY_FIELDS)
+
+    /** One telemetry read that gives up on a field the camera keeps refusing (a firmware may not support it while streaming), so it stops costing bus time. */
+    private suspend fun telemetryField(index: Int, name: String, cmd: ByteArray, length: Int): ByteArray? {
+        if (telemetryFailures[index] >= P.TELEMETRY_MAX_FAILURES) return null
+        val answer = readLocked(cmd, length)
+        if (answer != null) telemetryFailures[index] = 0
+        else if (++telemetryFailures[index] == P.TELEMETRY_MAX_FAILURES) {
+            val msg = "Telemetry field $name (${cmdName(cmd)}) was not confirmed ${P.TELEMETRY_MAX_FAILURES} times in a row (status ${statusBytes.joinToString(" ") { it.hex2() }}); no longer polled this session"
+            OpenIrLogger.w(TAG, msg, meta()); if (diagnosticsEnabled) diag.onNote(msg)
+        }
+        return answer
+    }
+
     override suspend fun readTelemetry(): CameraTelemetry? {
         if (!features.telemetry) return null
         return commandLock.withLock {
-            val temp = readLocked(P.readDeviceTemp(), 2)?.let { u16le(it) }
-            val vtemp = readLocked(P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
-            val fpc = readLocked(P.readRealtime(P.REALTIME_FPC_TEMP), 2)?.let { u16le(it) }
-            val shutter = shutterOf(readLocked(P.readShutterState(), 1), "telemetry poll")
+            val temp = telemetryField(0, "device temperature", P.readDeviceTemp(), 2)?.let { u16le(it) }
+            val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
+            val fpc = telemetryField(2, "FPC temperature", P.readRealtime(P.REALTIME_FPC_TEMP), 2)?.let { u16le(it) }
+            val shutter = if (telemetryFailures[3] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(3, "shutter state", P.readShutterState(), 1), "telemetry poll")
             if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp, fpc)
             CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, fpcTempRaw = fpc, shutter = shutter).takeUnless { it.isEmpty }
         }
@@ -298,8 +316,7 @@ internal abstract class ThermalMasterBulkDriver(
     override fun describe(state: CameraConnectionState) = ConnectedCameraDetails.from(
         profile, state, firmwareVersion = firmwareVersion, serialNumber = serialNumber?.let(::sanitizeUsbSerial),
         extras = listOfNotNull(
-            chipId?.let { "Chip ID" to it }, compileDate?.let { "Firmware compile date" to it },
-            partNumber?.let { "Part number" to it }, sensorId?.let { "Sensor ID" to it },
+            chipId?.let { "Chip ID" to it }, compileDate?.let { "Firmware revision" to it },
             gainAtConnect?.let { "Gain at connect" to it.label },
         ),
     )
@@ -312,11 +329,13 @@ internal abstract class ThermalMasterBulkDriver(
             var attempt = 0
             while (true) {
                 sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
+                // The camera reloads its tables and may briefly drop off the bus: reading back at once only gets "not ready" (status 4).
+                if (features.gainSettleDelay) { info("Gain command sent; waiting ${P.GAIN_SETTLE_MS} ms for the camera to settle before verifying"); sleep(P.GAIN_SETTLE_MS) }
                 val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
-                if (reported == null) { this.gain = gain; info("Gain set to $gain (read-back unavailable)"); break }
-                if (reported == gain) { this.gain = gain; info("Gain set to $gain (verified by read-back)"); break }
+                if (reported == null) { this.gain = gain; gainConfirmed = false; info("Gain set to $gain (read-back unavailable)"); break }
+                if (reported == gain) { this.gain = gain; gainConfirmed = true; info("Gain set to $gain (verified by read-back)"); break }
                 if (++attempt >= 2) {
-                    this.gain = reported // frames must carry the gain the camera really uses
+                    this.gain = reported; gainConfirmed = true // frames must carry the gain the camera really uses
                     OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.gain.verify", "Gain read-back mismatch: asked for $gain, camera reports $reported", meta())
                     break
                 }
@@ -345,6 +364,7 @@ internal abstract class ThermalMasterBulkDriver(
     companion object {
         private const val TAG = "thermalmaster"
         private const val MAX_STATUS_BYTES = 8
+        private const val TELEMETRY_FIELDS = 4
         private fun defaultClock(): () -> Long { val start = TimeSource.Monotonic.markNow(); return { start.elapsedNow().inWholeMilliseconds } }
         private fun u16le(b: ByteArray) = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8)
         /** Hundredths of a degree; a value above 200 deg C can only be hundredths of a kelvin, so it is converted. */

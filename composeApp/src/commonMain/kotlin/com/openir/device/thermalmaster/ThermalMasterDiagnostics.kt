@@ -43,6 +43,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var infoSliceAtNuc: ByteArray? = null
     private var byteOrder = "unvalidated"
     private var lastDecoded: String? = null
+    private val notes = ArrayList<String>()
 
     private fun now() = clockMs() - openedAt
 
@@ -85,6 +86,9 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     /** The latest info-line bytes of a frame (a copy), the byte order the decoder settled on and what it decoded. */
     fun onInfoLine(slice: ByteArray, order: String, decoded: String?) = lock.withLock { infoSlice = slice; infoSliceAt = now(); byteOrder = order; lastDecoded = decoded }
 
+    /** A one-line observation (e.g. a field dropped from polling) shown under the telemetry section. */
+    fun onNote(text: String) = lock.withLock { notes.add("+${fmtMs(now())} $text"); capList(notes, MAX_NOTES) }
+
     fun onPreShutter() = lock.withLock { if (pendingPreShutterAt == null) pendingPreShutterAt = now() }
     fun onPreShutterCleared() = lock.withLock { pendingPreShutterAt = null }
 
@@ -106,7 +110,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         if (registers.isEmpty()) out += "(no identity register read in this session)"
         for (r in registers.values) {
             out += "reg ${r.reg} (${r.label}): " + (r.raw?.let { "${it.size} B  " + hex(it, it.size) } ?: "(read failed / rejected)") +
-                "  |  " + (r.decoded?.let { "\"$it\"" } ?: if (r.raw == null) "(none)" else "(not printable text)")
+                "  |  " + (r.decoded?.let { "\"$it\"" } ?: if (r.raw == null) "(none)" else "(binary data, not text)")
         }
         out += ""
         out += "-- 2. Telemetry (raw and scaled) --"
@@ -118,6 +122,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             out += "VTEMP 0x010F/0x86 type 0: " + (t.vtempRaw?.let { "raw u16=$it s16=${s16(it)} (0x${hex16(it)})" } ?: "(rejected / unreadable)")
             out += "FPC temp 0x010F/0x86 type 1: " + (t.fpcRaw?.let { "raw u16=$it s16=${s16(it)} (0x${hex16(it)})" } ?: "(rejected / unreadable)")
         }
+        for (n in notes) out += "NOTE $n"
         out += "Gain 0x012F/0x81 read-backs (1 = high, 0 = low):"
         if (gainReads.isEmpty()) out += "  (none)"
         for (g in gainReads) out += "  +${fmtMs(g.at)} ${g.source}: " + (g.raw?.let { "$it" + if (it == 0 || it == 1) "" else " (unexpected value)" } ?: "(rejected / unreadable)")
@@ -162,12 +167,28 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
 
     private fun statusText(s: List<Int>) = if (s.isEmpty()) "(none read)" else s.joinToString(" ") { hex2(it) }
 
-    private fun fieldBytes(s: ByteArray): List<String> = listOf(
+    private fun fieldBytes(s: ByteArray): List<String> = frameTempLines(s) + listOf(
         "  FFC countdown [byte ${ThermalMasterInfoLine.FFC_COUNTDOWN}..${ThermalMasterInfoLine.FFC_COUNTDOWN + 1}] = ${hexAt(s, ThermalMasterInfoLine.FFC_COUNTDOWN, 2)}",
         "  Sun-protect flag [byte ${ThermalMasterInfoLine.SUN_PROTECT}] = ${hexAt(s, ThermalMasterInfoLine.SUN_PROTECT, 1)}",
         "  Frame counter [byte ${ThermalMasterInfoLine.FRAME_COUNTER}..${ThermalMasterInfoLine.FRAME_COUNTER + 1}] = ${hexAt(s, ThermalMasterInfoLine.FRAME_COUNTER, 2)}",
         "  Hardware sun-protect flag [byte ${ThermalMasterInfoLine.HARDWARE_SUN_PROTECT}] = ${hexAt(s, ThermalMasterInfoLine.HARDWARE_SUN_PROTECT, 1)}",
     )
+
+    /**
+     * The per-frame temperature block of the info line (frame-info enable at byte 140; max at 141 / 143 / 145, min at 147 / 149 / 151:
+     * x, y, then u16 / 64 kelvin; little-endian as verified on a P3). Shown so it can be cross-checked against the matrix.
+     */
+    private fun frameTempLines(s: ByteArray): List<String> {
+        if (s.size < 153) return emptyList()
+        fun u16(o: Int) = (s[o].toInt() and 0xFF) or ((s[o + 1].toInt() and 0xFF) shl 8)
+        fun temp(o: Int) = u16(o).let { raw -> "raw $raw = ${((raw / 64.0 - 273.15) * 100).toInt() / 100.0} C" }
+        val enabled = s[140].toInt() != 0
+        return listOf(
+            "  Frame-info enable [byte 140] = ${hexAt(s, 140, 1)}" + if (enabled) "" else " (disabled: max / min below are not valid)",
+            "  Max temp [bytes 141..146]: x=${u16(141) and 0xFFF} y=${u16(143) and 0xFFF} ${temp(145)} (u16/64 K)",
+            "  Min temp [bytes 147..152]: x=${u16(147) and 0xFFF} y=${u16(149) and 0xFFF} ${temp(151)} (u16/64 K)",
+        )
+    }
 
     private fun hexDump(s: ByteArray): List<String> = (s.indices step 16).map { o -> "  +" + o.toString().padStart(3, '0') + ": " + hex(s, minOf(16, s.size - o), o) }
 
@@ -185,6 +206,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         const val MAX_SHUTTER_POLLS = 40
         const val MAX_STATUS_EVENTS = 50
         const val MAX_CYCLES = 30
+        const val MAX_NOTES = 20
         const val MAX_WIRE_COMMANDS = 40
         const val MAX_WIRE_RECENT = 30
         const val WIRE_ANSWER_BYTES = 32

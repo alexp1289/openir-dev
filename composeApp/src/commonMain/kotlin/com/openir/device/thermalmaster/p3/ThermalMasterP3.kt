@@ -37,6 +37,6 @@ internal class ThermalMasterP3Driver(
     sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
 ) : ThermalMasterBulkDriver(
     connection, ThermalMasterP3.profile,
-    ThermalMasterFeatures(statusPolling = true, identityRegisters = true, telemetry = true, hardwareNuc = true),
+    ThermalMasterFeatures(statusPolling = true, identityRegisters = true, telemetry = true, hardwareNuc = true, gainSettleDelay = true),
     clockMs, sleep,
 )

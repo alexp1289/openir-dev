@@ -11,7 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
@@ -43,6 +45,8 @@ private const val WATCHDOG_POLL_MS = 250L
 private const val RANGE_SLACK_C = 5.0
 /** How often housekeeping telemetry is polled while streaming (slow on purpose: it shares the control channel with commands). */
 const val TELEMETRY_POLL_MS = 2_000L
+/** A session that ends within this long after a gain command is taken to have been reset by it (the P3 re-enumerates on a gain change). */
+const val GAIN_RESET_WINDOW_MS = 10_000L
 
 /**
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
@@ -101,6 +105,13 @@ class CameraManager(
     private fun snapshotDiagnostics(d: ThermalCameraDriver): List<String> =
         if (d.capabilities.telemetry || d.capabilities.hardwareNucState) runCatching { d.diagnosticReport() }.getOrDefault(emptyList()) else emptyList()
     @Volatile private var requestedGain = GainMode.HIGH
+    /** When the last gain command of the current session was sent; a session that ends soon afterwards was probably reset by it. */
+    @Volatile private var lastGainCommandAt: kotlin.time.TimeMark? = null
+    /** Set when a gain command was followed by a lost session: the next session must not replay the stored gain (it would loop). */
+    @Volatile private var gainResetSuspected = false
+    private val _gainAdopted = MutableSharedFlow<GainMode>(extraBufferCapacity = 4)
+    /** Emits the gain the camera is really in when the stored request was dropped (after a reset or when the camera is already in another gain), so the UI can show the truth. */
+    val gainAdopted: SharedFlow<GainMode> = _gainAdopted
     private var job: Job? = null
 
     /** Wakes the supervisor's idle / demo wait so a plug or unplug is handled immediately (conflated: bursts count once). */
@@ -128,6 +139,7 @@ class CameraManager(
 
     suspend fun setGain(gain: GainMode) {
         requestedGain = gain
+        if (driver != null) lastGainCommandAt = TimeSource.Monotonic.markNow()
         OpenIrLogger.i(driverTag(), "Gain command: $gain" + if (driver == null) " (stored, no active driver)" else "", driverMeta(gain))
         try { driver?.takeIf { it.capabilities.gainSwitching && gain in it.profile.gainModes }?.setGain(gain) }
         catch (e: CancellationException) { throw e }
@@ -280,9 +292,7 @@ class CameraManager(
             withContext(Dispatchers.IO) {
                 d.open()
                 // A rejected / failed initial gain command must never stop the stream: video keeps working with the camera's own gain.
-                if (d.capabilities.gainSwitching) try { d.setGain(requestedGain) }
-                catch (e: CancellationException) { throw e }
-                catch (e: Exception) { OpenIrLogger.w(driverId, "Initial gain command failed (${e.message}); streaming with the camera's current gain", meta, e) }
+                if (d.capabilities.gainSwitching) applyStartupGain(d, driverId, meta)
             }
             driver = d; retainedDiagnostics = emptyList()
             _details.value = d.describe(CameraConnectionState.STREAMING).withUsbIdentity(usbId)
@@ -296,7 +306,32 @@ class CameraManager(
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
             _lastError.value = e.message ?: e::class.simpleName
             OpenIrLogger.e(driverId, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", meta, e)
-        } finally { retainedDiagnostics = snapshotDiagnostics(d); driver = null; d.close(); _telemetry.value = null; _nucPhase.value = NucPhase.IDLE; _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
+        } finally {
+            // A session lost right after a gain command was most likely reset by it: do not replay the stored gain next time.
+            lastGainCommandAt?.let { if (it.elapsedNow().inWholeMilliseconds < GAIN_RESET_WINDOW_MS) { gainResetSuspected = true; OpenIrLogger.w(driverId, "Camera session ended ${it.elapsedNow().inWholeMilliseconds} ms after a gain command; the next connection will not re-send the stored gain", meta) } }
+            lastGainCommandAt = null
+            retainedDiagnostics = snapshotDiagnostics(d); driver = null; d.close(); _telemetry.value = null; _nucPhase.value = NucPhase.IDLE; _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
+    }
+
+    /**
+     * Applies the stored gain after the handshake, but only when it is really needed: never when the camera already reports it, and
+     * never right after a session that a gain command had reset (the camera then keeps what it booted into and the UI adopts that),
+     * so a re-attached camera can not be sent into a disconnect loop. A failing command never stops the stream.
+     */
+    private suspend fun applyStartupGain(d: ThermalCameraDriver, driverId: String, meta: Map<String, String>) {
+        val actual = d.reportedGain
+        val replayBlocked = gainResetSuspected
+        gainResetSuspected = false
+        when {
+            actual == requestedGain -> OpenIrLogger.i(driverId, "Camera is already in $actual; stored gain not re-sent", meta)
+            replayBlocked -> {
+                OpenIrLogger.w(driverId, "Previous session was lost right after a gain command; not re-sending $requestedGain, staying in ${actual ?: "the camera's gain"}", meta)
+                actual?.let { requestedGain = it; _gainAdopted.tryEmit(it) }
+            }
+            else -> try { lastGainCommandAt = TimeSource.Monotonic.markNow(); d.setGain(requestedGain) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { OpenIrLogger.w(driverId, "Initial gain command failed (${e.message}); streaming with the camera's current gain", meta, e) }
+        }
     }
 
     /**

@@ -46,11 +46,11 @@ class ThermalMasterHardwareTest {
     @Test fun identityRegistersAreSurfacedInDetails() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         val det = d.describe(CameraConnectionState.STREAMING)
-        assertEquals("00.00.02.21", det.firmwareVersion)
-        assertEquals("P3SN0012345", det.serialNumber)
+        assertEquals("P30-1A00800061", det.firmwareVersion)
+        assertEquals("P3025043EG090900549", det.serialNumber, "register 7 is the model + serial string")
         val extras = det.extras.toMap()
-        assertEquals("AC020-CHIP-0042", extras["Chip ID"]); assertEquals("Nov 03 2025", extras["Firmware compile date"])
-        assertEquals("TM-P3-PN100", extras["Part number"]); assertEquals("SENSOR-9A", extras["Sensor ID"])
+        assertEquals("P3", extras["Chip ID"]); assertEquals("00.00.02.17", extras["Firmware revision"])
+        assertFalse(extras.keys.any { it.contains("Part number") || it.contains("Sensor ID") }, "binary registers 8 / 9 are not shown as text details")
         assertFalse(extras.keys.any { it.contains("register", ignoreCase = true) }, "register 1/2 are labelled by what they are, not 'Model register'")
     }
 
@@ -62,7 +62,7 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun nonTextIdentityRegistersLeaveFieldsUnknownInsteadOfShowingNoise() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { registers[6] = "\u0001\u0002"; registers.remove(8) }
+        val fake = FakeThermalMaster(p3).apply { registers[6] = "\u0001\u0002"; registers.remove(7) }
         val d = driver(fake); d.open()
         val det = d.describe(CameraConnectionState.STREAMING)
         assertNull(det.firmwareVersion, "falls back to the USB bcdDevice in the manager"); assertNull(det.serialNumber)
@@ -83,7 +83,7 @@ class ThermalMasterHardwareTest {
     @Test fun realP3StatusCodesTwoAndThreeAreSuccessAndNeverWarn() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW); d.triggerShutter(); d.readTelemetry()
         assertTrue(logs(LogLevel.WARN).isEmpty() && logs(LogLevel.ERROR).isEmpty(), "status 2 (answer ready) and 3 (complete) are normal: ${logs(LogLevel.WARN)}")
-        assertEquals("00.00.02.21", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "identity reads answered with status 2 / 3 are used")
+        assertEquals("P30-1A00800061", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "identity reads answered with status 2 / 3 are used")
         assertNotNull(d.readTelemetry())
         Unit
     }
@@ -336,25 +336,26 @@ class ThermalMasterHardwareTest {
         val lines = d.diagnosticReport()
         assertEquals("[P3-HARDWARE-VERIFY]", lines.first())
         val b = d.block()
-        assertTrue(b.contains("reg 1 (Chip ID): 30 B  ${hexOf("AC020-CHIP-0042", 30)}  |  \"AC020-CHIP-0042\""), b)
-        assertTrue(b.contains("reg 2 (Firmware compile date): 12 B  ${hexOf("Nov 03 2025", 12)}  |  \"Nov 03 2025\""), b)
-        assertTrue(b.contains("reg 6 (Firmware version): 64 B  ${hexOf("00.00.02.21", 64)}  |  \"00.00.02.21\""), b)
-        assertTrue(b.contains("reg 7 (Part number): 64 B") && b.contains("\"TM-P3-PN100\""), b)
-        assertTrue(b.contains("reg 8 (Serial number): 64 B") && b.contains("\"P3SN0012345\""), b)
-        assertTrue(b.contains("reg 9 (Sensor ID): 64 B") && b.contains("\"SENSOR-9A\""), b)
+        assertTrue(b.contains("reg 1 (Chip ID): 30 B  ${hexOf("P3", 30)}  |  \"P3\""), b)
+        assertTrue(b.contains("reg 2 (Firmware revision): 12 B  ${hexOf("00.00.02.17", 12)}  |  \"00.00.02.17\""), b)
+        assertTrue(b.contains("reg 6 (Firmware version): 64 B  ${hexOf("P30-1A00800061", 64)}  |  \"P30-1A00800061\""), b)
+        assertTrue(b.contains("reg 7 (Model / serial number string): 64 B") && b.contains("\"P3025043EG090900549\""), b)
+        assertTrue(b.contains("reg 8 (Binary table (calibration)): 64 B  a5 35 00 00 a5 01") && b.contains("(binary data, not text)"), b)
+        assertTrue(b.contains("reg 9 (Binary table (sensor)): 64 B  00 00 42 00 a5 35"), b)
     }
 
     @Test fun nonTextRegistersAreShownAsRawBytesWithNoDecodedText() = runBlocking {
         val fake = FakeThermalMaster(p3); fake.registers[0x07] = "\u0001\u0002"
         val d = driver(fake); d.open()
         val b = d.block()
-        assertTrue(b.contains("reg 7 (Part number): 64 B  01 02") && b.contains("(not printable text)"), b)
+        assertTrue(b.contains("reg 7 (Model / serial number string): 64 B  01 02") && b.contains("(binary data, not text)"), b)
+        assertNull(d.describe(CameraConnectionState.STREAMING).serialNumber)
     }
 
     @Test fun identityIsStillReadWhenTheCameraDoesNotConfirmTheCommand() = runBlocking {
         val fake = FakeThermalMaster(p3); fake.rejected += (P.CMD_READ_REGISTER shl 8) or P.PARAM_READ
         val d = driver(fake); d.open()
-        assertEquals("00.00.02.21", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "text answers validate themselves")
+        assertEquals("P30-1A00800061", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "text answers validate themselves")
         assertTrue(d.block().contains("status after send: 00"), d.block())
     }
 
@@ -468,5 +469,57 @@ class ThermalMasterHardwareTest {
     @Test fun p1KeepsItsLegacyBehaviourAndContributesNoBlock() = runBlocking {
         val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake); d.open()
         assertTrue(d.diagnosticReport().isEmpty())
+    }
+
+    // ---------------------------------------------------------------- gain settle, reported gain, telemetry back-off, info-line temperatures
+
+    @Test fun gainReadBackWaitsForTheCameraToSettleAfterTheCommand() = runBlocking {
+        val fake = FakeThermalMaster(p3); val waits = mutableListOf<Pair<Long, Int>>()
+        val d = ThermalMasterP3Driver(fake, { now }, { ms -> waits += ms to fake.sentCommands.size })
+        d.open(); waits.clear()
+        val before = fake.sentCommands.size
+        d.setGain(GainMode.LOW)
+        val settle = waits.single { it.first == P.GAIN_SETTLE_MS }
+        assertEquals(before + 1, settle.second, "the settle pause comes right after the gain command and before any read-back")
+        assertEquals(GainMode.LOW, d.reportedGain)
+    }
+
+    @Test fun aCameraThatDropsOffTheBusDuringAGainChangeDoesNotFailTheCommand() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_READ; fake.rejectedStatus = 4   // read-back answers "not ready" (status 4)
+        d.setGain(GainMode.LOW)
+        assertNull(d.reportedGain, "an unconfirmed read-back must not claim the camera's gain is known")
+        assertNotNull(d.stepUntilFrame())
+        Unit
+    }
+
+    @Test fun reportedGainIsTheCamerasOwnAnswerAtConnect() = runBlocking {
+        for (g in listOf(1 to GainMode.HIGH, 0 to GainMode.LOW)) {
+            val fake = FakeThermalMaster(p3).apply { gain = g.first }; val d = driver(fake)
+            assertNull(d.reportedGain, "unknown before the camera was asked"); d.open()
+            assertEquals(g.second, d.reportedGain)
+        }
+    }
+
+    @Test fun aTelemetryFieldTheCameraKeepsRefusingIsDroppedFromPolling() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        fake.rejected += (P.CMD_SYSTEM shl 8) or P.PARAM_DEVICE_TEMP; fake.rejectedStatus = 4
+        repeat(P.TELEMETRY_MAX_FAILURES) { assertNotNull(d.readTelemetry()) }
+        val sent = fake.commandsOf(P.CMD_SYSTEM, P.PARAM_DEVICE_TEMP).size
+        repeat(3) { assertNotNull(d.readTelemetry()) }
+        assertEquals(sent, fake.commandsOf(P.CMD_SYSTEM, P.PARAM_DEVICE_TEMP).size, "no more traffic for the refused field")
+        assertEquals(1, logs(LogLevel.WARN).count { it.contains("no longer polled") })
+        val b = d.block()
+        assertTrue(b.contains("NOTE") && b.contains("device temperature (0x1010/0x91)") && b.contains("status 04"), b)
+        assertTrue(b.contains("Device temp 0x1010/0x91: (rejected / unreadable)"), b)
+        assertEquals(3100, assertNotNull(d.readTelemetry()).sensorTempRaw, "the other fields keep working")
+    }
+
+    @Test fun infoLineMaxAndMinTemperaturesAreDecodedForCrossChecking() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { infoLineExtra = mapOf(140 to 1, 141 to 0xad, 143 to 0x40, 145 to 0x60, 146 to 0x4d, 147 to 0x94, 149 to 1, 151 to 0x54, 152 to 0x49) }
+        val d = driver(fake); d.open(); d.warmUp()
+        val b = d.block()
+        assertTrue(b.contains("Frame-info enable [byte 140] = 01"), b)
+        assertTrue(b.contains("Max temp [bytes 141..146]: x=173 y=64 raw 19808 = 36.3") && b.contains("Min temp [bytes 147..152]: x=148 y=1 raw 18772 = 20.1"), b)
     }
 }
