@@ -6,69 +6,152 @@ import com.openir.diag.OpenIrLogger
 import com.openir.device.*
 import com.openir.device.thermalmaster.ThermalMasterProtocol as P
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.TimeSource
+
+/** Outcome of waiting for a command's status byte. */
+internal enum class CommandStatus {
+    DONE,
+    /** The status could not be read (transfer failed); the command is treated as sent, as before status polling existed. */
+    UNVERIFIED,
+    /** Still busy after [P.STATUS_MAX_BUSY_POLLS] polls. */
+    BUSY_TIMEOUT,
+    /** The camera rejected the command (status bits 2 or 3). */
+    ERROR;
+
+    val ok: Boolean get() = this == DONE || this == UNVERIFIED
+}
 
 /**
  * Shared bulk-stream engine for Thermal Master cameras that speak the raw radiometric bulk protocol (P3, P1).
  * Everything size-dependent is read from [profile]; model-specific facts (VID/PID, resolution, ranges, equations) live
- * only in each model's own package (`p3/`, `p1/`), which supply the profile through a thin subclass.
+ * only in each model's own package (`p3/`, `p1/`), which supply the profile and the opted-in [features] through a thin subclass.
  * Internal on purpose: nothing outside `device/thermalmaster/` may depend on it.
  */
 internal abstract class ThermalMasterBulkDriver(
     private val connection: UsbConnection,
     final override val profile: CameraDeviceProfile,
+    private val features: ThermalMasterFeatures = ThermalMasterFeatures.Legacy,
+    clockMs: (() -> Long)? = null,
+    /** Pause used by the start-up sequence and the status back-off; tests replace it so they need no real waiting. */
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) : ThermalCameraDriver {
     private val w = profile.width
     private val h = profile.height
     private val payload = P.frameBytes(w, h)
     private val total = payload + 2 * P.MARKER_SIZE          // start marker + pixels + end marker
+    private val metaStart = P.MARKER_SIZE + 2 * h * w         // first metadata row (the info line)
     private val frameBuf = ByteArray(total)
     private val chunk = ByteArray(P.BULK_CHUNK)
-    private var gain = GainMode.HIGH
+    @Volatile private var gain = GainMode.HIGH
     private var serial = 0L
     private var consecutiveTimeouts = 0
-    private var modelRegister: String? = null
-    private var firmwareRegister: String? = null
+    private var chipId: String? = null
+    private var compileDate: String? = null
+    private var firmwareVersion: String? = null
+    private var partNumber: String? = null
+    private var serialNumber: String? = null
+    private var sensorId: String? = null
+    private var gainAtConnect: GainMode? = null
     /** Armed after open() and setGain(): the next valid frame logs its markers + metadata rows once. */
     private var dumpNextFrame = true
 
-    // ---- command / status / response helpers (control transfers share one state machine; keep serial) ----
-    private fun send(cmd: ByteArray) {
+    /** Control transfers share one command / status state machine on the camera, so only one transaction may run at a time. */
+    private val commandLock = Mutex()
+    private val infoLine = if (features.hardwareNuc) ThermalMasterInfoLine() else null
+    private val tracker = ThermalMasterNucTracker(clockMs ?: defaultClock())
+    private var infoLineLogged = false
+
+    override val nucPhase: NucPhase get() = tracker.phase
+
+    // ---- command / status / response helpers (callers hold [commandLock]) ----
+    private suspend fun sendLocked(cmd: ByteArray): CommandStatus {
         check(connection.controlTransfer(P.REQ_TYPE_OUT_INTERFACE, P.REQ_SEND_COMMAND, 0, P.INTERFACE_CONTROL, cmd, cmd.size, 1000) >= 0) { "command write failed" }
-        status()
+        return awaitStatus(cmd)
     }
-    private fun status() { connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, ByteArray(1), 1, 1000) }
-    private fun read(cmd: ByteArray, length: Int): ByteArray {
-        send(cmd)
+
+    /** Reads the status byte. With [ThermalMasterFeatures.statusPolling]: waits while busy (1 ms steps) and reports rejections. */
+    private suspend fun awaitStatus(cmd: ByteArray): CommandStatus {
+        val buf = ByteArray(1)
+        if (!features.statusPolling) { connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, buf, 1, 1000); return CommandStatus.UNVERIFIED }
+        var polls = 0
+        while (true) {
+            buf[0] = 0
+            val n = connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_STATUS, 0, P.INTERFACE_CONTROL, buf, 1, 1000)
+            if (n < 1) {
+                OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.read", "Command status could not be read (transfer returned $n)", meta())
+                return CommandStatus.UNVERIFIED
+            }
+            when (val code = buf[0].toInt() and P.STATUS_MASK) {
+                P.STATUS_DONE -> return CommandStatus.DONE
+                P.STATUS_BUSY -> {
+                    if (++polls >= P.STATUS_MAX_BUSY_POLLS) {
+                        OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.status.busy", "Camera still busy after $polls status polls for command ${cmdName(cmd)}", meta())
+                        return CommandStatus.BUSY_TIMEOUT
+                    }
+                    sleep(P.STATUS_RETRY_DELAY_MS)
+                }
+                else -> {
+                    OpenIrLogger.throttled(LogLevel.ERROR, TAG, "$TAG.status.error.${cmdName(cmd)}", "Camera rejected command ${cmdName(cmd)} (status $code)", meta())
+                    return CommandStatus.ERROR
+                }
+            }
+        }
+    }
+
+    /** Writes [cmd], then returns its [length]-byte answer, or null when the camera rejected the command (never null without status polling). */
+    private suspend fun readLocked(cmd: ByteArray, length: Int): ByteArray? {
+        if (!sendLocked(cmd).ok) return null
         val out = ByteArray(length)
         connection.controlTransfer(P.REQ_TYPE_IN_INTERFACE, P.REQ_READ_RESPONSE, 0, P.INTERFACE_CONTROL, out, length, 1000)
-        status()
-        return out
+        return if (awaitStatus(cmd).ok) out else null
     }
+    private suspend fun send(cmd: ByteArray): CommandStatus = commandLock.withLock { sendLocked(cmd) }
+    private suspend fun read(cmd: ByteArray, length: Int): ByteArray? = commandLock.withLock { readLocked(cmd, length) }
+
+    private fun cmdName(cmd: ByteArray) = "0x" + "%02x%02x".format(cmd[0].toInt() and 0xFF, cmd[1].toInt() and 0xFF) + "/0x" + "%02x".format(cmd[2].toInt() and 0xFF)
+    private fun Int.hex2() = toString(16).padStart(2, '0')
+
+    private suspend fun readText(reg: Int, length: Int): String? = runCatching { read(P.readRegister(reg, length), length)?.let { printable(it) } }.getOrNull()
+
+    /** The camera's current gain, or null when it cannot be read. */
+    private suspend fun readGain(): GainMode? = read(P.readGain(), 1)?.let { when (it[0].toInt() and 0xFF) { 1 -> GainMode.HIGH; 0 -> GainMode.LOW; else -> null } }
 
     override suspend fun open() {
         info("Handshake 1/7: claim control + stream interfaces")
         if (!connection.claimInterface(P.INTERFACE_CONTROL) || !connection.claimInterface(P.INTERFACE_STREAM)) {
             throw UsbIoException("Could not claim camera interfaces")
         }
-        info("Handshake 2/7: identify (read model register)")
-        modelRegister = printable(read(P.readRegister(P.REG_MODEL, 30), 30)) // identify (also wakes the command channel)
-        // Same control-channel register read as the model query, issued before the stream interface is activated, so it
-        // can never race the bulk loop on the video endpoint. A failed / non-text answer just leaves the firmware unknown.
-        firmwareRegister = runCatching { printable(read(P.readRegister(P.REG_FIRMWARE, 30), 30)) }.getOrNull()
-        info("Firmware register: ${firmwareRegister ?: "not reported (non-text or empty)"}")
-        info("Handshake 3/7: initial start-stream command")
-        read(P.startStream(), 1)                        // initial start
-        delay(P.DELAY_BEFORE_STREAM_IFACE_MS)
+        info("Handshake 2/7: identify (read chip id, compile date" + if (features.identityRegisters) ", firmware, part / serial number, sensor id)" else ")")
+        // The first register read also wakes the command channel. All reads use the control channel before the stream interface
+        // is activated, so they can never race the bulk loop on the video endpoint. A failed / non-text answer just leaves a field unknown.
+        chipId = read(P.readRegister(P.REG_CHIP_ID, P.LEN_CHIP_ID), P.LEN_CHIP_ID)?.let { printable(it) }
+        compileDate = readText(P.REG_FIRMWARE_COMPILE_DATE, P.LEN_FIRMWARE_COMPILE_DATE)
+        if (features.identityRegisters) {
+            firmwareVersion = readText(P.REG_FIRMWARE_VERSION, P.LEN_IDENTITY_TEXT)
+            partNumber = readText(P.REG_PART_NUMBER, P.LEN_IDENTITY_TEXT)
+            serialNumber = readText(P.REG_SERIAL_NUMBER, P.LEN_IDENTITY_TEXT)
+            sensorId = readText(P.REG_SENSOR_ID, P.LEN_IDENTITY_TEXT)
+            info("Identity: firmware ${firmwareVersion ?: "not reported"}, part number ${partNumber ?: "not reported"}, sensor id ${sensorId ?: "not reported"} (serial number read: ${serialNumber != null})")
+        }
+        info("Chip id: ${chipId ?: "not reported (non-text or empty)"}; firmware compile date: ${compileDate ?: "not reported"}")
+        info("Handshake 3/7: read the camera's current gain")
+        gainAtConnect = runCatching { readGain() }.getOrNull()
+        gainAtConnect?.let { gain = it }
+        info("Gain at connect: ${gainAtConnect ?: "unreadable"}")
+        sleep(P.DELAY_BEFORE_STREAM_IFACE_MS)
         info("Handshake 4/7: activate stream interface (alt ${P.ALT_STREAM_ACTIVE})")
         if (!connection.setAlternateSetting(P.INTERFACE_STREAM, P.ALT_STREAM_ACTIVE)) warn("Stream alternate setting was rejected")
         info("Handshake 5/7: start-stream interface request")
         connection.controlTransfer(P.REQ_TYPE_OUT_DEVICE, P.REQ_START_STREAM_INTERFACE, 0, P.START_STREAM_INDEX, null, 0, 1000)
-        delay(P.DELAY_CAMERA_READY_MS)
+        sleep(P.DELAY_CAMERA_READY_MS)
         info("Handshake 6/7: flush stream endpoint")
         connection.bulkRead(P.ENDPOINT_VIDEO_IN, chunk, P.BULK_CHUNK, 100) // expected to time out / flush
-        info("Handshake 7/7: final start-stream command")
-        read(P.startStream(), 1)                        // final start
+        info("Handshake 7/7: final gain read (start-stream confirmation)")
+        runCatching { readGain() }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it }
         dumpNextFrame = true
+        infoLine?.reset(); tracker.reset(); infoLineLogged = false
         info("Handshake complete")
     }
 
@@ -99,18 +182,53 @@ internal abstract class ThermalMasterBulkDriver(
             OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.counter", "Frame start / end counters differ; frame dropped", meta(P.ENDPOINT_VIDEO_IN))
             return null
         }
-        if (resynced) return null // first complete frame after a shutter resync is dropped to stay glitch-free
+        var hardware: FrameHardwareStatus? = null
+        if (infoLine != null) {
+            hardware = infoLine.decode(frameBuf, metaStart)
+            if (hardware != null && !infoLineLogged) { infoLineLogged = true; info("Frame info line validated against the frame counter; the camera's shutter state now drives the NUC hold") }
+            // The partial data left in the pipe by the start-up flush is not a shutter event: only a resync after a delivered frame is.
+            if (resynced && serial == 0L) return null
+            if (holdForShutter(hardware, resynced)) return null
+        } else if (resynced) return null // first complete frame after a shutter resync is dropped to stay glitch-free
         if (dumpNextFrame) { dumpNextFrame = false; logHeaderDump() }
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
-        return ThermalFrame(profile, gain, raw, serial++)
+        return ThermalFrame(profile, gain, raw, serial++, hardware)
+    }
+
+    /** Advances the NUC tracker with this frame; true = the frame belongs to a shutter cycle and must be discarded (the last genuine frame stays on screen). */
+    private suspend fun holdForShutter(hardware: FrameHardwareStatus?, resynced: Boolean): Boolean {
+        val before = tracker.phase
+        tracker.onFrame(hardware, resynced)
+        if (tracker.phase != NucPhase.RUNNING) return false
+        if (before != NucPhase.RUNNING) info("NUC hold started: ${tracker.lastReason}")
+        if (tracker.needsShutterPoll()) tracker.onShutterState(runCatching { readShutterState() }.getOrNull())
+        val held = tracker.holdFrame()
+        if (!held) info("NUC hold ended: ${tracker.lastReason}")
+        return held
+    }
+
+    private suspend fun readShutterState(): ShutterState? = read(P.readShutterState(), 1)?.let {
+        when (it[0].toInt() and 0xFF) { P.SHUTTER_CLOSED -> ShutterState.CLOSED; P.SHUTTER_OPEN -> ShutterState.OPEN; else -> ShutterState.UNKNOWN }
+    }
+
+    override suspend fun readTelemetry(): CameraTelemetry? {
+        if (!features.telemetry) return null
+        return commandLock.withLock {
+            val temp = readLocked(P.readDeviceTemp(), 2)?.let { u16le(it) }
+            val vtemp = readLocked(P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
+            val fpc = readLocked(P.readRealtime(P.REALTIME_FPC_TEMP), 2)?.let { u16le(it) }
+            val shutter = readLocked(P.readShutterState(), 1)?.let {
+                when (it[0].toInt() and 0xFF) { P.SHUTTER_CLOSED -> ShutterState.CLOSED; P.SHUTTER_OPEN -> ShutterState.OPEN; else -> ShutterState.UNKNOWN }
+            }
+            CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, fpcTempRaw = fpc, shutter = shutter).takeUnless { it.isEmpty }
+        }
     }
 
     /** One-shot diagnostic: start marker, metadata rows (h..h+1) and end marker as hex, to verify gain telemetry. No pixel data. */
     private fun logHeaderDump() {
-        fun hex(from: Int, len: Int) = (from until from + len).joinToString(" ") { "%02x".format(frameBuf[it].toInt() and 0xFF) }
-        val metaStart = P.MARKER_SIZE + 2 * h * w
+        fun hex(from: Int, len: Int) = (from until from + len).joinToString(" ") { v -> (frameBuf[v].toInt() and 0xFF).hex2() }
         val rowBytes = 2 * w
         val msg = "Frame dump (gain=$gain, serial=$serial): start=[${hex(0, P.MARKER_SIZE)}] " +
             "row$h=[${hex(metaStart, rowBytes)}] row${h + 1}=[${hex(metaStart + rowBytes, rowBytes)}] " +
@@ -125,14 +243,40 @@ internal abstract class ThermalMasterBulkDriver(
     }
 
     override fun describe(state: CameraConnectionState) = ConnectedCameraDetails.from(
-        profile, state, firmwareVersion = firmwareRegister, extras = listOfNotNull(modelRegister?.let { "Model register" to it }),
+        profile, state, firmwareVersion = firmwareVersion, serialNumber = serialNumber?.let(::sanitizeUsbSerial),
+        extras = listOfNotNull(
+            chipId?.let { "Chip ID" to it }, compileDate?.let { "Firmware compile date" to it },
+            partNumber?.let { "Part number" to it }, sensorId?.let { "Sensor ID" to it },
+            gainAtConnect?.let { "Gain at connect" to it.label },
+        ),
     )
 
     private fun le32(b: ByteArray, o: Int) =
         (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or ((b[o + 2].toInt() and 0xFF) shl 16) or ((b[o + 3].toInt() and 0xFF) shl 24)
 
-    override suspend fun setGain(gain: GainMode) { send(P.setGain(gain == GainMode.HIGH)); this.gain = gain; dumpNextFrame = true; info("Gain set to $gain") }
-    override suspend fun triggerShutter() { send(P.shutter()); info("NUC shutter command sent") }
+    override suspend fun setGain(gain: GainMode) {
+        commandLock.withLock {
+            var attempt = 0
+            while (true) {
+                if (!sendLocked(P.setGain(gain == GainMode.HIGH)).ok) throw UsbIoException("Camera rejected the gain command ($gain)")
+                val reported = runCatching { readLocked(P.readGain(), 1) }.getOrNull()?.let { when (it[0].toInt() and 0xFF) { 1 -> GainMode.HIGH; 0 -> GainMode.LOW; else -> null } }
+                if (reported == null) { this.gain = gain; info("Gain set to $gain (read-back unavailable)"); break }
+                if (reported == gain) { this.gain = gain; info("Gain set to $gain (verified by read-back)"); break }
+                if (++attempt >= 2) {
+                    this.gain = reported // frames must carry the gain the camera really uses
+                    OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.gain.verify", "Gain read-back mismatch: asked for $gain, camera reports $reported", meta())
+                    break
+                }
+            }
+        }
+        dumpNextFrame = true
+    }
+
+    override suspend fun triggerShutter() {
+        if (!send(P.shutter()).ok) throw UsbIoException("Camera rejected the shutter command")
+        if (features.hardwareNuc) tracker.requestUserCycle()
+        info("NUC shutter command sent")
+    }
 
     override fun close() {
         info("Driver closing (stream interface to idle)")
@@ -145,5 +289,11 @@ internal abstract class ThermalMasterBulkDriver(
     private fun info(m: String) = OpenIrLogger.i(TAG, m, meta())
     private fun warn(m: String) = OpenIrLogger.w(TAG, m, meta())
 
-    companion object { private const val TAG = "thermalmaster" }
+    companion object {
+        private const val TAG = "thermalmaster"
+        private fun defaultClock(): () -> Long { val start = TimeSource.Monotonic.markNow(); return { start.elapsedNow().inWholeMilliseconds } }
+        private fun u16le(b: ByteArray) = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8)
+        /** Hundredths of a degree; a value above 200 deg C can only be hundredths of a kelvin, so it is converted. */
+        internal fun deviceTempCelsius(raw: Int): Double { val v = raw / P.DEVICE_TEMP_DIVISOR; return if (v > 200.0) v - 273.15 else v }
+    }
 }

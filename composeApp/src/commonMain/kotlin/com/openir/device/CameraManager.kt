@@ -41,6 +41,8 @@ private const val TAG = "Camera"
 const val DEFAULT_WATCHDOG_TIMEOUT_MS = 3_000L
 private const val WATCHDOG_POLL_MS = 250L
 private const val RANGE_SLACK_C = 5.0
+/** How often housekeeping telemetry is polled while streaming (slow on purpose: it shares the control channel with commands). */
+const val TELEMETRY_POLL_MS = 2_000L
 
 /**
  * Owns camera selection, acquisition and reconnection. USB reading runs on a dedicated I/O coroutine and
@@ -72,6 +74,13 @@ class CameraManager(
      * driver of whichever camera is attached, so plugging in or swapping models updates it without any UI change.
      */
     val cameraDetails: StateFlow<ConnectedCameraDetails?> = _details
+
+    private val _telemetry = MutableStateFlow<CameraTelemetry?>(null)
+    /** Latest housekeeping values of the streaming camera (null when none is streaming or the camera has no telemetry). Shown in Diagnostics. */
+    val telemetry: StateFlow<CameraTelemetry?> = _telemetry
+    private val _nucPhase = MutableStateFlow(NucPhase.IDLE)
+    /** The camera's own NUC / shutter phase (always [NucPhase.IDLE] for cameras without [CameraCapabilities.hardwareNucState]). Drives the pre-shutter HUD indicator. */
+    val nucPhase: StateFlow<NucPhase> = _nucPhase
 
     /** True while the OS denied access to an attached camera (Linux udev rule missing); drives the "Grant USB Access" dialog. */
     val usbAccessDenied: StateFlow<Boolean> get() = usb.accessDenied
@@ -267,7 +276,7 @@ class CameraManager(
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
             _lastError.value = e.message ?: e::class.simpleName
             OpenIrLogger.e(driverId, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", meta, e)
-        } finally { driver = null; d.close(); _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
+        } finally { driver = null; d.close(); _telemetry.value = null; _nucPhase.value = NucPhase.IDLE; _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
     }
 
     /**
@@ -288,18 +297,33 @@ class CameraManager(
 
     private suspend fun streamWithWatchdog(d: ThermalCameraDriver) = coroutineScope {
         val lastFrame = DeliveryClock()
+        val hardwareNuc = d.capabilities.hardwareNucState
+        val lastHardware = MutableStateFlow<FrameHardwareStatus?>(null)
         val reader = launch(Dispatchers.IO) {
             var firstFrame = true
             val meta = LogMeta.of(vidPid = LogMeta.vidPid(d.profile.vendorId, d.profile.productId))
             val driverId = driverIdOf(d.profile)
             while (isActive && demoOverride != true) {
                 val f = d.readFrame()
+                if (hardwareNuc) _nucPhase.value = d.nucPhase
                 if (f == null) { OpenIrLogger.throttled(LogLevel.DEBUG, driverId, "$driverId.dropped", "Dropped partial / duplicate frame", meta); continue }
                 if (firstFrame) { firstFrame = false; OpenIrLogger.i(driverId, "First frame arrived", meta + LogMeta.of(frameSerial = f.serial, gainMode = f.gain.name)) }
                 warnIfOutOfRange(driverId, f, meta)
                 frames.publish(f); lastFrame.touch()
+                if (hardwareNuc) f.hardware?.let { lastHardware.value = it }
             }
         }
+        val poller = if (d.capabilities.telemetry) launch(Dispatchers.IO) {
+            val driverId = driverIdOf(d.profile)
+            while (isActive) {
+                delay(TELEMETRY_POLL_MS)
+                val t = try { d.readTelemetry() }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { OpenIrLogger.throttled(LogLevel.WARN, driverId, "$driverId.telemetry", "Telemetry read failed: ${e.message}", LogMeta.of(vidPid = LogMeta.vidPid(d.profile.vendorId, d.profile.productId))); null }
+                val hw = lastHardware.value
+                _telemetry.value = t?.copy(sunProtect = hw?.sunProtect ?: t.sunProtect, hardwareSunProtect = hw?.hardwareSunProtect ?: t.hardwareSunProtect)
+            }
+        } else null
         val dog = launch {
             while (isActive && reader.isActive) {
                 delay(WATCHDOG_POLL_MS)
@@ -315,7 +339,7 @@ class CameraManager(
             }
         }
         reader.join()
-        dog.cancel()
+        dog.cancel(); poller?.cancel()
     }
 
     private suspend fun runDemo(reconnecting: Boolean) = coroutineScope {

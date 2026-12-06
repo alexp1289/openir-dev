@@ -14,11 +14,16 @@ data class CameraCapabilities(
     val hardwareEmissivity: Boolean = false,
     /** The camera has its own temperature-offset register (driver implements [ThermalCameraDriver.setHardwareOffset]). */
     val hardwareOffset: Boolean = false,
+    /** The driver can read housekeeping values (device / sensor temperatures, shutter state) via [ThermalCameraDriver.readTelemetry]. */
+    val telemetry: Boolean = false,
+    /** Frames carry the camera's own shutter / NUC state, so the pre-shutter indicator and the frame hold follow the hardware, not a timer. */
+    val hardwareNucState: Boolean = false,
 ) {
     /** Human-readable list of the supported optional features (for the camera details view). */
     val summary: List<Pair<String, Boolean>> get() = listOf(
         "Manual NUC shutter" to manualShutter, "Gain mode switching" to gainSwitching,
         "Hardware emissivity register" to hardwareEmissivity, "Hardware temperature offset" to hardwareOffset,
+        "Device telemetry" to telemetry, "Hardware NUC state" to hardwareNucState,
     )
 
     companion object {

@@ -27,6 +27,18 @@ interface ThermalCameraDriver {
 
     /** Writes the camera's own temperature-offset register (deg C). Called only when [CameraCapabilities.hardwareOffset] is true. */
     suspend fun setHardwareOffset(offsetC: Double) {}
+
+    /**
+     * Reads the camera's housekeeping values (temperatures, shutter state). Called periodically by [CameraManager] only when
+     * [CameraCapabilities.telemetry] is true; must be safe to call while frames stream. Null when nothing could be read.
+     */
+    /**
+     * The camera's own NUC / shutter phase, when [CameraCapabilities.hardwareNucState] is true. Updated while frames are being
+     * read, including the frames the driver holds back during a shutter cycle, so the HUD can show it without a new frame.
+     */
+    val nucPhase: NucPhase get() = NucPhase.IDLE
+
+    suspend fun readTelemetry(): CameraTelemetry? = null
     fun close()
 
     /**

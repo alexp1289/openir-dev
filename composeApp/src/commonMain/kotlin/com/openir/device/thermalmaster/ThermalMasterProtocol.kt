@@ -31,13 +31,47 @@ object ThermalMasterProtocol {
 
     // Command types (first two bytes, big-endian on the wire), params, registers
     const val CMD_READ_REGISTER = 0x0101
-    const val CMD_STREAM_CONTROL = 0x012F
+    /** Gain command group: [PARAM_READ] reads the current gain (1 = high, 0 = low), [PARAM_GAIN] sets it. */
+    const val CMD_GAIN = 0x012F
     const val CMD_SHUTTER = 0x0136
     const val PARAM_READ = 0x0081
     const val PARAM_GAIN = 0x0041
     const val PARAM_SHUTTER = 0x0043
-    const val REG_MODEL = 0x01
-    const val REG_FIRMWARE = 0x02
+    const val CMD_SYSTEM = 0x1010
+    const val CMD_REALTIME = 0x010F
+    const val CMD_FFC = 0x1002
+    const val PARAM_DEVICE_TEMP = 0x0091
+    const val PARAM_REALTIME = 0x0086
+    const val PARAM_SHUTTER_STATE = 0x0083
+
+    // Device-information registers (read with CMD_READ_REGISTER; response length differs per register)
+    const val REG_CHIP_ID = 0x01              // 30 bytes, text
+    const val REG_FIRMWARE_COMPILE_DATE = 0x02 // 12 bytes, text (NOT the firmware version)
+    const val REG_FIRMWARE_VERSION = 0x06     // 64 bytes, text
+    const val REG_PART_NUMBER = 0x07          // 64 bytes, text
+    const val REG_SERIAL_NUMBER = 0x08        // 64 bytes, text
+    const val REG_SENSOR_ID = 0x09            // 64 bytes, text
+    const val LEN_CHIP_ID = 30
+    const val LEN_FIRMWARE_COMPILE_DATE = 12
+    const val LEN_IDENTITY_TEXT = 64
+
+    // Realtime-status selector (argument of CMD_REALTIME / PARAM_REALTIME)
+    const val REALTIME_SENSOR_VTEMP = 0
+    const val REALTIME_FPC_TEMP = 1
+
+    // Shutter state byte returned by CMD_FFC / PARAM_SHUTTER_STATE
+    const val SHUTTER_CLOSED = 0
+    const val SHUTTER_OPEN = 1
+
+    // Command status byte (control request 0xC1 / REQ_READ_STATUS): bits 0-1
+    const val STATUS_MASK = 0x03
+    const val STATUS_DONE = 0
+    const val STATUS_BUSY = 1             // 2 and 3 are command errors
+    const val STATUS_RETRY_DELAY_MS = 1L
+    const val STATUS_MAX_BUSY_POLLS = 1_000
+
+    /** Device temperature register is reported in hundredths of a degree. */
+    const val DEVICE_TEMP_DIVISOR = 100.0
 
     // Delays mandated by the camera start sequence (without them it accepts commands but never streams)
     const val DELAY_BEFORE_STREAM_IFACE_MS = 1_000L
@@ -48,8 +82,12 @@ object ThermalMasterProtocol {
     const val BULK_CHUNK = 16_384
     const val NATIVE_FPS = 25
     const val AUTO_NUC_INTERVAL_SECONDS = 90
-    /** Mechanical shutter (NUC) cycle: hold last genuine frame for about this long. */
+    /** Nominal mechanical shutter (NUC) cycle. Only the fallback hold when the camera's own shutter state cannot be read. */
     const val NUC_HOLD_MS = 500L
+    /** Safety net: a hardware-driven hold never lasts longer than this, whatever the camera reports. */
+    const val NUC_HOLD_TIMEOUT_MS = 2_000L
+    /** Shutter state is polled at most this often while a hold is active. */
+    const val NUC_POLL_INTERVAL_MS = 40L
 
     // Marker sync bytes (byte 1 of a 12-byte marker); counters are little-endian
     const val SYNC_START_EVEN = 0x8C
@@ -107,7 +145,11 @@ object ThermalMasterProtocol {
     }
 
     fun readRegister(reg: Int, length: Int) = buildCommand(CMD_READ_REGISTER, PARAM_READ, reg, length)
-    fun startStream() = buildCommand(CMD_STREAM_CONTROL, PARAM_READ, 0, 1)
-    fun setGain(high: Boolean) = buildCommand(CMD_STREAM_CONTROL, PARAM_GAIN, if (high) 1 else 0, 0)
+    /** Reads the camera's current gain (1 byte: 1 = high, 0 = low). Used at connect and to verify [setGain]. */
+    fun readGain() = buildCommand(CMD_GAIN, PARAM_READ, 0, 1)
+    fun setGain(high: Boolean) = buildCommand(CMD_GAIN, PARAM_GAIN, if (high) 1 else 0, 0)
+    fun readDeviceTemp() = buildCommand(CMD_SYSTEM, PARAM_DEVICE_TEMP, 0, 2)
+    fun readRealtime(selector: Int) = buildCommand(CMD_REALTIME, PARAM_REALTIME, selector, 2)
+    fun readShutterState() = buildCommand(CMD_FFC, PARAM_SHUTTER_STATE, 0, 1)
     fun shutter() = buildCommand(CMD_SHUTTER, PARAM_SHUTTER, 0, 0)
 }

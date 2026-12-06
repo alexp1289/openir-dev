@@ -7,7 +7,7 @@ import com.openir.device.ConnectedCameraDetails
 import com.openir.device.GainMode
 import com.openir.device.ThermalCameraDriverFactory
 import com.openir.device.UsbConnection
-import com.openir.device.thermalmaster.ThermalMasterProtocol as P
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,34 +24,7 @@ class DeviceFixture(val connection: UsbConnection, val expectedRaw: (pixel: Int)
  * adding its fixture next to its own driver tests, never editing another camera's.
  */
 private val fixtures: Map<String, (CameraDeviceProfile) -> DeviceFixture> = mapOf(
-    "thermalmaster" to { profile ->
-        val w = profile.width; val h = profile.height
-        val total = P.frameBytes(w, h) + 2 * P.MARKER_SIZE
-        val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
-        val expected = { i: Int -> 300 * 64 + (i % 97) }            // 26.85 deg C plus a small per-pixel pattern
-        var serial = 0
-        val queue = ArrayDeque<ByteArray>()
-        fun nextFrame() {
-            val b = ByteArray(total)
-            for (m in listOf(0, total - P.MARKER_SIZE)) { b[m + 1] = P.SYNC_START_EVEN.toByte(); for (k in 0..3) b[m + P.CNT1_OFFSET + k] = (serial shr (8 * k)).toByte() }
-            for (i in 0 until w * h) { val v = expected(i); b[base + 2 * i] = v.toByte(); b[base + 2 * i + 1] = (v shr 8).toByte() }
-            serial++
-            var pos = 0
-            while (pos < total - P.MARKER_SIZE) { val n = minOf(P.BULK_CHUNK, total - P.MARKER_SIZE - pos); queue.add(b.copyOfRange(pos, pos + n)); pos += n }
-            queue.add(b.copyOfRange(total - P.MARKER_SIZE, total))
-        }
-        DeviceFixture(object : UsbConnection {
-            override fun claimInterface(number: Int) = true
-            override fun setAlternateSetting(number: Int, alternate: Int) = true
-            override fun controlTransfer(requestType: Int, request: Int, value: Int, index: Int, data: ByteArray?, length: Int, timeoutMs: Int) = maxOf(length, 0)
-            override fun bulkRead(endpoint: Int, buffer: ByteArray, length: Int, timeoutMs: Int): Int {
-                if (queue.isEmpty()) nextFrame()
-                val c = queue.removeFirst(); c.copyInto(buffer); return c.size
-            }
-            override fun clearHalt(endpoint: Int) {}
-            override fun close() {}
-        }, expected)
-    },
+    "thermalmaster" to { profile -> val fake = FakeThermalMaster(profile); DeviceFixture(fake, fake.expectedRaw) },
 )
 
 class DriverContractTest {
@@ -108,8 +81,10 @@ class DriverContractTest {
             if (driver.capabilities.gainSwitching) p.gainModes.forEach { driver.setGain(it) }
             if (driver.capabilities.manualShutter) driver.triggerShutter()
             var frame = driver.readFrame(); var tries = 0
-            while (frame == null && tries++ < 10) frame = driver.readFrame() // a driver may drop partial / resync frames, but must deliver soon
-            val fr = assertNotNull(frame, "${p.id}: no frame after 10 reads")
+            // A driver may drop partial / resync frames (and hold the picture during a shutter cycle), but must deliver soon. Reads are
+            // paced at the camera's frame period, as on real hardware, because a hardware-driven hold follows real time.
+            while (frame == null && tries++ < 40) { delay(p.frameIntervalMs); frame = driver.readFrame() }
+            val fr = assertNotNull(frame, "${p.id}: no frame after 40 paced reads")
             assertTrue(fr.profile === p, "${p.id}: frame must carry its own profile")
             assertEquals(p.width * p.height, fr.raw.size, "${p.id}: raw matrix must be exactly width*height")
             for (i in fr.raw.indices) assertEquals(fx.expectedRaw(i), fr.raw[i], "${p.id}: raw word $i (unpacking / endianness)")
@@ -119,6 +94,45 @@ class DriverContractTest {
             val second = driver.readFrame() ?: driver.readFrame()
             if (second != null) assertEquals(fr.serial + 1, second.serial, "${p.id}: frame serials are consecutive (no dropped / duplicated frames)")
             driver.close(); driver.close()  // closing twice must be harmless
+        }
+    }
+
+    @Test fun telemetryCapabilityIsHonestForEveryDriver() = runBlocking {
+        for ((f, p) in all) {
+            val driver = registry.createDriver(p, fixtures.getValue(f.id)(p).connection)
+            driver.open()
+            val t = driver.readTelemetry()
+            if (driver.capabilities.telemetry) {
+                assertNotNull(t, "${p.id} declares telemetry but returned none"); assertTrue(!t.isEmpty && t.rows().all { (k, v) -> k.isNotBlank() && v.isNotBlank() }, "${p.id} telemetry rows")
+            } else assertEquals(null, t, "${p.id} does not declare telemetry, so it must not report any")
+            driver.close()
+        }
+    }
+
+    @Test fun hardwareNucStateCapabilityIsHonestForEveryDriver() = runBlocking {
+        for ((f, p) in all) {
+            val driver = registry.createDriver(p, fixtures.getValue(f.id)(p).connection)
+            driver.open()
+            val frames = (1..20).mapNotNull { driver.readFrame() }
+            assertTrue(frames.isNotEmpty(), "${p.id}: frames")
+            if (driver.capabilities.hardwareNucState) {
+                assertTrue(frames.any { it.hardware != null }, "${p.id} declares hardware NUC state but frames never carry it")
+                assertEquals(com.openir.device.NucPhase.IDLE, driver.nucPhase, "${p.id}: idle when no cycle is scheduled")
+            } else {
+                assertTrue(frames.all { it.hardware == null }, "${p.id} does not declare hardware NUC state"); assertEquals(com.openir.device.NucPhase.IDLE, driver.nucPhase)
+            }
+            driver.close()
+        }
+    }
+
+    @Test fun identityDetailsAreCleanAfterOpen() = runBlocking {
+        for ((f, p) in all) {
+            val driver = registry.createDriver(p, fixtures.getValue(f.id)(p).connection)
+            driver.open()
+            val d = driver.describe(CameraConnectionState.STREAMING)
+            assertTrue(d.extras.all { (k, v) -> k.isNotBlank() && v.isNotBlank() && !k.contains("Model register") }, "${p.id} extras")
+            assertTrue(d.firmwareVersion?.isNotBlank() ?: true && d.serialNumber?.isNotBlank() ?: true)
+            driver.close()
         }
     }
 }

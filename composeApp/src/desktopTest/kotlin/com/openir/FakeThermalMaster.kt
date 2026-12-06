@@ -1,0 +1,126 @@
+package com.openir
+
+import com.openir.device.CameraDeviceProfile
+import com.openir.device.UsbConnection
+import com.openir.device.thermalmaster.ThermalMasterProtocol as P
+
+/**
+ * A scriptable Thermal Master over [UsbConnection]: it answers the vendor control commands (identity registers, gain, telemetry,
+ * shutter state, command status) and streams bulk frames whose info line carries a frame counter, an FFC countdown and the
+ * sun-protect flags. Every knob is a plain field so a test can script exactly one behaviour. Used by the contract fixture and
+ * by [ThermalMasterHardwareTest].
+ */
+class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int) -> Int = { 300 * 64 + (it % 97) }) : UsbConnection {
+    // ---- scripted device state ----
+    val registers = mutableMapOf(
+        0x01 to "AC020-CHIP-0042", 0x02 to "Nov 03 2025", 0x06 to "00.00.02.21", 0x07 to "TM-P3-PN100", 0x08 to "P3SN0012345", 0x09 to "SENSOR-9A",
+    )
+    var gain = 1                       // 1 = high, 0 = low
+    var ignoreGainSet = false
+    var deviceTempRaw = 2750           // hundredths of a degree
+    var vtempRaw = 3100
+    var fpcRaw = 4100
+    var shutterOpen = true
+    /** A real shutter closes for a moment after the trigger command: queue closed, closed, open. Tests that script the shutter themselves switch this off. */
+    var autoShutterCycle = true
+    /** Next shutter-state answers (1 open, 0 closed); when empty the camera answers [shutterOpen]. */
+    val shutterScript = ArrayDeque<Int>()
+    /** Status bytes returned by the next status reads (e.g. 1,1,1 = busy three times); when empty the status is 0 (done). */
+    val statusScript = ArrayDeque<Int>()
+    /** Commands (type shl 8 or param) whose status is "rejected" (2). */
+    val rejected = mutableSetOf<Int>()
+    var counterBigEndian = false
+    var frozenCounter = false
+    var countdown: (frameIndex: Int) -> Int = { 0 }
+    var sunProtect = false
+    var hardwareSunProtect = false
+
+    // ---- observations ----
+    val sentCommands = mutableListOf<ByteArray>()
+    var statusReads = 0
+    var shutterTriggers = 0
+
+    private val w = profile.width
+    private val h = profile.height
+    private val total = P.frameBytes(w, h) + 2 * P.MARKER_SIZE
+    private val metaStart = P.MARKER_SIZE + 2 * h * w
+    private val queue = ArrayDeque<ByteArray>()
+    private var frameIndex = 0
+    private var lastCommand = ByteArray(P.COMMAND_SIZE)
+    private var nextStatusRejected = false
+
+    /** The next bulk read returns a short 12-byte chunk first, like the partial duplicate the camera emits after a shutter move. */
+    fun injectPartialFrame() { queue.addFirst(ByteArray(P.MARKER_SIZE)) }
+
+    fun commandsOf(type: Int, param: Int) = sentCommands.filter { ((it[0].toInt() and 0xFF) shl 8 or (it[1].toInt() and 0xFF)) == type && (it[2].toInt() and 0xFF) == param }
+
+    override fun claimInterface(number: Int) = true
+    override fun setAlternateSetting(number: Int, alternate: Int) = true
+
+    override fun controlTransfer(requestType: Int, request: Int, value: Int, index: Int, data: ByteArray?, length: Int, timeoutMs: Int): Int {
+        when {
+            requestType == P.REQ_TYPE_OUT_INTERFACE && request == P.REQ_SEND_COMMAND && data != null -> {
+                lastCommand = data.copyOf(length); sentCommands += lastCommand
+                nextStatusRejected = ((type() shl 8) or u8(2)) in rejected
+                apply()
+            }
+            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_STATUS && data != null -> {
+                statusReads++
+                data[0] = (if (nextStatusRejected) 2 else (statusScript.removeFirstOrNull() ?: 0)).toByte()
+                nextStatusRejected = false
+                return 1
+            }
+            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_RESPONSE && data != null -> { respond().copyInto(data, 0, 0, minOf(length, data.size)); return length }
+        }
+        return maxOf(length, 0)
+    }
+
+    private fun u8(i: Int) = lastCommand[i].toInt() and 0xFF
+    private fun type() = (u8(0) shl 8) or u8(1)
+
+    private fun apply() {
+        if (type() == P.CMD_GAIN && u8(2) == P.PARAM_GAIN && !ignoreGainSet) gain = u8(4)
+        if (type() == P.CMD_SHUTTER && u8(2) == P.PARAM_SHUTTER) { shutterTriggers++; if (autoShutterCycle) shutterScript.addAll(listOf(0, 0, 1)) }
+    }
+
+    private fun respond(): ByteArray {
+        val len = u8(12) or (u8(13) shl 8)
+        val out = ByteArray(maxOf(len, 2))
+        fun le16(v: Int) { out[0] = v.toByte(); out[1] = (v shr 8).toByte() }
+        when {
+            type() == P.CMD_READ_REGISTER && u8(2) == P.PARAM_READ -> registers[u8(4)]?.let { it.encodeToByteArray().copyInto(out) }
+            type() == P.CMD_GAIN && u8(2) == P.PARAM_READ -> out[0] = gain.toByte()
+            type() == P.CMD_SYSTEM && u8(2) == P.PARAM_DEVICE_TEMP -> le16(deviceTempRaw)
+            type() == P.CMD_REALTIME && u8(2) == P.PARAM_REALTIME -> le16(if (u8(4) == P.REALTIME_SENSOR_VTEMP) vtempRaw else fpcRaw)
+            type() == P.CMD_FFC && u8(2) == P.PARAM_SHUTTER_STATE -> out[0] = (shutterScript.removeFirstOrNull() ?: if (shutterOpen) 1 else 0).toByte()
+        }
+        return out
+    }
+
+    override fun bulkRead(endpoint: Int, buffer: ByteArray, length: Int, timeoutMs: Int): Int {
+        if (queue.isEmpty()) nextFrame()
+        val c = queue.removeFirst(); c.copyInto(buffer); return c.size
+    }
+
+    private fun nextFrame() {
+        val b = ByteArray(total)
+        for (m in listOf(0, total - P.MARKER_SIZE)) { b[m + 1] = P.SYNC_START_EVEN.toByte(); for (k in 0..3) b[m + P.CNT1_OFFSET + k] = (frameIndex shr (8 * k)).toByte() }
+        val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
+        for (i in 0 until w * h) { val v = expectedRaw(i); b[base + 2 * i] = v.toByte(); b[base + 2 * i + 1] = (v shr 8).toByte() }
+        fun put16(offset: Int, v: Int) {
+            if (counterBigEndian) { b[metaStart + offset] = (v shr 8).toByte(); b[metaStart + offset + 1] = v.toByte() }
+            else { b[metaStart + offset] = v.toByte(); b[metaStart + offset + 1] = (v shr 8).toByte() }
+        }
+        put16(128, if (frozenCounter) 7 else frameIndex)
+        put16(42, countdown(frameIndex))
+        b[metaStart + 82] = if (sunProtect) 1 else 0
+        b[metaStart + 138] = if (hardwareSunProtect) 1 else 0
+        frameIndex++
+        var pos = 0
+        while (pos < total - P.MARKER_SIZE) { val n = minOf(P.BULK_CHUNK, total - P.MARKER_SIZE - pos); queue.add(b.copyOfRange(pos, pos + n)); pos += n }
+        queue.add(b.copyOfRange(total - P.MARKER_SIZE, total))
+    }
+
+    override fun clearHalt(endpoint: Int) {}
+    override fun close() {}
+}

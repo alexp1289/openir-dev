@@ -6,6 +6,7 @@ import com.openir.device.GainMode
 import com.openir.device.ThermalCameraDriver
 import com.openir.device.UsbConnection
 import com.openir.device.thermalmaster.ThermalMasterBulkDriver
+import com.openir.device.thermalmaster.ThermalMasterFeatures
 import com.openir.device.thermalmaster.ThermalMasterModel
 import com.openir.device.thermalmaster.ThermalMasterProtocol as P
 
@@ -17,7 +18,7 @@ object ThermalMasterP3 : ThermalMasterModel {
         id = "thermalmaster-p3", displayName = "Thermal Master P3", manufacturer = "Thermal Master",
         driverName = "Thermal Master driver", protocolName = "Raw radiometric USB stream (vendor control + bulk)",
         vendorId = P.VENDOR_ID, productId = PRODUCT_ID, width = 256, height = 192, nativeFps = P.NATIVE_FPS,
-        gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true), isSimulated = false,
+        gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true, telemetry = true, hardwareNucState = true), isSimulated = false,
         autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
         highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
         factoryRawToCelsius = { raw, _ -> P.rawToCelsius(raw) },
@@ -26,4 +27,16 @@ object ThermalMasterP3 : ThermalMasterModel {
     override fun createDriver(connection: UsbConnection): ThermalCameraDriver = ThermalMasterP3Driver(connection)
 }
 
-internal class ThermalMasterP3Driver(connection: UsbConnection) : ThermalMasterBulkDriver(connection, ThermalMasterP3.profile)
+/**
+ * The P3 opts into every protocol feature: command status polling, identity registers (firmware / part / serial / sensor id),
+ * housekeeping telemetry and the hardware-driven NUC hold. The P1 has not been verified with these and keeps the legacy behaviour.
+ */
+internal class ThermalMasterP3Driver(
+    connection: UsbConnection,
+    clockMs: (() -> Long)? = null,
+    sleep: suspend (Long) -> Unit = { kotlinx.coroutines.delay(it) },
+) : ThermalMasterBulkDriver(
+    connection, ThermalMasterP3.profile,
+    ThermalMasterFeatures(statusPolling = true, identityRegisters = true, telemetry = true, hardwareNuc = true),
+    clockMs, sleep,
+)

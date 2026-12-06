@@ -11,7 +11,7 @@ class ProtocolTest {
     @Test fun commandsMatchCapturedBytes() {
         assertEquals("0101810001000000000000001e0000004f90", P.readRegister(0x01, 30).hex())
         assertEquals("0101810002000000000000000c0000001f63", P.readRegister(0x02, 12).hex())
-        assertEquals("012f81000000000000000000010000004930", P.startStream().hex())
+        assertEquals("012f81000000000000000000010000004930", P.readGain().hex())
         assertEquals("012f41000000000000000000000000003c3a", P.setGain(false).hex())
         assertEquals("012f41000100000000000000000000004939", P.setGain(true).hex())
         assertEquals("01364300000000000000000000000000cd0b", P.shutter().hex())
