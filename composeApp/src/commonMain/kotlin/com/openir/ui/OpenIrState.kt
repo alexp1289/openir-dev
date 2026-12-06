@@ -33,6 +33,7 @@ enum class Screen(val parentName: String?) {
     LIVE(null), SETTINGS("LIVE"), CALIBRATION("LIVE"),
     /** Settings submenus (Display & GPU, HUD & Overlays, Capture & Media): Back returns to the root Settings screen. */
     SETTINGS_DISPLAY("SETTINGS"), SETTINGS_HUD("SETTINGS"), SETTINGS_CAPTURE("SETTINGS"),
+    SETTINGS_DEMO("SETTINGS"), SETTINGS_REFLECTED("SETTINGS"), SETTINGS_PROFILE("SETTINGS"), SETTINGS_USB("SETTINGS"),
     /** Settings → Diagnostics, and its two sub-pages. */
     DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS"),
     /** Settings → Supported Cameras (manufacturers) → models of one manufacturer. */
