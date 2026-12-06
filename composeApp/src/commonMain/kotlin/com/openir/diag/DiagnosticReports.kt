@@ -131,6 +131,16 @@ object DiagnosticReports {
     private fun entriesBlock(entries: List<LogEntry>, zone: TimeZone) =
         "```text\n" + entries.joinToString("\n") { it.format(zone) } + (if (entries.isEmpty()) "(no events)" else "") + "\n```"
 
+    /** `## Hardware verification` with the driver's lines in a text block; nothing at all when the driver contributed none. */
+    private fun StringBuilder.hardwareSection(lines: List<String>) {
+        if (lines.isEmpty()) return
+        appendLine("## Hardware verification")
+        appendLine("```text")
+        lines.forEach { appendLine(it) }
+        appendLine("```")
+        appendLine()
+    }
+
     private fun headerBlock(header: List<String>) = if (header.isEmpty()) "(none)" else header.joinToString("\n") { if (it.startsWith("- ") || it.startsWith("#") || it.isBlank()) it else "- $it" }
 
     /** Report for a manual `Start Log` → `End Log` capture. The user's [description] is the first thing in the file. */
@@ -149,12 +159,13 @@ object DiagnosticReports {
         appendLine("## Session header")
         appendLine(headerBlock(capture.header))
         appendLine()
+        hardwareSection(capture.hardware)
         appendLine("## Log")
         appendLine(entriesBlock(capture.entries, zone))
     }
 
     /** Report of the rolling background buffer (last [RING] events), optionally with a user [description]. */
-    fun backgroundReport(description: String?, header: List<String>, entries: List<LogEntry>, nowMs: Long, zone: TimeZone = TimeZone.currentSystemDefault()): String = buildString {
+    fun backgroundReport(description: String?, header: List<String>, entries: List<LogEntry>, nowMs: Long, zone: TimeZone = TimeZone.currentSystemDefault(), hardware: List<String> = emptyList()): String = buildString {
         appendLine("# OpenIR Diagnostic Log (recent background events)")
         appendLine()
         appendLine("## Description")
@@ -167,12 +178,13 @@ object DiagnosticReports {
         appendLine("## Session header")
         appendLine(headerBlock(header))
         appendLine()
+        hardwareSection(hardware)
         appendLine("## Log")
         appendLine(entriesBlock(entries, zone))
     }
 
     /** First report of an automatic WARN/ERROR file or a fatal crash: auto [description], environment, ring-buffer snapshot. */
-    fun crashReport(description: String, header: List<String>, snapshot: List<LogEntry>, nowMs: Long, fatal: Boolean, zone: TimeZone = TimeZone.currentSystemDefault()): String = buildString {
+    fun crashReport(description: String, header: List<String>, snapshot: List<LogEntry>, nowMs: Long, fatal: Boolean, zone: TimeZone = TimeZone.currentSystemDefault(), hardware: List<String> = emptyList()): String = buildString {
         appendLine(if (fatal) "# OpenIR Crash Report" else "# OpenIR Error Report")
         appendLine()
         appendLine("## Description")
@@ -185,6 +197,7 @@ object DiagnosticReports {
         appendLine("## Session header")
         appendLine(headerBlock(header))
         appendLine()
+        hardwareSection(hardware)
         appendLine("## Log")
         appendLine(entriesBlock(snapshot, zone))
     }

@@ -135,4 +135,17 @@ class DriverContractTest {
             driver.close()
         }
     }
+
+    @Test fun hardwareDiagnosticBlockIsOptInForEveryDriver() = runBlocking {
+        for ((f, p) in all) {
+            val driver = registry.createDriver(p, fixtures.getValue(f.id)(p).connection)
+            driver.open()
+            val lines = driver.diagnosticReport()
+            if (p.capabilities.telemetry || p.capabilities.hardwareNucState) {
+                assertTrue(lines.firstOrNull()?.startsWith("[") == true && lines.first().endsWith("]"), "${p.id}: a heading line comes first")
+                assertTrue(lines.none { it.contains("\u0000") }, "${p.id}: plain text only")
+            } else assertTrue(lines.isEmpty(), "${p.id} declares no telemetry / hardware NUC state, so it adds nothing to the Debug Logs export")
+            driver.close()
+        }
+    }
 }

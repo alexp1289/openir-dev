@@ -20,6 +20,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.Density
 import com.openir.device.CameraManager
 import com.openir.diag.DiagnosticLogger
+import com.openir.diag.OpenIrLogger
 import com.openir.device.GainMode
 import com.openir.device.ThermalFrame
 import com.openir.platform.PlatformServices
@@ -43,7 +44,7 @@ enum class Screen(val parentName: String?) {
 /** Live app state shared by the canvas, HUD and dialogs. */
 @Stable
 class OpenIrState(val services: PlatformServices, val settings: AppSettings, val scope: CoroutineScope) {
-    val camera = CameraManager(services.usb)
+    val camera = CameraManager(services.usb).also { cm -> OpenIrLogger.hardwareDiagnostics = { cm.hardwareDiagnostics() } }
 
     var frame by mutableStateOf<ThermalFrame?>(null); private set
     var analysis by mutableStateOf<FrameAnalysis?>(null); private set

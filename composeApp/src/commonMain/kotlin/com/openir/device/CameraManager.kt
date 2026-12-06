@@ -86,6 +86,20 @@ class CameraManager(
     val usbAccessDenied: StateFlow<Boolean> get() = usb.accessDenied
 
     @Volatile private var driver: ThermalCameraDriver? = null
+    /** The last hardware-verification block of a camera that has since been unplugged, so a log saved after the unplug still has it. */
+    @Volatile private var retainedDiagnostics: List<String> = emptyList()
+
+    /**
+     * Hardware-verification lines of the active camera for the Debug Logs export (the unplugged camera's last block while none is
+     * attached). Empty unless the driver declares telemetry or hardware NUC state and reports something; camera-agnostic.
+     */
+    fun hardwareDiagnostics(): List<String> {
+        val d = driver ?: return retainedDiagnostics
+        return snapshotDiagnostics(d)
+    }
+
+    private fun snapshotDiagnostics(d: ThermalCameraDriver): List<String> =
+        if (d.capabilities.telemetry || d.capabilities.hardwareNucState) runCatching { d.diagnosticReport() }.getOrDefault(emptyList()) else emptyList()
     @Volatile private var requestedGain = GainMode.HIGH
     private var job: Job? = null
 
@@ -264,7 +278,7 @@ class CameraManager(
             // Descriptor strings are read before the driver starts the stream, so they can never interleave with bulk reads.
             val usbId = withContext(Dispatchers.IO) { runCatching { conn.identity() }.getOrDefault(UsbIdentity()) }
             withContext(Dispatchers.IO) { d.open(); if (d.capabilities.gainSwitching) d.setGain(requestedGain) }
-            driver = d
+            driver = d; retainedDiagnostics = emptyList()
             _details.value = d.describe(CameraConnectionState.STREAMING).withUsbIdentity(usbId)
             _status.value = CameraStatus.Live(profile)
             _lastError.value = null
@@ -276,7 +290,7 @@ class CameraManager(
         } catch (e: Exception) { /* camera lost: supervise() re-scans every 500 ms-2 s */
             _lastError.value = e.message ?: e::class.simpleName
             OpenIrLogger.e(driverId, if (streaming) "Stream stopped: camera error" else "Camera initialisation failed", meta, e)
-        } finally { driver = null; d.close(); _telemetry.value = null; _nucPhase.value = NucPhase.IDLE; _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
+        } finally { retainedDiagnostics = snapshotDiagnostics(d); driver = null; d.close(); _telemetry.value = null; _nucPhase.value = NucPhase.IDLE; _details.value = ConnectedCameraDetails.from(profile, CameraConnectionState.DETECTED) }
     }
 
     /**

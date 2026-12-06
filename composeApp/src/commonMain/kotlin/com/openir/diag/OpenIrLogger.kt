@@ -8,7 +8,11 @@ import kotlinx.datetime.Clock
 data class CaptureState(val active: Boolean = false, val startedAtMs: Long = 0, val eventCount: Int = 0)
 
 /** A manual capture that was ended and is waiting for its required description. */
-class FrozenCapture(val header: List<String>, val startedAtMs: Long, val endedAtMs: Long, val entries: List<LogEntry>, val droppedEvents: Int)
+class FrozenCapture(
+    val header: List<String>, val startedAtMs: Long, val endedAtMs: Long, val entries: List<LogEntry>, val droppedEvents: Int,
+    /** Hardware-verification lines the active driver contributed when the capture ended (empty for cameras without any). */
+    val hardware: List<String> = emptyList(),
+)
 
 sealed interface SaveOutcome {
     data class Saved(val fileName: String) : SaveOutcome
@@ -41,6 +45,8 @@ object OpenIrLogger {
     @Volatile var consoleSink: ((LogEntry) -> Unit)? = null
     /** Environment lines (app version, OS, device) for automatic reports. */
     @Volatile var environment: () -> List<String> = { DiagnosticLogger.headerProvider() }
+    /** Optional hardware-verification lines of the active camera driver (empty when it has none); appended to every report. */
+    @Volatile var hardwareDiagnostics: () -> List<String> = { emptyList() }
     /** Lowest level recorded outside a manual capture (a capture temporarily records everything). */
     @Volatile var baseLevel: LogLevel = LogLevel.INFO
 
@@ -136,7 +142,7 @@ object OpenIrLogger {
             errorFile = unique
             val text = DiagnosticReports.crashReport(
                 "Automatically saved because OpenIR logged a ${entry.level.name}: ${entry.tag}: ${entry.message.lineSequence().first()}",
-                runCatching { environment() }.getOrDefault(emptyList()), ring.toList(), entry.epochMs, fatal = false,
+                runCatching { environment() }.getOrDefault(emptyList()), ring.toList(), entry.epochMs, fatal = false, hardware = hardwareLines(),
             ) + "\n"
             errorBytes = text.length
             return Persist.NewFile(unique, text)
@@ -174,7 +180,7 @@ object OpenIrLogger {
             val name = DiagnosticReports.uniqueName(s.namesIn(ReportCategory.CRASH), now, DiagnosticReports::crashFileName)
             val description = "OpenIR crashed: ${t::class.simpleName ?: "Throwable"}: ${t.message ?: "(no message)"} on thread \"$threadName\"" +
                 if (capturing) ". A manual log capture was running ($count events)." else ""
-            s.appendReport(ReportCategory.CRASH, name, DiagnosticReports.crashReport(description, runCatching { environment() }.getOrDefault(emptyList()), snapshot, now, fatal = true) + "\n")
+            s.appendReport(ReportCategory.CRASH, name, DiagnosticReports.crashReport(description, runCatching { environment() }.getOrDefault(emptyList()), snapshot, now, fatal = true, hardware = hardwareLines()) + "\n")
             pruneCrashFiles(s)
         }
     }
@@ -210,7 +216,7 @@ object OpenIrLogger {
             if (!captureActive) null
             else {
                 captureActive = false
-                val frozen = FrozenCapture(captureHeader, captureStart, clock(), captureEntries.toList(), captureDropped)
+                val frozen = FrozenCapture(captureHeader, captureStart, clock(), captureEntries.toList(), captureDropped, hardwareLines())
                 captureEntries.clear(); captureDropped = 0
                 _captureState.value = CaptureState()
                 _pending.value = frozen
@@ -234,15 +240,18 @@ object OpenIrLogger {
 
     /** Builds (and optionally saves) a report of the rolling background buffer. [description] may be blank. */
     fun backgroundReportText(description: String?, header: List<String>): String =
-        DiagnosticReports.backgroundReport(description, header, snapshot(), clock())
+        DiagnosticReports.backgroundReport(description, header, snapshot(), clock(), hardware = hardwareLines())
 
     fun saveBackground(description: String?, header: List<String>): SaveOutcome {
         val s = store ?: return SaveOutcome.Failed("Log storage is not available on this platform")
         val now = clock()
-        val name = saveReport(s, ReportCategory.BACKGROUND, DiagnosticReports.backgroundReport(description, header, snapshot(), now), now)
+        val name = saveReport(s, ReportCategory.BACKGROUND, DiagnosticReports.backgroundReport(description, header, snapshot(), now, hardware = hardwareLines()), now)
             ?: return SaveOutcome.Failed("Could not write the log file to ${s.describeReportLocation()}")
         return SaveOutcome.Saved(name)
     }
+
+    /** The active driver's hardware-verification lines; a failing hook must never break a report. */
+    private fun hardwareLines(): List<String> = runCatching { hardwareDiagnostics() }.getOrDefault(emptyList())
 
     private fun saveReport(s: ReportStore, category: ReportCategory, text: String, at: Long): String? {
         val name = DiagnosticReports.uniqueName(runCatching { s.namesIn(category) }.getOrDefault(emptyList()), at, DiagnosticReports::logFileName)
@@ -256,6 +265,6 @@ object OpenIrLogger {
         captureActive = false; captureEntries.clear(); captureDropped = 0; captureHeader = emptyList()
         _captureState.value = CaptureState(); _pending.value = null
         clock = { Clock.System.now().toEpochMilliseconds() }; consoleSink = null; baseLevel = LogLevel.INFO
-        environment = { emptyList() }
+        environment = { emptyList() }; hardwareDiagnostics = { emptyList() }
     }
 }

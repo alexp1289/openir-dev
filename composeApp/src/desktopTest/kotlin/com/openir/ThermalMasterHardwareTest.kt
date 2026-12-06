@@ -308,4 +308,132 @@ class ThermalMasterHardwareTest {
         repeat(40) { d.step() }
         assertEquals(1, logs().count { it.contains("NUC hold started") }, "one cycle, one hold")
     }
+
+    // ---------------------------------------------------------------- [P3-HARDWARE-VERIFY] diagnostic block
+
+    private fun ThermalMasterP3Driver.block() = diagnosticReport().joinToString("\n")
+    private fun hexOf(text: String, length: Int) = (text.encodeToByteArray() + ByteArray(length - text.length)).joinToString(" ") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+
+    @Test fun blockStartsWithItsHeadingAndShowsRawAndDecodedIdentityRegisters() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        val lines = d.diagnosticReport()
+        assertEquals("[P3-HARDWARE-VERIFY]", lines.first())
+        val b = d.block()
+        assertTrue(b.contains("reg 1 (Chip ID): 30 B  ${hexOf("AC020-CHIP-0042", 30)}  |  \"AC020-CHIP-0042\""), b)
+        assertTrue(b.contains("reg 2 (Firmware compile date): 12 B  ${hexOf("Nov 03 2025", 12)}  |  \"Nov 03 2025\""), b)
+        assertTrue(b.contains("reg 6 (Firmware version): 64 B  ${hexOf("00.00.02.21", 64)}  |  \"00.00.02.21\""), b)
+        assertTrue(b.contains("reg 7 (Part number): 64 B") && b.contains("\"TM-P3-PN100\""), b)
+        assertTrue(b.contains("reg 8 (Serial number): 64 B") && b.contains("\"P3SN0012345\""), b)
+        assertTrue(b.contains("reg 9 (Sensor ID): 64 B") && b.contains("\"SENSOR-9A\""), b)
+    }
+
+    @Test fun nonTextAndRejectedRegistersAreShownHonestly() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.registers[0x07] = "\u0001\u0002"; fake.rejected += (P.CMD_READ_REGISTER shl 8) or P.PARAM_READ
+        val d = driver(fake); d.open()
+        val b = d.block()
+        assertTrue(b.contains("(read failed / rejected)  |  (none)"), b)
+        fake.rejected.clear()
+        val d2 = driver(fake); d2.open()
+        assertTrue(d2.block().contains("reg 7 (Part number): 64 B  01 02") && d2.block().contains("(not printable text)"))
+    }
+
+    @Test fun telemetryIsShownRawAndScaledAfterAPoll() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { vtempRaw = 0xFFF6; fpcRaw = 4100 }; val d = driver(fake); d.open()
+        assertTrue(d.block().contains("(no telemetry poll completed yet)"))
+        d.readTelemetry()
+        val b = d.block()
+        assertTrue(b.contains("Device temp 0x1010/0x91: raw u16=2750 (0x0abe) -> 27.5 C"), b)
+        assertTrue(b.contains("VTEMP 0x010F/0x86 type 0: raw u16=65526 s16=-10 (0xfff6)"), b)
+        assertTrue(b.contains("FPC temp 0x010F/0x86 type 1: raw u16=4100 s16=4100 (0x1004)"), b)
+        assertTrue(b.contains("at connect: 1") && b.contains("handshake step 7: 1"), "gain read-backs are listed with their source\n$b")
+    }
+
+    @Test fun gainReadBackAfterSetIsRecorded() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        d.setGain(GainMode.LOW)
+        assertTrue(d.block().contains("verify after set LOW: 0"), d.block())
+    }
+
+    @Test fun rejectedTelemetryFieldIsMarkedUnreadable() = runBlocking {
+        val fake = FakeThermalMaster(p3); fake.rejected += (P.CMD_REALTIME shl 8) or P.PARAM_REALTIME; val d = driver(fake); d.open()
+        d.readTelemetry()
+        assertTrue(d.block().contains("VTEMP 0x010F/0x86 type 0: (rejected / unreadable)"), d.block())
+    }
+
+    @Test fun infoLineSliceAndByteOrderAreDumped() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { counterBigEndian = true; countdown = { 300 }; sunProtect = true }; val d = driver(fake); d.open()
+        assertTrue(d.block().contains("(no frame received yet)"))
+        d.warmUp()
+        val b = d.block()
+        assertTrue(b.contains("Byte order: big-endian (validated by frame counter)"), b)
+        assertTrue(b.contains("FFC countdown [byte 42..43] = 01 2c"), "300 = 0x012c big endian\n$b")
+        assertTrue(b.contains("Sun-protect flag [byte 82] = 01") && b.contains("Hardware sun-protect flag [byte 138] = 00"), b)
+        assertTrue(b.contains("Frame counter [byte 128..129] = 00 "), b)
+        assertTrue(b.contains("+000: ") && b.contains("+144: "), "hex dump covers the slice\n$b")
+        assertTrue(b.contains("last decoded: counter="), b)
+    }
+
+    @Test fun unvalidatedInfoLineIsSaidSoInsteadOfGuessingAnOrder() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { frozenCounter = true }; val d = driver(fake); d.open(); d.warmUp()
+        assertTrue(d.block().contains("Byte order: unvalidated"), d.block())
+    }
+
+    @Test fun nucCycleTraceHasPreShutterClosedAndReopenedTimings() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { countdown = { if (it < 10) 5 else if (it < 12) 1 else 0 } }; val d = driver(fake); d.open()
+        fake.autoShutterCycle = false
+        fake.shutterScript.addAll(listOf(0, 0, 0, 1))
+        var guard = 0
+        while (!d.block().contains("NUC cycles observed: 1") && guard++ < 60) d.step()
+        repeat(20) { d.step() }
+        val b = d.block()
+        assertTrue(b.contains("NUC cycles observed: 1"), b)
+        val line = b.lines().first { it.trim().startsWith("#1 started") }
+        assertTrue(line.contains("camera countdown elapsed"), line)
+        assertTrue(Regex("pre-shutter countdown at \\+[0-9.]+ s, \\d+ ms before the hold").containsMatchIn(line), line)
+        assertTrue(Regex("shutter closed \\+\\d+ ms after start").containsMatchIn(line), line)
+        assertTrue(Regex("shutter reopened \\+\\d+ ms after start").containsMatchIn(line), line)
+        assertTrue(Regex("ended after \\d+ ms \\(shutter reported open").containsMatchIn(line) && line.contains("frames held"), line)
+        assertTrue(b.contains("[NUC hold] raw=0 CLOSED") && b.contains("[NUC hold] raw=1 OPEN"), b)
+    }
+
+    @Test fun userCycleIsTracedWithoutAPreShutterCountdown() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp()
+        d.triggerShutter()
+        repeat(20) { d.step() }
+        val line = d.block().lines().first { it.trim().startsWith("#1 started") }
+        assertTrue(line.contains("user requested shutter cycle") && line.contains("pre-shutter countdown not seen"), line)
+    }
+
+    @Test fun statusBusyRetriesAndErrorsAreListed() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        assertTrue(d.block().contains("(no busy retry or error status this session)"))
+        fake.statusScript.addAll(listOf(1, 1, 1))
+        d.setGain(GainMode.LOW)
+        fake.rejected += (P.CMD_SHUTTER shl 8) or P.PARAM_SHUTTER
+        assertFailsWith<UsbIoException> { d.triggerShutter() }
+        val b = d.block()
+        assertTrue(b.contains("Busy retries: 3; busy time-outs: 0; rejected (status 2/3): 1"), b)
+        assertTrue(b.contains("0x012f/0x41: done, 3 busy retries, final status byte 0x00"), b)
+        assertTrue(b.contains("0x0136/0x43: rejected, 0 busy retries, final status byte 0x02"), b)
+    }
+
+    @Test fun exportingTheBlockSendsNoUsbCommand() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp()
+        val before = fake.sentCommands.size; val statusBefore = fake.statusReads
+        repeat(3) { d.diagnosticReport() }
+        assertEquals(before, fake.sentCommands.size, "read-only: building the block never touches the camera")
+        assertEquals(statusBefore, fake.statusReads)
+    }
+
+    @Test fun recordedHistoryStaysBounded() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        repeat(200) { d.readTelemetry() }
+        val polls = d.diagnosticReport().count { it.startsWith("  +") && it.contains("[telemetry poll]") }
+        assertEquals(com.openir.device.thermalmaster.ThermalMasterDiagnostics.MAX_SHUTTER_POLLS, polls)
+    }
+
+    @Test fun p1KeepsItsLegacyBehaviourAndContributesNoBlock() = runBlocking {
+        val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake); d.open()
+        assertTrue(d.diagnosticReport().isEmpty())
+    }
 }

@@ -181,4 +181,36 @@ class OpenIrLoggerTest {
         val text = h.joinToString("\n")
         listOf("OpenIR 1.0", "Driver id: thermalmaster", "Camera model: Thermal Master P3", "manualShutter=yes", "gainSwitching=no", "3474:45A2", "rotation=90").forEach { assertTrue(text.contains(it), it) }
     }
+
+    @Test fun noHardwareSectionWhenTheActiveDriverContributesNothing() {
+        val store = MemStore(); OpenIrLogger.init(store)
+        OpenIrLogger.i("USB", "attach")
+        assertFalse(OpenIrLogger.backgroundReportText(null, emptyList()).contains("Hardware verification"))
+        OpenIrLogger.startCapture(emptyList())
+        OpenIrLogger.saveCapture(assertNotNull(OpenIrLogger.endCapture()), "no extras")
+        assertFalse(store.files.values.single().contains("Hardware verification"))
+    }
+
+    @Test fun hardwareLinesAreAppendedToBackgroundManualAndErrorReports() {
+        val store = MemStore(); OpenIrLogger.init(store)
+        OpenIrLogger.hardwareDiagnostics = { listOf("[P3-HARDWARE-VERIFY]", "reg 1 (Chip ID): 41 43") }
+        val bg = OpenIrLogger.backgroundReportText(null, emptyList())
+        assertTrue(bg.contains("## Hardware verification\n```text\n[P3-HARDWARE-VERIFY]\nreg 1 (Chip ID): 41 43\n```"), bg)
+        assertTrue(bg.indexOf("## Hardware verification") < bg.indexOf("## Log"), "block sits between the header and the log")
+        OpenIrLogger.startCapture(emptyList())
+        OpenIrLogger.hardwareDiagnostics = { listOf("[P3-HARDWARE-VERIFY]", "frozen at End Log") }
+        val frozen = assertNotNull(OpenIrLogger.endCapture())
+        OpenIrLogger.hardwareDiagnostics = { emptyList() } // camera unplugged before Save: the frozen copy is still used
+        OpenIrLogger.saveCapture(frozen, "p3 check")
+        assertTrue(store.files.values.any { it.contains("frozen at End Log") })
+        OpenIrLogger.hardwareDiagnostics = { listOf("[P3-HARDWARE-VERIFY]", "at the error") }
+        OpenIrLogger.w("thermalmaster", "status error")
+        assertTrue(store.files.values.any { it.contains("# OpenIR Error Report") && it.contains("at the error") })
+    }
+
+    @Test fun aFailingHardwareHookNeverBreaksAReport() {
+        OpenIrLogger.init(MemStore())
+        OpenIrLogger.hardwareDiagnostics = { error("driver gone") }
+        assertTrue(OpenIrLogger.backgroundReportText(null, emptyList()).startsWith("# OpenIR Diagnostic Log"))
+    }
 }

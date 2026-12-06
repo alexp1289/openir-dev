@@ -34,6 +34,9 @@ internal class ThermalMasterInfoLine(
     /** True once the layout has been validated against the frame counter. */
     val validated: Boolean get() = order != null
 
+    /** Human-readable byte order for the diagnostic export. */
+    val byteOrderLabel: String get() = when (order) { Order.LITTLE -> "little-endian (validated by frame counter)"; Order.BIG -> "big-endian (validated by frame counter)"; null -> "unvalidated (frame counter not yet progressing)" }
+
     /** Forget everything learned (new session / stream restart). */
     fun reset() { order = null; lastLittle = -1; lastBig = -1; goodLittle = 0; goodBig = 0; bad = 0; previousCountdown = null }
 
