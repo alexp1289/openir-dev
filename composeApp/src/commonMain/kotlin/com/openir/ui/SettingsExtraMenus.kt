@@ -114,3 +114,10 @@ fun UsbSetupScreen(state: OpenIrState, hud: HudController) {
         }
     }
 }
+
+@Composable
+fun HelpGuideScreen(state: OpenIrState, hud: HudController) {
+    SubPage(state, hud, "Controls & Help Guide", { state.screen = Screen.SETTINGS }) {
+        HelpGuide(onShowWelcome = { state.settings.welcomeSeen = false; state.screen = Screen.LIVE })
+    }
+}

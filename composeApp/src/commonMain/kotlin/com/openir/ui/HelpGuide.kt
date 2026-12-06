@@ -24,6 +24,9 @@ import androidx.compose.ui.unit.sp
 
 private class HelpTopic(val title: String, val body: String, val tip: String)
 
+/** Subtitle under the "Controls & Help Guide" row. */
+fun helpGuideSummary(): String = "${topics.size} guides · Tap any card to learn what a control does"
+
 private val topics = listOf(
     HelpTopic(
         "Shutter & Photo / Video toggle",
@@ -75,7 +78,6 @@ private val topics = listOf(
 /** Beginner-friendly, collapsible "Controls & Help Guide" shown at the top of Settings. */
 @Composable
 fun HelpGuide(onShowWelcome: () -> Unit) {
-    Text("Controls & Help Guide", Modifier.padding(top = 16.dp, bottom = 2.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
     Text("New here? Tap any card to learn what a control does and when to use it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
     topics.forEach { HelpCard(it) }
     androidx.compose.material3.OutlinedButton(onShowWelcome, shape = RoundedCornerShape(2.dp)) { Text("Show Welcome Card Again") }

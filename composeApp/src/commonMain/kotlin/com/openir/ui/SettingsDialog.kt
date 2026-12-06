@@ -110,7 +110,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                 NavCard("Supported Cameras", "$brands ${if (brands == 1) "manufacturer" else "manufacturers"} · $models ${if (models == 1) "model" else "models"}") { state.screen = Screen.SUPPORTED_CAMERAS }
                 UnknownUsbNotice(state)
 
-                HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
+                NavCard("Controls & Help Guide", helpGuideSummary()) { state.screen = Screen.SETTINGS_HELP }
 
                 val demoOn by state.camera.demoMode.collectAsState()
                 NavCard("Demo Mode", demoSummary(demoOn)) { state.screen = Screen.SETTINGS_DEMO }
