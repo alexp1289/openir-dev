@@ -191,6 +191,11 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.SETTINGS_DISPLAY -> DisplaySettingsScreen(state, hud)
         Screen.SETTINGS_HUD -> HudSettingsScreen(state, hud)
         Screen.SETTINGS_CAPTURE -> CaptureSettingsScreen(state, hud) { pickFolder() }
+        Screen.SETTINGS_DEMO -> DemoSettingsScreen(state, hud)
+        Screen.SETTINGS_REFLECTED -> ReflectedSettingsScreen(state, hud)
+        Screen.SETTINGS_PROFILE -> ProfileSettingsScreen(state, hud)
+        Screen.CAMERA_DETAILS -> CameraDetailsScreen(state, hud)
+        Screen.SETTINGS_USB -> UsbSetupScreen(state, hud)
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)

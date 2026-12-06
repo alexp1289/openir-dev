@@ -90,7 +90,6 @@ internal fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, 
 @Composable
 fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) {
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
-    var showDriver by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val s = state.settings
     val caps = state.services.capabilities
     val storage = state.services.storage
@@ -113,58 +112,15 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
 
                 HelpGuide(onShowWelcome = { s.welcomeSeen = false; state.screen = Screen.LIVE })
 
-                Section("Demo Mode")
                 val demoOn by state.camera.demoMode.collectAsState()
-                SwitchRow("Demo Mode (simulated thermal feed)", demoOn) { state.camera.setDemoMode(it) }
-                Text("Turns on automatically when no camera is connected and off when one is plugged in. Switch it manually to test palettes and the UI with a camera attached, or off to show the idle screen when unplugged.",
-                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                Section("Settings")
+                NavCard("Demo Mode", demoSummary(demoOn)) { state.screen = Screen.SETTINGS_DEMO }
                 NavCard("Display & GPU", displaySummary(s, state.superRes, state.frame?.profile?.width, state.frame?.profile?.height, state.ddeMode)) { state.screen = Screen.SETTINGS_DISPLAY }
                 NavCard("HUD & Overlays", hudSummary(s)) { state.screen = Screen.SETTINGS_HUD }
                 NavCard("Capture & Media", captureSummary(s, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_CAPTURE }
 
-                Section("Reflected ambient temperature")
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(s.unit.format(s.reflectedC, 1), Modifier.weight(1f), fontSize = 14.sp)
-                    listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->
-                        OutlinedButton({ s.reflectedC = s.unit.toCelsius(kotlin.math.round((s.unit.fromCelsius(s.reflectedC) + d) * 10) / 10.0).coerceIn(-50.0, 200.0) }, shape = RoundedCornerShape(2.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp)) { Text(if (d > 0) "+${d.toInt()}" else "${d.toInt()}", fontSize = 13.sp) }
-                    }
-                }
-                Text("Temperature of surroundings reflected by the target (default 22 °C). Affects readings only when the surface emissivity is not 0.95.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-                Section("Calibration & profile")
-                OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibrate (offset, emissivity & wizard)…") }
-                Text("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({
-                        state.scope.launch {
-                            val name = timestampName().replace("OpenIR_", "OpenIR_settings_") + ".json"
-                            val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray())
-                            state.toast = when (r) { is com.openir.platform.SaveResult.Saved -> r.description; is com.openir.platform.SaveResult.Failed -> r.message }
-                        }
-                    }, shape = RoundedCornerShape(2.dp)) { Text("Export profile") }
-                    state.services.textFilePicker?.let { picker ->
-                        OutlinedButton({
-                            state.scope.launch {
-                                val text = picker.pickText("Import settings profile") ?: return@launch
-                                state.toast = runCatching { "Imported ${s.importJson(text)} settings" }.getOrElse { "Import failed: ${it.message}" }
-                            }
-                        }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
-                    }
-                }
-
-                state.services.windowsDriver?.let { helper ->
-                    Section("USB driver (Windows)")
-                    Text("Windows needs the WinUSB driver bound to the camera for the raw radiometric stream.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB driver helper…") }
-                    if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
-                }
-                state.services.installUsbPermissions?.let { install ->
-                    Section("USB access")
-                    TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
-                }
-                Section("Support")
+                NavCard("Reflected Ambient Temperature", reflectedSummary(s)) { state.screen = Screen.SETTINGS_REFLECTED }
+                NavCard("Calibration & Profile", profileSummary(state.customCorrectionActive)) { state.screen = Screen.SETTINGS_PROFILE }
+                if (hasUsbSetup(state)) NavCard("USB Driver & Access", usbSetupSummary(state)) { state.screen = Screen.SETTINGS_USB }
                 NavCard("Diagnostics & Logs", "Capture logs, saved reports & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 SettingsFooter()

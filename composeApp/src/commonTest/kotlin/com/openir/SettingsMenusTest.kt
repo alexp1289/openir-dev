@@ -5,7 +5,10 @@ import com.openir.settings.SuperResMode
 import com.openir.ui.Screen
 import com.openir.ui.captureSummary
 import com.openir.ui.displaySummary
+import com.openir.ui.demoSummary
 import com.openir.ui.hudSummary
+import com.openir.ui.profileSummary
+import com.openir.ui.reflectedSummary
 import com.openir.ui.settingsSubmenus
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
@@ -20,6 +23,7 @@ class SettingsMenusTest {
         // Existing sub-pages keep their own parents.
         assertEquals(Screen.SETTINGS, Screen.DIAGNOSTICS.parent)
         assertEquals(Screen.SETTINGS, Screen.SUPPORTED_CAMERAS.parent)
+        for (m in listOf(Screen.SETTINGS_DEMO, Screen.SETTINGS_REFLECTED, Screen.SETTINGS_PROFILE, Screen.SETTINGS_USB, Screen.CAMERA_DETAILS)) assertEquals(Screen.SETTINGS, m.parent, "$m")
     }
 
     @Test fun rootSummariesReflectLiveSettings() {
@@ -33,6 +37,13 @@ class SettingsMenusTest {
         assertTrue(hudSummary(s).contains("Scale bar off") && hudSummary(s).contains("Isotherm on"))
         s.includeOverlaysInMedia = false
         assertTrue(captureSummary(s, "Downloads/OpenIR").let { it.startsWith("Downloads/OpenIR") && it.contains("Overlays in media off") })
+    }
+
+    @Test fun extraSubmenuSummariesReflectLiveSettings() {
+        val s = AppSettings(MapSettings())
+        assertTrue(demoSummary(true).startsWith("On") && demoSummary(false).startsWith("Off"))
+        assertTrue(reflectedSummary(s).contains("22.0"))
+        assertTrue(profileSummary(false).startsWith("Factory") && profileSummary(true).startsWith("Custom"))
     }
 
     @Test fun gpuStaysGatedWhereverTheSelectorLives() {
