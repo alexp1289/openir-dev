@@ -252,9 +252,11 @@ class CameraManager(
         val d = registry.createDriver(profile, conn) // fresh driver per plug-in / swap: no state leaks between cameras
         var streaming = false
         try {
+            // Descriptor strings are read before the driver starts the stream, so they can never interleave with bulk reads.
+            val usbId = withContext(Dispatchers.IO) { runCatching { conn.identity() }.getOrDefault(UsbIdentity()) }
             withContext(Dispatchers.IO) { d.open(); if (d.capabilities.gainSwitching) d.setGain(requestedGain) }
             driver = d
-            _details.value = d.describe(CameraConnectionState.STREAMING)
+            _details.value = d.describe(CameraConnectionState.STREAMING).withUsbIdentity(usbId)
             _status.value = CameraStatus.Live(profile)
             _lastError.value = null
             streaming = true

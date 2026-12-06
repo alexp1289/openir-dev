@@ -141,6 +141,16 @@ private class LibUsbConnection(private val h: DeviceHandle) : UsbConnection {
         LibUsb.setConfiguration(h, 1) // ignore failure: may already be configured
     }
 
+    override fun identity() = runCatching {
+        val dd = DeviceDescriptor()
+        if (LibUsb.getDeviceDescriptor(LibUsb.getDevice(h), dd) != 0) return@runCatching com.openir.device.UsbIdentity()
+        val bcd = dd.bcdDevice().toInt() and 0xFFFF
+        com.openir.device.UsbIdentity(
+            serialNumber = dd.iSerialNumber().takeIf { it.toInt() != 0 }?.let { LibUsb.getStringDescriptor(h, it) },
+            bcdDevice = "${bcd shr 8}.${(bcd and 0xFF).toString(16).padStart(2, '0')}",
+        )
+    }.getOrDefault(com.openir.device.UsbIdentity())
+
     override fun claimInterface(number: Int): Boolean {
         val r = LibUsb.claimInterface(h, number)
         DiagnosticLogger.i("USB", "claimInterface($number) " + if (r == 0) "ok" else "FAILED: ${LibUsb.strError(r)}")

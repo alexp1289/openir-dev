@@ -146,7 +146,15 @@ fun UsbInfoScreen(state: OpenIrState, hud: HudController) {
     var devices by remember { mutableStateOf<List<UsbDeviceInfo>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var cameraMakeModel by remember { mutableStateOf("") }
-    fun rescan() { devices = runCatching { inspector?.scan() }.getOrNull() ?: emptyList() }
+    fun rescan() {
+        val live = state.camera.cameraDetails.value
+        devices = (runCatching { inspector?.scan() }.getOrNull() ?: emptyList()).map { d ->
+            // The streaming camera's serial comes from its already-sanitized details (no second open of the device).
+            val serial = if (live != null && live.vendorId == d.vendorId && live.productId == d.productId) live.serialNumber
+                else if (d.hasPermission) runCatching { inspector?.serialNumber(d) }.getOrNull() else null
+            d.withSerial(serial)
+        }
+    }
     // Live updates: attach / detach / permission broadcasts are only listened to while this page is open.
     DisposableEffect(inspector) {
         rescan()
@@ -175,7 +183,7 @@ fun UsbInfoScreen(state: OpenIrState, hud: HudController) {
                 }
                 val env = runCatching { DiagnosticLogger.headerProvider() }.getOrDefault(emptyList())
                 val hostLine = inspector?.hostSupportLine() ?: "USB host: not inspected on this platform"
-                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel)
+                val text = buildUsbReport(env, hostLine, live, scanned, camStatus, lastError, makeModel, state.camera.cameraDetails.value)
                 val name = timestampName().replace("OpenIR_", "OpenIR_USB_IR_Camera_") + ".txt"
                 val res = state.services.storage.write(s.photoFolder, FileKind.DIAGNOSTICS_USB, name, "text/plain", text.encodeToByteArray())
                 state.toast = when (res) {
@@ -232,6 +240,7 @@ private fun UsbDeviceCard(d: UsbDeviceInfo, driver: String, canGrant: Boolean, o
         Column(Modifier.padding(12.dp)) {
             Text(d.title, style = MaterialTheme.typography.titleMedium)
             Text("VID:PID ${d.vidPid} · version ${d.version ?: "unknown"}", fontSize = 12.sp, color = sub)
+            d.serialNumber?.let { Text("Serial $it", fontSize = 12.sp, color = sub) }
             Text("Class ${hex2(d.deviceClass)} · subclass ${hex2(d.deviceSubclass)} · protocol ${hex2(d.deviceProtocol)}", fontSize = 12.sp, color = sub)
             val matched = matchedProfile(d) != null
             Text(matchBadge(d), Modifier.padding(top = 6.dp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (matched) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
