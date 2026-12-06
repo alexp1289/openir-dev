@@ -192,6 +192,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.SETTINGS_HUD -> HudSettingsScreen(state, hud)
         Screen.SETTINGS_CAPTURE -> CaptureSettingsScreen(state, hud) { pickFolder() }
         Screen.SETTINGS_DEMO -> DemoSettingsScreen(state, hud)
+        Screen.SETTINGS_HELP -> HelpGuideScreen(state, hud)
         Screen.SETTINGS_REFLECTED -> ReflectedSettingsScreen(state, hud)
         Screen.SETTINGS_PROFILE -> ProfileSettingsScreen(state, hud)
         Screen.CAMERA_DETAILS -> CameraDetailsScreen(state, hud)
