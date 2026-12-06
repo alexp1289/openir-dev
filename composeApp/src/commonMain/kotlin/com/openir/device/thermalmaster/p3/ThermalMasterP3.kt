@@ -26,15 +26,15 @@ object ThermalMasterP3 : ThermalMasterModel {
 
     /**
      * PROVISIONAL empirical LOW-gain curve (matrix raw -> degC), fitted to settled sweeps of a physical P3 (fw P30-1A00800061):
-     * night sky 14520 = -22 C, freezer 14800 = -18 C, fridge 15050 = 3 C, interior wall 15296 = 20 C, face (outdoors, cold
-     * background) 15416 = 34 C. In LOW gain the raw is NOT `u16 / 64 - 273.15` (that is HIGH gain only). Piecewise-linear, hence
+     * night sky 14520 = -22 C, freezer 14800 = -18 C, fridge 15050 = 3 C, interior wall 15296 = 20 C, face (indoors) 15500 = 34.5 C (the
+     * outdoor face reading 15416 was lower because of the cold surroundings). In LOW gain the raw is NOT `u16 / 64 - 273.15` (that is HIGH gain only). Piecewise-linear, hence
      * strictly increasing. Beyond the outer anchors the curve continues at [LOW_GAIN_EXTENSION_COUNTS_PER_K] (the typical 12-15
      * counts/K seen between the middle anchors) and is clamped to [-273.15, 550] C. The vendor derives this from a flash-resident
      * 8192-entry NUC_T table that is not read yet; replace these anchors with it when it is. The anchor temperatures are scene
      * estimates (the sky's radiometric temperature is lower than the air's), so treat the cold end as approximate.
      */
-    internal val LOW_GAIN_RAW = intArrayOf(14520, 14800, 15050, 15296, 15416)
-    internal val LOW_GAIN_C = doubleArrayOf(-22.0, -18.0, 3.0, 20.0, 34.0)
+    internal val LOW_GAIN_RAW = intArrayOf(14520, 14800, 15050, 15296, 15500)
+    internal val LOW_GAIN_C = doubleArrayOf(-22.0, -18.0, 3.0, 20.0, 34.5)
     internal const val LOW_GAIN_EXTENSION_COUNTS_PER_K = 13.5
 
     internal fun lowGainCelsius(raw: Int): Double {
