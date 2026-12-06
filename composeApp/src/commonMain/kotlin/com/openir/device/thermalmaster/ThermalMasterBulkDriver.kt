@@ -246,6 +246,7 @@ internal abstract class ThermalMasterBulkDriver(
 
     /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
     private fun sampleExtrema(raw: IntArray) {
+        if (inQuietWindow() || gainVerifyPending) return // frames right after a gain command may still be in the previous gain
         val b = metaStart
         if (frameBuf[b + 140].toInt() == 0) return
         fun u(o: Int) = (frameBuf[b + o].toInt() and 0xFF) or ((frameBuf[b + o + 1].toInt() and 0xFF) shl 8)
