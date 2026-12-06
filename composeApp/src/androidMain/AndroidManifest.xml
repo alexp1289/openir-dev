@@ -28,6 +28,7 @@
             android:theme="@style/Theme.OpenIR.Splash"
             android:exported="true"
             android:launchMode="singleTop"
+            android:screenOrientation="fullSensor"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density|layoutDirection">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
