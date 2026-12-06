@@ -76,12 +76,12 @@ class ThermalMasterHardwareTest {
         fake.statusScript.addAll(listOf(1, 1, 1))
         d.setGain(GainMode.LOW)
         assertEquals(1, fake.commandsOf(P.CMD_GAIN, P.PARAM_GAIN).size, "the command itself is sent once, not re-sent while busy")
-        assertTrue(fake.statusReads >= 4 + 2, "3 busy polls + done for the set, then the read-back's own status polls")
+        assertTrue(fake.statusReads >= 4, "3 busy polls + done for the set")
         assertEquals(0, fake.gain)
     }
 
     @Test fun realP3StatusCodesTwoAndThreeAreSuccessAndNeverWarn() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW); d.triggerShutter(); d.readTelemetry()
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS; d.triggerShutter(); d.readTelemetry()
         assertTrue(logs(LogLevel.WARN).isEmpty() && logs(LogLevel.ERROR).isEmpty(), "status 2 (answer ready) and 3 (complete) are normal: ${logs(LogLevel.WARN)}")
         assertEquals("P30-1A00800061", d.describe(CameraConnectionState.STREAMING).firmwareVersion, "identity reads answered with status 2 / 3 are used")
         assertNotNull(d.readTelemetry())
@@ -139,21 +139,21 @@ class ThermalMasterHardwareTest {
         assertEquals(GainMode.LOW, d.stepUntilFrame().gain)
     }
 
-    @Test fun setGainIsVerifiedByReadBack() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+    private suspend fun ThermalMasterP1Driver.frame(): ThermalFrame { repeat(12) { readFrame()?.let { return it } }; error("no frame in 12 reads") }
+
+    @Test fun cameraWithoutAQuietWindowVerifiesTheGainByReadBack() = runBlocking {
+        val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake); d.open()
         val readsBefore = fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size
         d.setGain(GainMode.LOW)
         assertEquals(readsBefore + 1, fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size, "one read-back after the set")
-        assertEquals(GainMode.LOW, d.stepUntilFrame().gain)
-        d.setGain(GainMode.HIGH)
-        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain)
+        assertEquals(GainMode.LOW, d.frame().gain)
     }
 
-    @Test fun gainMismatchKeepsTheCamerasTruthAndWarns() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { ignoreGainSet = true }; val d = driver(fake); d.open()
+    @Test fun gainMismatchWithoutAQuietWindowKeepsTheCamerasTruthAndWarns() = runBlocking {
+        val fake = FakeThermalMaster(ThermalMasterP1.profile).apply { ignoreGainSet = true }; val d = ThermalMasterP1Driver(fake); d.open()
         d.setGain(GainMode.LOW)
         assertEquals(2, fake.commandsOf(P.CMD_GAIN, P.PARAM_GAIN).size, "one retry")
-        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain, "frames carry the gain the camera really uses")
+        assertEquals(GainMode.HIGH, d.frame().gain, "frames carry the gain the camera really uses")
         assertTrue(logs(LogLevel.WARN).any { it.contains("read-back mismatch") })
     }
 
@@ -171,8 +171,9 @@ class ThermalMasterHardwareTest {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         val t = assertNotNull(d.readTelemetry())
         assertEquals(27.5, assertNotNull(t.deviceTempC), 1e-9)
-        assertEquals(3100, t.sensorTempRaw); assertEquals(4100, t.fpcTempRaw); assertEquals(ShutterState.OPEN, t.shutter)
-        assertEquals(listOf("Device temperature", "Sensor VTEMP (raw counts)", "FPC temperature (raw counts)", "Shutter"), t.rows().map { it.first })
+        assertEquals(3100, t.sensorTempRaw); assertNull(t.fpcTempRaw, "the vendor library has no FPC read, so it is not polled"); assertEquals(ShutterState.OPEN, t.shutter)
+        assertEquals(listOf("Device temperature", "Sensor VTEMP (raw counts)", "Shutter"), t.rows().map { it.first })
+        assertTrue(fake.commandsOf(P.CMD_REALTIME, P.PARAM_REALTIME).all { it[4].toInt() == P.REALTIME_SENSOR_VTEMP }, "only the VTEMP request is ever sent")
         assertEquals("27.5 °C", t.rows().first().second)
     }
 
@@ -185,7 +186,7 @@ class ThermalMasterHardwareTest {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         fake.rejected += (P.CMD_REALTIME shl 8) or P.PARAM_REALTIME
         val t = assertNotNull(d.readTelemetry())
-        assertNull(t.sensorTempRaw); assertNull(t.fpcTempRaw); assertNotNull(t.deviceTempC)
+        assertNull(t.sensorTempRaw); assertNotNull(t.deviceTempC)
         assertTrue(t.rows().none { it.first.contains("VTEMP") })
         fake.rejected += (P.CMD_SYSTEM shl 8) or P.PARAM_DEVICE_TEMP; fake.rejected += (P.CMD_FFC shl 8) or P.PARAM_SHUTTER_STATE
         assertNull(d.readTelemetry(), "nothing readable means no telemetry at all")
@@ -372,20 +373,21 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun telemetryIsShownRawAndScaledAfterAPoll() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { vtempRaw = 0xFFF6; fpcRaw = 4100 }; val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3).apply { vtempRaw = 0xFFF6 }; val d = driver(fake); d.open()
         assertTrue(d.block().contains("(no telemetry poll completed yet)"))
         d.readTelemetry()
         val b = d.block()
         assertTrue(b.contains("Device temp 0x1010/0x91: raw u16=2750 (0x0abe) -> 27.5 C"), b)
         assertTrue(b.contains("VTEMP 0x010F/0x86 type 0: raw u16=65526 s16=-10 (0xfff6)"), b)
-        assertTrue(b.contains("FPC temp 0x010F/0x86 type 1: raw u16=4100 s16=4100 (0x1004)"), b)
+        assertTrue(b.contains("FPC temp: not read") && b.contains("VTEMP K/N 0x1010/0x94 (3 x int32 / 10000): K=1.5 N=-2.0 third=0.01"), b)
+        assertTrue(b.contains("no known degC / mV formula"), b)
         assertTrue(b.contains("at connect: 1") && b.contains("handshake step 7: 1"), "gain read-backs are listed with their source\n$b")
     }
 
     @Test fun gainReadBackAfterSetIsRecorded() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
-        d.setGain(GainMode.LOW)
-        assertTrue(d.block().contains("verify after set LOW: 0"), d.block())
+        d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS; d.readTelemetry()
+        assertTrue(d.block().contains("verify after quiet window: 0"), d.block())
     }
 
     @Test fun rejectedTelemetryFieldIsMarkedUnreadable() = runBlocking {
@@ -442,7 +444,7 @@ class ThermalMasterHardwareTest {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         assertTrue(d.block().contains("(no busy retry or error status this session)"))
         fake.statusScript.addAll(listOf(1, 1, 1))
-        d.setGain(GainMode.LOW)
+        d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS
         fake.rejected += (P.CMD_SHUTTER shl 8) or P.PARAM_SHUTTER
         d.triggerShutter()
         val b = d.block()
@@ -473,23 +475,77 @@ class ThermalMasterHardwareTest {
 
     // ---------------------------------------------------------------- gain settle, reported gain, telemetry back-off, info-line temperatures
 
-    @Test fun gainReadBackWaitsForTheCameraToSettleAfterTheCommand() = runBlocking {
-        val fake = FakeThermalMaster(p3); val waits = mutableListOf<Pair<Long, Int>>()
-        val d = ThermalMasterP3Driver(fake, { now }, { ms -> waits += ms to fake.sentCommands.size })
-        d.open(); waits.clear()
-        val before = fake.sentCommands.size
+    private fun quietDriver(fake: FakeThermalMaster, sleeps: MutableList<Long> = mutableListOf()) = ThermalMasterP3Driver(fake, { now }, { sleeps += it })
+
+    @Test fun afterAGainCommandNoControlTransferIsSentUntilTheQuietWindowEnds() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = quietDriver(fake); d.open(); assertNotNull(d.readTelemetry())
+        val before = fake.sentCommands.size; val readBacks = fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size
         d.setGain(GainMode.LOW)
-        val settle = waits.single { it.first == P.GAIN_SETTLE_MS }
-        assertEquals(before + 1, settle.second, "the settle pause comes right after the gain command and before any read-back")
-        assertEquals(GainMode.LOW, d.reportedGain)
+        assertEquals(before + 1, fake.sentCommands.size, "only the gain command itself, no immediate read-back")
+        assertEquals(readBacks, fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size)
+        assertEquals(GainMode.LOW, d.reportedGain, "the requested gain is reported at once")
+        now += P.GAIN_QUIET_MS - 1
+        val cached = d.readTelemetry()
+        assertEquals(before + 1, fake.sentCommands.size, "telemetry polling is paused for the whole window")
+        assertNotNull(cached, "the last telemetry is kept so the card does not blank out")
+        assertTrue(d.block().contains("telemetry polling paused") && d.block().contains("control channel quiet for ${P.GAIN_QUIET_MS} ms"), d.block())
     }
 
-    @Test fun aCameraThatDropsOffTheBusDuringAGainChangeDoesNotFailTheCommand() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
-        fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_READ; fake.rejectedStatus = 4   // read-back answers "not ready" (status 4)
+    @Test fun theGainIsVerifiedOnceWhenTheQuietWindowHasEnded() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = quietDriver(fake); d.open()
+        val readBacks = fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size
         d.setGain(GainMode.LOW)
-        assertNull(d.reportedGain, "an unconfirmed read-back must not claim the camera's gain is known")
-        assertNotNull(d.stepUntilFrame())
+        now += P.GAIN_QUIET_MS
+        assertNotNull(d.readTelemetry()); assertNotNull(d.readTelemetry())
+        assertEquals(readBacks + 1, fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size, "exactly one verification read, after the window")
+        assertTrue(logs().any { it.contains("verified after the quiet window") })
+        assertTrue(d.block().contains("verify after quiet window: 0"), d.block())
+    }
+
+    @Test fun aMismatchAfterTheQuietWindowMakesFramesFollowTheCamera() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { ignoreGainSet = true }; val d = quietDriver(fake); d.open(); d.warmUp()
+        d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS
+        d.readTelemetry()
+        assertEquals(GainMode.HIGH, d.reportedGain)
+        assertTrue(logs(LogLevel.WARN).any { it.contains("although LOW was requested") })
+        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain)
+    }
+
+    @Test fun shutterCommandsAndShutterPollsWaitOutTheQuietWindow() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = quietDriver(fake); d.open(); d.warmUp()
+        d.setGain(GainMode.LOW)
+        val polls = fake.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size
+        d.triggerShutter()
+        assertEquals(0, fake.shutterTriggers, "a manual shutter cannot be sent while the camera recalibrates")
+        assertTrue(logs(LogLevel.WARN).any { it.contains("Shutter command ignored") })
+        fake.injectPartialFrame()                                  // a partial frame starts a hold; its shutter polls are suppressed too
+        repeat(8) { d.step() }
+        assertEquals(polls, fake.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size, "no shutter-state poll inside the window")
+        repeat(30) { d.step() }
+        assertEquals(NucPhase.IDLE, d.nucPhase, "the hold still ends, by the nominal fallback")
+    }
+
+    @Test fun aSecondGainCommandWaitsForTheFirstToSettle() = runBlocking {
+        val fake = FakeThermalMaster(p3); val sleeps = mutableListOf<Long>(); val d = quietDriver(fake, sleeps); d.open(); sleeps.clear()
+        d.setGain(GainMode.LOW)
+        now += 1_000
+        d.setGain(GainMode.HIGH)
+        assertEquals(listOf(P.GAIN_QUIET_MS - 1_000), sleeps, "waits only for what is left of the window")
+        assertEquals(2, fake.commandsOf(P.CMD_GAIN, P.PARAM_GAIN).size)
+    }
+
+    @Test fun cameraWithoutAQuietWindowStillReadsTheGainBackAtOnce() = runBlocking {
+        val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake); d.open()
+        val before = fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size
+        d.setGain(GainMode.LOW)
+        assertEquals(before + 1, fake.commandsOf(P.CMD_GAIN, P.PARAM_READ).size)
+    }
+
+    @Test fun aReadBackThatIsNotReadyDoesNotFailAGainChangeOnACameraWithoutAQuietWindow() = runBlocking {
+        val fake = FakeThermalMaster(ThermalMasterP1.profile); val d = ThermalMasterP1Driver(fake); d.open()
+        fake.rejected += (P.CMD_GAIN shl 8) or P.PARAM_READ; fake.rejectedStatus = 4
+        d.setGain(GainMode.LOW)
+        assertNotNull(d.frame())
         Unit
     }
 

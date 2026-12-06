@@ -14,7 +14,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private val openedAt = clockMs()
 
     private class Register(val reg: Int, val label: String, val raw: ByteArray?, val decoded: String?)
-    private class TelemetrySample(val at: Long, val deviceRaw: Int?, val vtempRaw: Int?, val fpcRaw: Int?)
+    private class TelemetrySample(val at: Long, val deviceRaw: Int?, val vtempRaw: Int?)
     private class GainRead(val at: Long, val source: String, val raw: Int?)
     private class ShutterPoll(val at: Long, val raw: Int?, val state: ShutterState?, val source: String)
     private class StatusEvent(val at: Long, val command: String, val busyRetries: Int, val finalStatus: Int?, val outcome: String)
@@ -44,14 +44,18 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var byteOrder = "unvalidated"
     private var lastDecoded: String? = null
     private val notes = ArrayList<String>()
+    private var vtempKn: ByteArray? = null
+
+    /** The 12-byte VTEMP calibration answer (0x1010/0x94), kept raw; decoded when the block is rendered. */
+    fun onVtempKn(raw: ByteArray) = lock.withLock { vtempKn = raw.copyOf() }
 
     private fun now() = clockMs() - openedAt
 
     // ---- recording (called by the driver; all cheap and non-blocking) ----
     fun onRegister(reg: Int, label: String, raw: ByteArray?, decoded: String?) = lock.withLock { registers[reg] = Register(reg, label, raw?.copyOf(), decoded) }
 
-    fun onTelemetry(deviceRaw: Int?, vtempRaw: Int?, fpcRaw: Int?) = lock.withLock {
-        telemetry = TelemetrySample(now(), deviceRaw, vtempRaw, fpcRaw); telemetryReads++
+    fun onTelemetry(deviceRaw: Int?, vtempRaw: Int?) = lock.withLock {
+        telemetry = TelemetrySample(now(), deviceRaw, vtempRaw); telemetryReads++
     }
 
     fun onGainRead(source: String, raw: Int?) = lock.withLock { gainReads.add(GainRead(now(), source, raw)); capList(gainReads, MAX_GAIN_READS) }
@@ -120,8 +124,14 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             out += "Last poll at +${fmtMs(t.at)} ($telemetryReads polls this session)"
             out += "Device temp 0x1010/0x91: " + (t.deviceRaw?.let { "raw u16=$it (0x${hex16(it)}) -> ${scaledDeviceTemp(it)}" } ?: "(rejected / unreadable)")
             out += "VTEMP 0x010F/0x86 type 0: " + (t.vtempRaw?.let { "raw u16=$it s16=${s16(it)} (0x${hex16(it)})" } ?: "(rejected / unreadable)")
-            out += "FPC temp 0x010F/0x86 type 1: " + (t.fpcRaw?.let { "raw u16=$it s16=${s16(it)} (0x${hex16(it)})" } ?: "(rejected / unreadable)")
+            out += "FPC temp: not read. The vendor library has no FPC read (it logs \"currently unsupported\" for type 1), and a P3 answers a type-1 request with the VTEMP value."
         }
+        out += vtempKn?.let { k ->
+            fun i32(o: Int) = (k[o].toInt() and 0xFF) or ((k[o + 1].toInt() and 0xFF) shl 8) or ((k[o + 2].toInt() and 0xFF) shl 16) or ((k[o + 3].toInt() and 0xFF) shl 24)
+            fun sc(v: Int) = v / ThermalMasterProtocol.VTEMP_KN_SCALE
+            "VTEMP K/N 0x1010/0x94 (3 x int32 / ${ThermalMasterProtocol.VTEMP_KN_SCALE.toInt()}): K=${sc(i32(0))} N=${sc(i32(4))} third=${sc(i32(8))} (raw ${hex(k, 12)})"
+        } ?: "VTEMP K/N 0x1010/0x94: (not read)"
+        out += "VTEMP has no known degC / mV formula: the vendor app passes the raw count unchanged to its temperature library, so none is shown here."
         for (n in notes) out += "NOTE $n"
         out += "Gain 0x012F/0x81 read-backs (1 = high, 0 = low):"
         if (gainReads.isEmpty()) out += "  (none)"

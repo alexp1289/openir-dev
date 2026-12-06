@@ -13,8 +13,12 @@ internal class ThermalMasterFeatures(
     val telemetry: Boolean = false,
     /** Decode the frame info line and follow the camera's own shutter state for the NUC hold. */
     val hardwareNuc: Boolean = false,
-    /** Wait [ThermalMasterProtocol.GAIN_SETTLE_MS] after a gain command before reading the gain back (the camera resets its tables / USB bus). */
-    val gainSettleDelay: Boolean = false,
+    /**
+     * After a gain command the camera recalibrates and its control endpoint goes silent for this many milliseconds; control
+     * transfers sent meanwhile time out and make the P3 drop off the bus. While the window runs the driver sends no control transfer
+     * at all (no read-back, no telemetry, no shutter-state poll) and verifies the gain once afterwards. 0 = no window (read back at once).
+     */
+    val gainQuietMs: Long = 0L,
 ) {
     companion object {
         /** The behaviour every model had before these features existed. */

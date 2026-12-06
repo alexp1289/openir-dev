@@ -41,6 +41,8 @@ object ThermalMasterProtocol {
     const val CMD_REALTIME = 0x010F
     const val CMD_FFC = 0x1002
     const val PARAM_DEVICE_TEMP = 0x0091
+    const val PARAM_VTEMP_KN = 0x0094
+    const val VTEMP_KN_SCALE = 10_000.0
     const val PARAM_REALTIME = 0x0086
     const val PARAM_SHUTTER_STATE = 0x0083
 
@@ -57,6 +59,7 @@ object ThermalMasterProtocol {
 
     // Realtime-status selector (argument of CMD_REALTIME / PARAM_REALTIME)
     const val REALTIME_SENSOR_VTEMP = 0
+    /** Not used: the vendor library has no FPC read ("this command is currently unsupported"); a P3 answers it with the VTEMP value. */
     const val REALTIME_FPC_TEMP = 1
 
     // Shutter state byte returned by CMD_FFC / PARAM_SHUTTER_STATE
@@ -75,8 +78,11 @@ object ThermalMasterProtocol {
     /** A telemetry field the camera did not confirm this many times in a row is dropped from polling for the session. */
     const val TELEMETRY_MAX_FAILURES = 3
 
-    /** The P3 re-enumerates / reloads its tables when the gain changes: wait this long before the first read-back (it answers status 4 until then). */
-    const val GAIN_SETTLE_MS = 800L
+    /**
+     * Measured on a real P3 (P30-1A00800061): after a gain command its control endpoint is silent for about 3-4 s while it recalibrates.
+     * A read-back at +0.8 s got status 4 then timeouts, and telemetry sent at +4 s / +7 s timed out until the camera dropped off the bus.
+     */
+    const val GAIN_QUIET_MS = 4_000L
 
     /** Device temperature register is reported in hundredths of a degree. */
     const val DEVICE_TEMP_DIVISOR = 100.0
@@ -158,6 +164,8 @@ object ThermalMasterProtocol {
     fun setGain(high: Boolean) = buildCommand(CMD_GAIN, PARAM_GAIN, if (high) 1 else 0, 0)
     fun readDeviceTemp() = buildCommand(CMD_SYSTEM, PARAM_DEVICE_TEMP, 0, 2)
     fun readRealtime(selector: Int) = buildCommand(CMD_REALTIME, PARAM_REALTIME, selector, 2)
+    /** VTEMP calibration constants K, N (+ one more): three little-endian int32, each divided by [VTEMP_KN_SCALE]. */
+    fun readVtempKn() = buildCommand(CMD_SYSTEM, PARAM_VTEMP_KN, 0, 12)
     fun readShutterState() = buildCommand(CMD_FFC, PARAM_SHUTTER_STATE, 0, 1)
     fun shutter() = buildCommand(CMD_SHUTTER, PARAM_SHUTTER, 0, 0)
 }
