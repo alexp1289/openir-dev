@@ -21,8 +21,34 @@ object ThermalMasterP3 : ThermalMasterModel {
         gainModes = listOf(GainMode.HIGH, GainMode.LOW), capabilities = CameraCapabilities(manualShutter = true, gainSwitching = true, telemetry = true, hardwareNucState = true), isSimulated = false,
         autoNucIntervalSeconds = P.AUTO_NUC_INTERVAL_SECONDS,
         highGainRange = P.HIGH_GAIN_MIN_C..P.HIGH_GAIN_MAX_C, lowGainRange = P.LOW_GAIN_MIN_C..P.LOW_GAIN_MAX_C,
-        factoryRawToCelsius = { raw, _ -> P.rawToCelsius(raw) },
+        factoryRawToCelsius = { raw, gain -> if (gain == GainMode.LOW) lowGainCelsius(raw) else P.rawToCelsius(raw) },
     )
+
+    /**
+     * PROVISIONAL empirical LOW-gain curve (matrix raw -> degC), fitted to settled sweeps of a physical P3 (fw P30-1A00800061):
+     * night sky 14520 = -22 C, freezer 14800 = -18 C, fridge 15050 = 3 C, interior wall 15296 = 20 C, face (outdoors, cold
+     * background) 15416 = 34 C. In LOW gain the raw is NOT `u16 / 64 - 273.15` (that is HIGH gain only). Piecewise-linear, hence
+     * strictly increasing. Beyond the outer anchors the curve continues at [LOW_GAIN_EXTENSION_COUNTS_PER_K] (the typical 12-15
+     * counts/K seen between the middle anchors) and is clamped to [-273.15, 550] C. The vendor derives this from a flash-resident
+     * 8192-entry NUC_T table that is not read yet; replace these anchors with it when it is. The anchor temperatures are scene
+     * estimates (the sky's radiometric temperature is lower than the air's), so treat the cold end as approximate.
+     */
+    internal val LOW_GAIN_RAW = intArrayOf(14520, 14800, 15050, 15296, 15416)
+    internal val LOW_GAIN_C = doubleArrayOf(-22.0, -18.0, 3.0, 20.0, 34.0)
+    internal const val LOW_GAIN_EXTENSION_COUNTS_PER_K = 13.5
+
+    internal fun lowGainCelsius(raw: Int): Double {
+        val n = LOW_GAIN_RAW.size
+        val t = when {
+            raw <= LOW_GAIN_RAW[0] -> LOW_GAIN_C[0] + (raw - LOW_GAIN_RAW[0]) / LOW_GAIN_EXTENSION_COUNTS_PER_K
+            raw >= LOW_GAIN_RAW[n - 1] -> LOW_GAIN_C[n - 1] + (raw - LOW_GAIN_RAW[n - 1]) / LOW_GAIN_EXTENSION_COUNTS_PER_K
+            else -> {
+                val i = (0 until n - 1).first { raw < LOW_GAIN_RAW[it + 1] }
+                LOW_GAIN_C[i] + (raw - LOW_GAIN_RAW[i]) * (LOW_GAIN_C[i + 1] - LOW_GAIN_C[i]) / (LOW_GAIN_RAW[i + 1] - LOW_GAIN_RAW[i])
+            }
+        }
+        return t.coerceIn(-273.15, P.LOW_GAIN_MAX_C)
+    }
 
     override fun createDriver(connection: UsbConnection): ThermalCameraDriver = ThermalMasterP3Driver(connection)
 }
