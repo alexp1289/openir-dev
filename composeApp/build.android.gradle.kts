@@ -152,3 +152,10 @@ val generateAppInfo by tasks.registering {
     }
 }
 kotlin.sourceSets.commonMain { kotlin.srcDir(generateAppInfo.map { it.outputs.files.singleFile }) }
+
+// CI helper: prints only the app version (the same value used for Android versionName and the desktop packages),
+// so workflows can name their files OpenIR-<version>.*  ->  VERSION=$(./gradlew -q :composeApp:printVersionName)
+val printVersionName by tasks.registering {
+    val version = openirVersion
+    doLast { println(version) }
+}
