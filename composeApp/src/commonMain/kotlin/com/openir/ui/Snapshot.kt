@@ -102,8 +102,8 @@ internal fun renderSnapshotSized(
             if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, whole, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null) }
             if (s.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, whole, style, state::celsius, s.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
                 suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals) }) }
-            state.spots.points.forEachIndexed { i, p ->
-                drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer, tag = "${i + 1}")
+            state.spots.points.forEach { p ->
+                drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer)
             }
             state.roi?.let { drawRoi(a, it, whole, style, state::celsius, measurer) }
             if (barW > 0) {
