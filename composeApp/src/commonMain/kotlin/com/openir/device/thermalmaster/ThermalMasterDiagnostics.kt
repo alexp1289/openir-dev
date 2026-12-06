@@ -43,8 +43,11 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var infoSliceAtNuc: ByteArray? = null
     private var byteOrder = "unvalidated"
     private var lastDecoded: String? = null
-    private val extrema = ArrayDeque<String>()
-    private var extremaAt = 0L
+    private class ExtremaPoint(val at: Long, val side: String, val raw: Int, val infoK64: Int)
+    private var extremaLowest: ExtremaPoint? = null
+    private var extremaHighest: ExtremaPoint? = null
+    private val extremaBuckets = HashMap<Int, ExtremaPoint>()
+    private var extremaSamples = 0L
     private val notes = ArrayList<String>()
     private var vtempKn: ByteArray? = null
 
@@ -90,13 +93,35 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     }
 
     /** The latest info-line bytes of a frame (a copy), the byte order the decoder settled on and what it decoded. */
-    /** One matrix-vs-info-line sample (at most one per second, last [MAX_EXTREMA] kept): the raw pixel at the camera-reported max / min position beside the camera's own temperature. */
+    /**
+     * Matrix-vs-info-line pairs for fitting the LOW-gain raw -> degC mapping (HIGH gain is ignored: there raw == info). Nothing rolls off:
+     * the lowest and highest raw seen for the whole session are always kept, plus the first point seen in every [EXTREMA_BUCKET]-count raw
+     * step (at most [MAX_EXTREMA_SPREAD] of them are printed, evenly spread over the observed range).
+     */
     fun onExtrema(gain: String, maxRaw: Int, maxInfoK64: Int, minRaw: Int, minInfoK64: Int) = lock.withLock {
-        val t = now(); if (extremaAt != 0L && t - extremaAt < 1000) return@withLock
-        extremaAt = t
+        if (gain != "LOW") return@withLock
+        val t = now()
+        extremaSamples++
+        for (p in listOf(ExtremaPoint(t, "max", maxRaw, maxInfoK64), ExtremaPoint(t, "min", minRaw, minInfoK64))) {
+            if (extremaLowest.let { it == null || p.raw < it.raw }) extremaLowest = p
+            if (extremaHighest.let { it == null || p.raw > it.raw }) extremaHighest = p
+            extremaBuckets.putIfAbsent(p.raw / EXTREMA_BUCKET, p)
+        }
+    }
+
+    private fun extremaLines(): List<String> {
+        val lo = extremaLowest ?: return listOf("  (none: no LOW-gain frame with frame-info yet, or positions out of range)")
+        val hi = extremaHighest ?: lo
         fun c(k: Int) = k / 64.0 - 273.15
-        extrema.addLast("+${fmtMs(t)} gain=$gain max: matrix raw=$maxRaw (0x${hex16(maxRaw)}) info=$maxInfoK64 (${c(maxInfoK64)} C) | min: matrix raw=$minRaw (0x${hex16(minRaw)}) info=$minInfoK64 (${c(minInfoK64)} C)")
-        while (extrema.size > MAX_EXTREMA) extrema.removeFirst()
+        fun line(tag: String, p: ExtremaPoint) = "  $tag +${fmtMs(p.at)} ${p.side} pixel: matrix raw=${p.raw} (0x${hex16(p.raw)}) info=${p.infoK64} (${c(p.infoK64)} C)"
+        val rest = extremaBuckets.entries.sortedBy { it.key }.map { it.value }.filter { it !== lo && it !== hi && it.raw != lo.raw && it.raw != hi.raw }
+        val spread = if (rest.size <= MAX_EXTREMA_SPREAD) rest else List(MAX_EXTREMA_SPREAD) { rest[(it * (rest.size - 1) + (MAX_EXTREMA_SPREAD - 1) / 2) / (MAX_EXTREMA_SPREAD - 1)] }.distinct()
+        return buildList {
+            add("  $extremaSamples LOW-gain samples; raw span ${lo.raw}..${hi.raw}, ${extremaBuckets.size} distinct ${EXTREMA_BUCKET}-count steps")
+            add(line("LOWEST ", lo))
+            for (p in spread) add(line("spread ", p))
+            if (hi.raw != lo.raw) add(line("HIGHEST", hi))
+        }
     }
 
     fun onInfoLine(slice: ByteArray, order: String, decoded: String?) = lock.withLock { infoSlice = slice; infoSliceAt = now(); byteOrder = order; lastDecoded = decoded }
@@ -152,9 +177,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         out += "Byte order: $byteOrder" + (lastDecoded?.let { "; last decoded: $it" } ?: "")
         infoSlice?.let { s -> out += "Latest slice at +${fmtMs(infoSliceAt)}:"; out += fieldBytes(s); out += hexDump(s) } ?: run { out += "(no frame received yet)" }
         infoSliceAtNuc?.let { s -> out += "Slice of the frame that started the most recent NUC hold:"; out += fieldBytes(s) }
-        out += "Matrix raw at the camera-reported max / min pixel vs the info line's own value (info = u16/64 K; use these pairs to fit the LOW-gain raw -> degC mapping):"
-        if (extrema.isEmpty()) out += "  (none: frame-info disabled or positions out of range)"
-        for (e in extrema) out += "  $e"
+        out += "Matrix raw at the camera-reported max / min pixel vs the info line's own value, LOW gain only, session extremes kept (info = u16/64 K; use these pairs to fit the LOW-gain raw -> degC mapping):"
+        out += extremaLines()
         out += "Shutter state 0x1002/0x83 polls (0 closed, 1 open, 2 unknown): $shutterPollCount total" +
             if (shutterPollCount > shutterPolls.size) ", last ${shutterPolls.size} shown" else ""
         if (shutterPolls.isEmpty()) out += "  (none)"
@@ -236,7 +260,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         const val WIRE_ANSWER_BYTES = 32
         /** How much of the info line is kept: through the last decoded flag (byte 138) with room around it. */
         const val SLICE_BYTES = 160
-        const val MAX_EXTREMA = 12
+        const val MAX_EXTREMA_SPREAD = 10
+        const val EXTREMA_BUCKET = 25
         const val HEADING = "[P3-HARDWARE-VERIFY]"
     }
 }
