@@ -75,7 +75,11 @@ class RecordingSession(
         } catch (t: Throwable) { failure = t; channel.close() }
     }
 
-    fun offer(p: Pending) { if (!channel.trySend(p).isSuccess) dropped++ }
+    private var firstOffered = false
+
+    fun offer(p: Pending) {
+        if (!firstOffered) { firstOffered = true; encoder.onFirstFrameCaptured() }
+        if (!channel.trySend(p).isSuccess) dropped++ }
 
     /** Stops recording and returns a user-facing result message. */
     suspend fun finish(): String {

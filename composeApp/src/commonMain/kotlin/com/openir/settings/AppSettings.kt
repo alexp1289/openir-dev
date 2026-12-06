@@ -169,6 +169,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var includeOverlaysInMedia by boolPref("includeOverlaysInMedia", true)
     /** Export pipeline for saved photos / video frames, derived from [includeOverlaysInMedia] and [showScaleBar]. */
     val mediaExportPlan: com.openir.core.MediaExportPlan get() = com.openir.core.MediaExportPlan.of(includeOverlaysInMedia, showScaleBar)
+    /** Record the phone microphone (narration) into video recordings where supported. Falls back to silent video if permission is denied. */
+    var recordAudio by boolPref("recordAudio", true)
     /** Pop up the Rename / Tag dialog right after a photo is taken or a video stops. */
     var promptRename by boolPref("promptRename", false)
     var saveRawSidecar by boolPref("saveRawSidecar", false)

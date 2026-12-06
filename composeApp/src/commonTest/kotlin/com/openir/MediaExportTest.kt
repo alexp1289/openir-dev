@@ -23,6 +23,13 @@ class MediaExportTest {
         assertTrue(AppSettings(store).includeOverlaysInMedia)
     }
 
+    @Test fun microphoneNarrationDefaultsOnAndPersists() {
+        val store = MapSettings()
+        assertTrue(AppSettings(store).recordAudio)
+        AppSettings(store).recordAudio = false
+        assertFalse(AppSettings(store).recordAudio)
+    }
+
     @Test fun cleanPipelineHasNeitherOverlaysNorScaleBar() {
         assertEquals(MediaExportPlan(false, false), MediaExportPlan.of(includeOverlays = false, showScaleBar = true))
         val s = AppSettings(MapSettings()).apply { includeOverlaysInMedia = false; showScaleBar = true }

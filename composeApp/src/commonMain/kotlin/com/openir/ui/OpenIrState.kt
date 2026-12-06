@@ -397,9 +397,17 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4")
                     ?: run { toast = "Cannot create video file in the save folder"; return@launch }
                 val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream") else null
+                // Microphone narration: ask for permission only now, and fall back to silent video if it is refused.
+                val mic = services.microphone
+                var wantAudio = false
+                if (mic != null && s.recordAudio) {
+                    wantAudio = mic.isGranted() || mic.request()
+                    if (!wantAudio) toast = "Microphone permission denied: recording silent video"
+                }
                 val enc = factory()
                 try { enc.start(w + barW, h, prof.nativeFps, video) }
                 catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
+                if (wantAudio && !runCatching { enc.enableAudio() }.getOrDefault(false)) toast = "Microphone unavailable: recording silent video"
                 rad?.write(OirStream.header(prof))
                 overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@OpenIrState, a, img, w, h, measurer, density, plan) }) else null
                 recordElapsedMs = 0
