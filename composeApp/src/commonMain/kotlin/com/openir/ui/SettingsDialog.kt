@@ -111,7 +111,6 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                 UnknownUsbNotice(state)
 
                 NavCard("Controls & Help Guide", helpGuideSummary()) { state.screen = Screen.SETTINGS_HELP }
-                androidx.compose.material3.OutlinedButton({ s.welcomeSeen = false; state.screen = Screen.LIVE }, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Show Welcome Card Again") }
 
                 val demoOn by state.camera.demoMode.collectAsState()
                 NavCard("Demo Mode", demoSummary(demoOn)) { state.screen = Screen.SETTINGS_DEMO }
