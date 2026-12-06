@@ -126,7 +126,17 @@ class PlatformServices(
     val multiWindow: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
     /** False while the app is in the background (Android onStop). Open CSV logs are finalised when it turns false. Always true on desktop. */
     val appInForeground: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
+    /** Microphone narration for video recordings (Android only; null where the platform has no narration support). */
+    val microphone: MicrophoneAccess? = null,
 )
+
+/** Runtime microphone permission used for narrated video recordings. */
+interface MicrophoneAccess {
+    /** True when the audio permission is already granted (never prompts). */
+    fun isGranted(): Boolean
+    /** Shows the OS permission prompt when needed. Returns true when the microphone may be used. */
+    suspend fun request(): Boolean
+}
 
 /** Linux one-time USB permission setup (udev rule), shown when the camera is attached but the OS denies access. */
 interface UsbAccessHelper {
@@ -164,6 +174,17 @@ interface VideoEncoder {
     /** [width]/[height] must be even. Throws if the encoder cannot be started. */
     fun start(width: Int, height: Int, fps: Int, output: StorageOutput)
     fun addFrame(argb: IntArray, ptsUs: Long)
+    /**
+     * Optionally adds a microphone (AAC) track muxed in sync with the video. Call after [start] and before the first frame.
+     * Returns false (video stays silent) when the platform or the microphone is unavailable.
+     */
+    fun enableAudio(): Boolean = false
+    /**
+     * Presentation time (µs since recording start) of "now" on the encoder's own monotonic reference clock, read at the moment a
+     * frame is captured. Encoders that mux audio use it so video and audio share one clock. Negative = not supported: the caller's
+     * own timestamp is used.
+     */
+    fun captureTimeUs(): Long = -1
     /** Flushes the encoder and finalises the file. */
     fun finish()
     fun abort()

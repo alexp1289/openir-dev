@@ -153,6 +153,10 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
 
         Section("Video recording")
         SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
+        if (state.services.microphone != null) {
+            SwitchRow("Record microphone audio (narration)", s.recordAudio) { s.recordAudio = it }
+            Text("Adds the default microphone to saved videos. Android asks for permission when you start recording. If the microphone is unavailable or permission is denied, the video is saved without sound.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
 
         Section("CSV temperature log")
         Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))

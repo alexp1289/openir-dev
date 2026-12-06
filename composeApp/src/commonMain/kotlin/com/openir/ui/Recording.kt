@@ -55,7 +55,7 @@ class RecordingSession(
     private val srcW: Int, private val srcH: Int, private val upscale: Int,
     scope: CoroutineScope,
 ) {
-    class Pending(val pixels: IntArray, val needsScale: Boolean, val ptsUs: Long, val raw: IntArray?, val gain: GainMode)
+    class Pending(val pixels: IntArray, val needsScale: Boolean, var ptsUs: Long, val raw: IntArray?, val gain: GainMode)
 
     private val channel = Channel<Pending>(capacity = 75)
     var dropped = 0; private set
@@ -75,7 +75,11 @@ class RecordingSession(
         } catch (t: Throwable) { failure = t; channel.close() }
     }
 
-    fun offer(p: Pending) { if (!channel.trySend(p).isSuccess) dropped++ }
+    /** Called on the capture thread: the frame is stamped now (not when the encoder gets to it), on the encoder's reference clock. */
+    fun offer(p: Pending) {
+        val t = encoder.captureTimeUs()
+        if (t >= 0) p.ptsUs = t
+        if (!channel.trySend(p).isSuccess) dropped++ }
 
     /** Stops recording and returns a user-facing result message. */
     suspend fun finish(): String {

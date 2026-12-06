@@ -35,6 +35,22 @@ class AndroidTextFilePicker(private val activity: ComponentActivity) : TextFileP
     }
 }
 
+/** Runtime RECORD_AUDIO permission for narrated video. Must be constructed in Activity.onCreate (registers the launcher). */
+class AndroidMicrophoneAccess(private val activity: ComponentActivity) : MicrophoneAccess {
+    private var pending: CompletableDeferred<Boolean>? = null
+    private val launcher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { pending?.complete(it) }
+
+    override fun isGranted() = activity.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    override suspend fun request(): Boolean {
+        if (isGranted()) return true
+        val d = CompletableDeferred<Boolean>()
+        pending = d
+        launcher.launch(Manifest.permission.RECORD_AUDIO)
+        return d.await()
+    }
+}
+
 /** Device camera (Camera2) for the visible-light overlay. Asks for the CAMERA permission only when first enabled. */
 @SuppressLint("MissingPermission")
 class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCamera {

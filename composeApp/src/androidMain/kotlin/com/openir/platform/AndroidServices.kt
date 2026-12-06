@@ -40,6 +40,7 @@ object AndroidServices {
         allFilesAccess = AndroidAllFilesAccess(activity.applicationContext),
         videoEncoder = { AndroidVideoEncoder() },
         visibleCamera = AndroidVisibleCamera(activity),
+        microphone = AndroidMicrophoneAccess(activity),
         textFilePicker = AndroidTextFilePicker(activity),
         reportStore = reportStore,
         usbInspector = AndroidUsbInspector(activity.applicationContext),
