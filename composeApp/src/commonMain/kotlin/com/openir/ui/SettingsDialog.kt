@@ -119,7 +119,6 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                 Text("Turns on automatically when no camera is connected and off when one is plugged in. Switch it manually to test palettes and the UI with a camera attached, or off to show the idle screen when unplugged.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Section("Settings")
                 NavCard("Display & GPU", displaySummary(s, state.superRes, state.frame?.profile?.width, state.frame?.profile?.height, state.ddeMode)) { state.screen = Screen.SETTINGS_DISPLAY }
                 NavCard("HUD & Overlays", hudSummary(s)) { state.screen = Screen.SETTINGS_HUD }
                 NavCard("Capture & Media", captureSummary(s, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_CAPTURE }
@@ -164,7 +163,6 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                     Section("USB access")
                     TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
                 }
-                Section("Support")
                 NavCard("Diagnostics & Logs", "Capture logs, saved reports & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 SettingsFooter()
