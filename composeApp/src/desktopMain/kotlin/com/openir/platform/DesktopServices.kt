@@ -17,6 +17,7 @@ object DesktopServices {
         folderPicker = DesktopFolderPicker(),
         capabilities = PlatformCapabilities(hotkeys = true, canInstallUsbPermissions = isLinux, supportsGpuShaders = createGpuSuperRes() != null),
         videoEncoder = { DesktopVideoEncoder() },
+        microphone = DesktopMicrophoneAccess(),
         visibleCamera = DesktopVisibleCamera(),
         textFilePicker = DesktopTextFilePicker(),
         windowsDriver = if (isWindows) WindowsDriverHelperImpl() else null,

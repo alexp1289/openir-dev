@@ -402,7 +402,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 var wantAudio = false
                 if (mic != null && s.recordAudio) {
                     wantAudio = mic.isGranted() || mic.request()
-                    if (!wantAudio) toast = "Microphone permission denied: recording silent video"
+                    if (!wantAudio) toast = "Microphone unavailable or permission denied: recording silent video"
                 }
                 val enc = factory()
                 try { enc.start(w + barW, h, prof.nativeFps, video) }
