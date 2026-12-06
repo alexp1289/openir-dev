@@ -240,7 +240,18 @@ internal abstract class ThermalMasterBulkDriver(
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
+        if (infoLine != null) sampleExtrema(raw)
         return ThermalFrame(profile, gain, raw, serial++, hardware)
+    }
+
+    /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
+    private fun sampleExtrema(raw: IntArray) {
+        val b = metaStart
+        if (frameBuf[b + 140].toInt() == 0) return
+        fun u(o: Int) = (frameBuf[b + o].toInt() and 0xFF) or ((frameBuf[b + o + 1].toInt() and 0xFF) shl 8)
+        val mx = u(141); val my = u(143); val nx = u(147); val ny = u(149)
+        if (mx >= w || my >= h || nx >= w || ny >= h) return
+        diag.onExtrema(gain.name, raw[my * w + mx], u(145), raw[ny * w + nx], u(151))
     }
 
     /** Advances the NUC tracker with this frame; true = the frame belongs to a shutter cycle and must be discarded (the last genuine frame stays on screen). */

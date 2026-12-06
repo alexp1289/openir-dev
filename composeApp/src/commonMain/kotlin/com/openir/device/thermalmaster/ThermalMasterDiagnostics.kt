@@ -43,6 +43,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var infoSliceAtNuc: ByteArray? = null
     private var byteOrder = "unvalidated"
     private var lastDecoded: String? = null
+    private val extrema = ArrayDeque<String>()
+    private var extremaAt = 0L
     private val notes = ArrayList<String>()
     private var vtempKn: ByteArray? = null
 
@@ -88,6 +90,15 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     }
 
     /** The latest info-line bytes of a frame (a copy), the byte order the decoder settled on and what it decoded. */
+    /** One matrix-vs-info-line sample (at most one per second, last [MAX_EXTREMA] kept): the raw pixel at the camera-reported max / min position beside the camera's own temperature. */
+    fun onExtrema(gain: String, maxRaw: Int, maxInfoK64: Int, minRaw: Int, minInfoK64: Int) = lock.withLock {
+        val t = now(); if (extremaAt != 0L && t - extremaAt < 1000) return@withLock
+        extremaAt = t
+        fun c(k: Int) = k / 64.0 - 273.15
+        extrema.addLast("+${fmtMs(t)} gain=$gain max: matrix raw=$maxRaw (0x${hex16(maxRaw)}) info=$maxInfoK64 (${c(maxInfoK64)} C) | min: matrix raw=$minRaw (0x${hex16(minRaw)}) info=$minInfoK64 (${c(minInfoK64)} C)")
+        while (extrema.size > MAX_EXTREMA) extrema.removeFirst()
+    }
+
     fun onInfoLine(slice: ByteArray, order: String, decoded: String?) = lock.withLock { infoSlice = slice; infoSliceAt = now(); byteOrder = order; lastDecoded = decoded }
 
     /** A one-line observation (e.g. a field dropped from polling) shown under the telemetry section. */
@@ -141,6 +152,9 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         out += "Byte order: $byteOrder" + (lastDecoded?.let { "; last decoded: $it" } ?: "")
         infoSlice?.let { s -> out += "Latest slice at +${fmtMs(infoSliceAt)}:"; out += fieldBytes(s); out += hexDump(s) } ?: run { out += "(no frame received yet)" }
         infoSliceAtNuc?.let { s -> out += "Slice of the frame that started the most recent NUC hold:"; out += fieldBytes(s) }
+        out += "Matrix raw at the camera-reported max / min pixel vs the info line's own value (info = u16/64 K; use these pairs to fit the LOW-gain raw -> degC mapping):"
+        if (extrema.isEmpty()) out += "  (none: frame-info disabled or positions out of range)"
+        for (e in extrema) out += "  $e"
         out += "Shutter state 0x1002/0x83 polls (0 closed, 1 open, 2 unknown): $shutterPollCount total" +
             if (shutterPollCount > shutterPolls.size) ", last ${shutterPolls.size} shown" else ""
         if (shutterPolls.isEmpty()) out += "  (none)"
@@ -222,6 +236,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         const val WIRE_ANSWER_BYTES = 32
         /** How much of the info line is kept: through the last decoded flag (byte 138) with room around it. */
         const val SLICE_BYTES = 160
+        const val MAX_EXTREMA = 12
         const val HEADING = "[P3-HARDWARE-VERIFY]"
     }
 }
