@@ -12,10 +12,18 @@ class P3LowGainCurveTest {
     private fun low(raw: Int) = p3.rawToCelsius(raw, GainMode.LOW)
 
     @Test fun anchorsMatchTheMeasuredSweep() {
-        assertEquals(-18.0, low(14800), 1e-9); assertEquals(3.0, low(15050), 1e-9)
-        assertEquals(20.0, low(15350), 1e-9); assertEquals(34.5, low(22268), 1e-9)
-        // settled readings of the sweep land near their targets
-        assertTrue(low(14972) in -5.0..4.0 && low(15136) in 3.0..12.0 && low(15472) in 20.0..21.0)
+        assertEquals(-22.0, low(14520), 1e-9); assertEquals(-18.0, low(14800), 1e-9); assertEquals(3.0, low(15050), 1e-9)
+        assertEquals(20.0, low(15296), 1e-9); assertEquals(34.0, low(15416), 1e-9)
+    }
+
+    @Test fun outdoorFaceReadsAsSkinNotAsAHotObject() {
+        assertTrue(low(15416) in 33.0..35.0)
+    }
+
+    @Test fun extensionsContinueAtTheTypicalSlope() {
+        assertEquals(34.0 + 135 / 13.5, low(15416 + 135), 1e-9)
+        assertEquals(550.0, low(15416 + (516 * 13.5).toInt() + 100)) // clamped at the rated maximum
+        assertEquals(-22.0 - 135 / 13.5, low(14520 - 135), 1e-9)
     }
 
     @Test fun curveIsMonotoneAndBounded() {
