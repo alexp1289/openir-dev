@@ -179,8 +179,12 @@ interface VideoEncoder {
      * Returns false (video stays silent) when the platform or the microphone is unavailable.
      */
     fun enableAudio(): Boolean = false
-    /** Called on the capture clock when the first frame is captured (video PTS 0), so audio can be aligned to it. */
-    fun onFirstFrameCaptured() {}
+    /**
+     * Presentation time (µs since recording start) of "now" on the encoder's own monotonic reference clock, read at the moment a
+     * frame is captured. Encoders that mux audio use it so video and audio share one clock. Negative = not supported: the caller's
+     * own timestamp is used.
+     */
+    fun captureTimeUs(): Long = -1
     /** Flushes the encoder and finalises the file. */
     fun finish()
     fun abort()
