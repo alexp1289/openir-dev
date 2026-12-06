@@ -23,7 +23,7 @@ class SettingsMenusTest {
         // Existing sub-pages keep their own parents.
         assertEquals(Screen.SETTINGS, Screen.DIAGNOSTICS.parent)
         assertEquals(Screen.SETTINGS, Screen.SUPPORTED_CAMERAS.parent)
-        for (m in listOf(Screen.SETTINGS_DEMO, Screen.SETTINGS_REFLECTED, Screen.SETTINGS_PROFILE, Screen.SETTINGS_USB)) assertEquals(Screen.SETTINGS, m.parent, "$m")
+        for (m in listOf(Screen.SETTINGS_DEMO, Screen.SETTINGS_REFLECTED, Screen.SETTINGS_PROFILE, Screen.SETTINGS_USB, Screen.CAMERA_DETAILS)) assertEquals(Screen.SETTINGS, m.parent, "$m")
     }
 
     @Test fun rootSummariesReflectLiveSettings() {

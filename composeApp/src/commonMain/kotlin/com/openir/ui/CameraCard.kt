@@ -123,51 +123,55 @@ fun ConnectedCameraCard(state: OpenIrState) {
     val details by state.camera.cameraDetails.collectAsState()
     val lastError by state.camera.lastError.collectAsState()
     val demoMode by state.camera.demoMode.collectAsState()
-    var open by remember { mutableStateOf(false) }
     val d = details
-    val unit = state.settings.unit
     val h = cameraHeadline(d, demoMode)
     CameraStatusCard(
         dot = cameraDot(d?.connectionState), title = h.title, subtitle = h.subtitle,
         note = if (d != null && d.connectionState == CameraConnectionState.DETECTED && !lastError.isNullOrBlank()) "Last error: $lastError" else null,
         trailing = if (d != null) "Details ›" else null,
-        onClick = if (d != null) ({ open = true }) else null,
+        onClick = { state.screen = Screen.CAMERA_DETAILS },
     )
-    if (open && d != null) CameraDetailsDialog(d, unit, lastError) { open = false }
+}
+
+/** Settings → Connected Camera submenu: full hardware view, or the "no camera" headline when nothing is attached. */
+@Composable
+fun CameraDetailsScreen(state: OpenIrState, hud: HudController) {
+    val details by state.camera.cameraDetails.collectAsState()
+    val lastError by state.camera.lastError.collectAsState()
+    val demoMode by state.camera.demoMode.collectAsState()
+    val d = details
+    SubPage(state, hud, "Connected Camera", { state.screen = Screen.SETTINGS }) {
+        val h = cameraHeadline(d, demoMode)
+        CameraStatusCard(dot = cameraDot(d?.connectionState), title = h.title, subtitle = h.subtitle)
+        if (d != null) CameraDetailsContent(d, state.settings.unit, lastError)
+    }
 }
 
 @Composable
-private fun CameraDetailsDialog(d: ConnectedCameraDetails, unit: TempUnit, lastError: String?, onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose, shape = RoundedCornerShape(4.dp),
-        title = { Text(d.modelName) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                DetailGroup("Connection")
-                DetailRow("Status", d.connectionState.label)
-                DetailRow("Manufacturer", d.manufacturer)
-                DetailRow("USB ID (VID:PID)", "${hex4(d.vendorId)}:${hex4(d.productId)}")
-                DetailRow("Driver", d.driverName)
-                DetailRow("Protocol", d.protocolName)
-                DetailRow("Firmware", d.firmwareVersion ?: "Not reported by camera")
-                DetailRow("Serial number", d.serialNumber ?: "Not reported by camera")
-                if (!lastError.isNullOrBlank() && d.connectionState != CameraConnectionState.STREAMING) DetailRow("Last error", lastError)
-                DetailGroup("Sensor")
-                DetailRow("Native resolution", "${d.resolutionLabel} px (${d.width * d.height} pixels)")
-                DetailRow("Aspect ratio", "${d.width}:${d.height}")
-                DetailRow("Frame rate", "${d.nativeFps} Hz (one genuine frame every ${1000 / d.nativeFps} ms)")
-                d.gainRanges.forEach { (g, r) -> DetailRow("${g.label} range", "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}") }
-                DetailRow("NUC shutter", if (d.capabilities.manualShutter) "Supported" + (d.autoNucIntervalSeconds?.let { " · camera auto-NUC about every $it s" } ?: "") else "Not available")
-                DetailGroup("Optional hardware features")
-                d.capabilities.summary.forEach { (name, on) -> DetailRow(name, if (on) "Supported" else "Not available") }
-                if (d.extras.isNotEmpty()) {
-                    DetailGroup("Reported by camera")
-                    d.extras.forEach { (k, v) -> DetailRow(k, v) }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
-    )
+private fun CameraDetailsContent(d: ConnectedCameraDetails, unit: TempUnit, lastError: String?) {
+    Column {
+        DetailGroup("Connection")
+        DetailRow("Status", d.connectionState.label)
+        DetailRow("Manufacturer", d.manufacturer)
+        DetailRow("USB ID (VID:PID)", "${hex4(d.vendorId)}:${hex4(d.productId)}")
+        DetailRow("Driver", d.driverName)
+        DetailRow("Protocol", d.protocolName)
+        DetailRow("Firmware", d.firmwareVersion ?: "Not reported by camera")
+        DetailRow("Serial number", d.serialNumber ?: "Not reported by camera")
+        if (!lastError.isNullOrBlank() && d.connectionState != CameraConnectionState.STREAMING) DetailRow("Last error", lastError)
+        DetailGroup("Sensor")
+        DetailRow("Native resolution", "${d.resolutionLabel} px (${d.width * d.height} pixels)")
+        DetailRow("Aspect ratio", "${d.width}:${d.height}")
+        DetailRow("Frame rate", "${d.nativeFps} Hz (one genuine frame every ${1000 / d.nativeFps} ms)")
+        d.gainRanges.forEach { (g, r) -> DetailRow("${g.label} range", "${unit.format(r.start, 0)} to ${unit.format(r.endInclusive, 0)}") }
+        DetailRow("NUC shutter", if (d.capabilities.manualShutter) "Supported" + (d.autoNucIntervalSeconds?.let { " · camera auto-NUC about every $it s" } ?: "") else "Not available")
+        DetailGroup("Optional hardware features")
+        d.capabilities.summary.forEach { (name, on) -> DetailRow(name, if (on) "Supported" else "Not available") }
+        if (d.extras.isNotEmpty()) {
+            DetailGroup("Reported by camera")
+            d.extras.forEach { (k, v) -> DetailRow(k, v) }
+        }
+    }
 }
 
 @Composable
