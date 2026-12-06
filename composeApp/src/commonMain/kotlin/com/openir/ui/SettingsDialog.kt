@@ -158,7 +158,7 @@ internal fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset:
 
 /** Windows USB driver-binding helper: status check, 1-click WinUSB bind (bundled wdi-simple) or Zadig guidance, and restore. */
 @Composable
-private fun WindowsDriverDialog(helper: com.openir.platform.WindowsDriverHelper, state: OpenIrState, onClose: () -> Unit) {
+internal fun WindowsDriverDialog(helper: com.openir.platform.WindowsDriverHelper, state: OpenIrState, onClose: () -> Unit) {
     var status by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.openir.platform.DriverStatus?>(null) }
     var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var result by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
