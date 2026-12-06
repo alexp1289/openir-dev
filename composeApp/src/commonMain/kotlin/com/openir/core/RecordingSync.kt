@@ -56,17 +56,42 @@ class AudioTimeline(
  * Releases encoded samples to the muxer in globally non-decreasing timestamp order. A sample is only written once every active
  * track has a sample queued (or has ended), so the muxer never sees audio running ahead of video or the reverse. Per-track
  * timestamps are clamped to be non-decreasing. [pump] is called by the owner only when the muxer can accept data.
+ *
+ * An optional track that goes quiet would hold the others back (and grow their queues without bound), so [dropStalled] abandons
+ * it after a while; its queue is empty at that point, so the others flush immediately.
  */
-class SampleInterleaver<T>(trackCount: Int, activeTracks: Set<Int>, private val sink: (track: Int, ptsUs: Long, item: T) -> Unit) {
+class SampleInterleaver<T>(
+    trackCount: Int,
+    activeTracks: Set<Int>,
+    private val clockUs: () -> Long = { 0L },
+    private val sink: (track: Int, ptsUs: Long, item: T) -> Unit,
+) {
     private val queues = Array(trackCount) { ArrayDeque<Pair<Long, T>>() }
     private val active = BooleanArray(trackCount) { it in activeTracks }
+    private val abandoned = BooleanArray(trackCount)
     private val lastPts = LongArray(trackCount) { Long.MIN_VALUE }
+    /** Clock time (µs) a track was activated or last delivered a sample; the stall timer runs from here. */
+    private val lastSeenUs = LongArray(trackCount) { clockUs() }
 
-    fun activate(track: Int) { active[track] = true }
+    fun activate(track: Int) { active[track] = true; lastSeenUs[track] = clockUs() }
+
+    /**
+     * Abandons [track] when it is active, has no queued sample and has delivered nothing for [timeoutUs] (or never delivered since
+     * activation). Later samples for it are ignored. Returns true if it was dropped; call [pump] afterwards to flush the others.
+     * Only call this for an optional track (audio): dropping the primary track would end the recording.
+     */
+    fun dropStalled(track: Int, timeoutUs: Long): Boolean {
+        if (!active[track] || queues[track].isNotEmpty() || clockUs() - lastSeenUs[track] < timeoutUs) return false
+        active[track] = false; abandoned[track] = true
+        return true
+    }
+
     /** No more samples will arrive on [track]; it no longer holds back the others. */
     fun end(track: Int) { active[track] = false }
 
     fun offer(track: Int, ptsUs: Long, item: T) {
+        if (abandoned[track]) return
+        lastSeenUs[track] = clockUs()
         val p = maxOf(ptsUs, lastPts[track])
         lastPts[track] = p
         queues[track].addLast(p to item)

@@ -36,7 +36,7 @@ class AndroidVideoEncoder : VideoEncoder {
     private var expectAudio = false
     private var audioTrack = -1
     private class Sample(val data: ByteArray, val flags: Int)
-    private val ordered = SampleInterleaver<Sample>(2, setOf(VIDEO)) { trackId, ptsUs, smp ->
+    private val ordered = SampleInterleaver<Sample>(2, setOf(VIDEO), clockUs = { SystemClock.elapsedRealtimeNanos() / 1000 }) { trackId, ptsUs, smp ->
         val idx = if (trackId == VIDEO) track else audioTrack
         val bi = MediaCodec.BufferInfo().apply { set(0, smp.data.size, ptsUs, smp.flags) }
         muxer?.writeSampleData(idx, ByteBuffer.wrap(smp.data), bi)
@@ -45,6 +45,8 @@ class AndroidVideoEncoder : VideoEncoder {
     private var audioRecord: AudioRecord? = null
     private var audioThread: Thread? = null
     @Volatile private var audioStop = false
+    /** Set when the microphone delivered nothing for [AUDIO_STALL_US]; the recording continues as video-only. */
+    @Volatile private var audioAbandoned = false
     /** Video timestamp (µs) audio must reach before it may stop; set when recording finishes so the tail is not cut off. */
     @Volatile private var audioEndUs = Long.MAX_VALUE
     /** Reference clock reading ([SystemClock.elapsedRealtimeNanos]) taken when recording starts; every PTS is relative to it. */
@@ -94,6 +96,25 @@ class AndroidVideoEncoder : VideoEncoder {
         c.queueInputBuffer(idx, 0, w * h * 3 / 2, pts, 0)
         lastPts = pts
         drain(false)
+        abandonAudioIfStalled()
+    }
+
+    /**
+     * A microphone that opens but delivers no (more) data would hold the video back in the interleaver forever. After
+     * [AUDIO_STALL_US] without an audio sample, drop the audio track, flush the queued video and carry on silently.
+     */
+    private fun abandonAudioIfStalled() {
+        if (audioAbandoned || audioThread == null) return
+        synchronized(lock) {
+            if (!expectAudio) return
+            if (!ordered.dropStalled(AUDIO, AUDIO_STALL_US)) return
+            audioAbandoned = true; expectAudio = false
+            DiagnosticLogger.w("Video", "Microphone delivered no audio for ${AUDIO_STALL_US / 1_000_000.0} s: continuing as video-only")
+            startMuxerIfReady(force = true) // the video track may have been waiting for the audio format
+            if (muxerStarted) ordered.pump()
+        }
+        audioStop = true; audioEndUs = 0
+        runCatching { audioRecord?.stop() } // unblocks a read that never returns so the audio thread can exit
     }
 
     /** ARGB -> planar/semi-planar YUV 4:2:0 (BT.601 limited range) honouring the codec's row/pixel strides. */
@@ -198,7 +219,7 @@ class AndroidVideoEncoder : VideoEncoder {
         try {
             rec.startRecording()
             var stopDeadlineNanos = 0L
-            while (true) {
+            while (!audioAbandoned) {
                 // Stop only once recording has finished AND the audio timeline has caught up with the last video frame
                 // (bounded, so a dead microphone cannot hang the stop).
                 if (audioStop) {
@@ -226,10 +247,12 @@ class AndroidVideoEncoder : VideoEncoder {
                 }
                 drainAudio(ac, info, false)
             }
+            if (audioAbandoned) return
             runCatching { rec.stop() }
             feedAudio(ac, chunk, 0, timeline.positionUs(), info, eos = true)
             drainAudio(ac, info, true)
         } catch (t: Throwable) {
+            if (audioAbandoned) return
             DiagnosticLogger.w("Video", "Microphone recording stopped, the video continues without further sound: ${t.message}", t)
             // The audio track will not deliver (more) data: stop waiting for it so video is still written.
             synchronized(lock) { ordered.end(AUDIO); if (audioTrack < 0) expectAudio = false; startMuxerIfReady(); if (muxerStarted) ordered.pump() }
@@ -320,6 +343,8 @@ class AndroidVideoEncoder : VideoEncoder {
 
     private companion object {
         const val AUDIO_RATE = 44_100
+        /** No audio sample for this long (from start, or mid-recording) => the microphone is treated as dead. */
+        const val AUDIO_STALL_US = 2_500_000L
         const val VIDEO = 0
         const val AUDIO = 1
         /** Longest the audio thread may keep recording after stop to catch up with the final video frame. */
