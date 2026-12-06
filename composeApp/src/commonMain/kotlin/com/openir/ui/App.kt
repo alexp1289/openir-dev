@@ -214,7 +214,6 @@ private fun OpenIrScreen(state: OpenIrState) {
         LaunchedEffect(present) { if (!present) dismissed = false }
         if (denied && present && !dismissed) UsbAccessDialog(helper, state.camera.usbAccessDenied) { dismissed = true }
     }
-    if (!s.welcomeSeen && !askAllFiles && state.screen == Screen.LIVE) WelcomeCard { s.welcomeSeen = true }
     if (askAllFiles) AllFilesPrompt(
         onGrant = { askAllFiles = false; s.allFilesPrompted = true; state.services.allFilesAccess?.request() },
         onSkip = { askAllFiles = false; s.allFilesPrompted = true },
@@ -296,25 +295,4 @@ private fun FlashOverlay(count: Int) {
         if (count > 0) { a.snapTo(0.55f); a.animateTo(0f, androidx.compose.animation.core.tween(220)) }
     }
     if (a.value > 0.01f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = a.value)))
-}
-
-/** One-time Quick-Start card, shown on the very first launch (and from Settings → Controls & Help Guide). */
-@Composable
-private fun WelcomeCard(onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(4.dp),
-        title = { Text("Welcome to OpenIR") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Four things to know:", fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
-                Text("•  Tap or drag anywhere on the thermal image to move the spot temperature marker.")
-                Text("•  Tap the side color bar to switch thermal color palettes.")
-                Text("•  Tap Lock Span to freeze colors while scanning around hot or cold objects.")
-                Text("•  Tap NUC anytime the image looks grainy or streaky to refresh the sensor.")
-                Text("Need a refresher? Open Settings -> Controls & Help Guide anytime for plain-English explanations of every button.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        confirmButton = { TextButton(onDismiss, shape = RoundedCornerShape(2.dp)) { Text("Got it") } },
-    )
 }
