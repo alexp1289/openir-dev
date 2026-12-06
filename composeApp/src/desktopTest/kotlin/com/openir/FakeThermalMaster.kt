@@ -12,8 +12,10 @@ import com.openir.device.thermalmaster.ThermalMasterProtocol as P
  */
 class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int) -> Int = { 300 * 64 + (it % 97) }) : UsbConnection {
     // ---- scripted device state ----
-    val registers = mutableMapOf(
-        0x01 to "AC020-CHIP-0042", 0x02 to "Nov 03 2025", 0x06 to "00.00.02.21", 0x07 to "TM-P3-PN100", 0x08 to "P3SN0012345", 0x09 to "SENSOR-9A",
+    /** Text registers as seen on a real P3 (reg 7 = model + serial string); registers 8 / 9 are binary tables there, see [binaryRegisters]. */
+    val registers = mutableMapOf(0x01 to "P3", 0x02 to "00.00.02.17", 0x06 to "P30-1A00800061", 0x07 to "P3025043EG090900549")
+    val binaryRegisters = mutableMapOf(
+        0x08 to byteArrayOf(0xA5.toByte(), 0x35, 0, 0, 0xA5.toByte(), 0x01), 0x09 to byteArrayOf(0, 0, 0x42, 0, 0xA5.toByte(), 0x35),
     )
     var gain = 1                       // 1 = high, 0 = low
     var ignoreGainSet = false
@@ -25,15 +27,21 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var autoShutterCycle = true
     /** Next shutter-state answers (1 open, 0 closed); when empty the camera answers [shutterOpen]. */
     val shutterScript = ArrayDeque<Int>()
-    /** Status bytes returned by the next status reads (e.g. 1,1,1 = busy three times); when empty the status is 0 (done). */
+    /**
+     * Status bytes returned by the next status reads (e.g. 1,1,1 = busy three times); when empty the status follows the real P3: a read
+     * command reports 2 ("answer ready") after it was sent and 3 once the answer was fetched, a write reports 3.
+     */
     val statusScript = ArrayDeque<Int>()
-    /** Commands (type shl 8 or param) whose status is "rejected" (2). */
+    /** Commands (type shl 8 or param) the camera does not accept: their status reads [rejectedStatus] instead of 2 / 3. */
     val rejected = mutableSetOf<Int>()
+    var rejectedStatus = 0
     var counterBigEndian = false
     var frozenCounter = false
     var countdown: (frameIndex: Int) -> Int = { 0 }
     var sunProtect = false
     var hardwareSunProtect = false
+    /** Extra info-line bytes (offset from the start of the first metadata row to value), e.g. the frame-info enable flag and max / min temperatures. */
+    var infoLineExtra: Map<Int, Int> = emptyMap()
 
     // ---- observations ----
     val sentCommands = mutableListOf<ByteArray>()
@@ -47,7 +55,8 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     private val queue = ArrayDeque<ByteArray>()
     private var frameIndex = 0
     private var lastCommand = ByteArray(P.COMMAND_SIZE)
-    private var nextStatusRejected = false
+    private var commandRejected = false
+    private var nextStatus = 3
 
     /** The next bulk read returns a short 12-byte chunk first, like the partial duplicate the camera emits after a shutter move. */
     fun injectPartialFrame() { queue.addFirst(ByteArray(P.MARKER_SIZE)) }
@@ -61,16 +70,18 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
         when {
             requestType == P.REQ_TYPE_OUT_INTERFACE && request == P.REQ_SEND_COMMAND && data != null -> {
                 lastCommand = data.copyOf(length); sentCommands += lastCommand
-                nextStatusRejected = ((type() shl 8) or u8(2)) in rejected
+                commandRejected = ((type() shl 8) or u8(2)) in rejected
+                nextStatus = if (commandRejected) rejectedStatus else if (u8(2) and 0x80 != 0) 2 else 3
                 apply()
             }
             requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_STATUS && data != null -> {
                 statusReads++
-                data[0] = (if (nextStatusRejected) 2 else (statusScript.removeFirstOrNull() ?: 0)).toByte()
-                nextStatusRejected = false
+                data[0] = (statusScript.removeFirstOrNull() ?: nextStatus).toByte()
                 return 1
             }
-            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_RESPONSE && data != null -> { respond().copyInto(data, 0, 0, minOf(length, data.size)); return length }
+            requestType == P.REQ_TYPE_IN_INTERFACE && request == P.REQ_READ_RESPONSE && data != null -> {
+                respond().copyInto(data, 0, 0, minOf(length, data.size)); nextStatus = if (commandRejected) rejectedStatus else 3; return length
+            }
         }
         return maxOf(length, 0)
     }
@@ -88,7 +99,7 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
         val out = ByteArray(maxOf(len, 2))
         fun le16(v: Int) { out[0] = v.toByte(); out[1] = (v shr 8).toByte() }
         when {
-            type() == P.CMD_READ_REGISTER && u8(2) == P.PARAM_READ -> registers[u8(4)]?.let { it.encodeToByteArray().copyInto(out) }
+            type() == P.CMD_READ_REGISTER && u8(2) == P.PARAM_READ -> (binaryRegisters[u8(4)] ?: registers[u8(4)]?.encodeToByteArray())?.copyInto(out)
             type() == P.CMD_GAIN && u8(2) == P.PARAM_READ -> out[0] = gain.toByte()
             type() == P.CMD_SYSTEM && u8(2) == P.PARAM_DEVICE_TEMP -> le16(deviceTempRaw)
             type() == P.CMD_REALTIME && u8(2) == P.PARAM_REALTIME -> le16(if (u8(4) == P.REALTIME_SENSOR_VTEMP) vtempRaw else fpcRaw)
@@ -115,6 +126,7 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
         put16(42, countdown(frameIndex))
         b[metaStart + 82] = if (sunProtect) 1 else 0
         b[metaStart + 138] = if (hardwareSunProtect) 1 else 0
+        for ((o, v) in infoLineExtra) b[metaStart + o] = v.toByte()
         frameIndex++
         var pos = 0
         while (pos < total - P.MARKER_SIZE) { val n = minOf(P.BULK_CHUNK, total - P.MARKER_SIZE - pos); queue.add(b.copyOfRange(pos, pos + n)); pos += n }

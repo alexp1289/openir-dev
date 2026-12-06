@@ -41,6 +41,12 @@ interface ThermalCameraDriver {
     suspend fun readTelemetry(): CameraTelemetry? = null
 
     /**
+     * The gain the camera itself reported (at connect or after the last gain command), or null when it could not be read. Lets
+     * [CameraManager] skip a gain command the camera is already in, so a reconnect never re-sends a command that may reset the bus.
+     */
+    val reportedGain: GainMode? get() = null
+
+    /**
      * Optional hardware-verification lines for the Debug Logs export (raw register bytes, raw telemetry counts, protocol traces).
      * Empty by default, so cameras that have nothing to add leave the report untouched. Must be a read-only snapshot of what the
      * driver has already seen: it never sends a USB command, never blocks, and carries no pixel data. The first line is the

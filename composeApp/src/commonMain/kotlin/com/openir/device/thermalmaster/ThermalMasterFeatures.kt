@@ -13,6 +13,8 @@ internal class ThermalMasterFeatures(
     val telemetry: Boolean = false,
     /** Decode the frame info line and follow the camera's own shutter state for the NUC hold. */
     val hardwareNuc: Boolean = false,
+    /** Wait [ThermalMasterProtocol.GAIN_SETTLE_MS] after a gain command before reading the gain back (the camera resets its tables / USB bus). */
+    val gainSettleDelay: Boolean = false,
 ) {
     companion object {
         /** The behaviour every model had before these features existed. */

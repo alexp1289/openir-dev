@@ -46,11 +46,11 @@ object ThermalMasterProtocol {
 
     // Device-information registers (read with CMD_READ_REGISTER; response length differs per register)
     const val REG_CHIP_ID = 0x01              // 30 bytes, text
-    const val REG_FIRMWARE_COMPILE_DATE = 0x02 // 12 bytes, text (NOT the firmware version)
-    const val REG_FIRMWARE_VERSION = 0x06     // 64 bytes, text
-    const val REG_PART_NUMBER = 0x07          // 64 bytes, text
-    const val REG_SERIAL_NUMBER = 0x08        // 64 bytes, text
-    const val REG_SENSOR_ID = 0x09            // 64 bytes, text
+    const val REG_FIRMWARE_COMPILE_DATE = 0x02 // 12 bytes, text; reads like a revision ("00.00.02.17") on a real P3
+    const val REG_FIRMWARE_VERSION = 0x06     // 64 bytes, text, e.g. "P30-1A00800061" on a real P3
+    const val REG_SERIAL_STRING = 0x07        // 64 bytes, text: model + serial, e.g. "P3025043EG090900549" (same as the USB iSerialNumber)
+    const val REG_BINARY_TABLE_A = 0x08       // 64 bytes of binary data on a real P3 (not text)
+    const val REG_BINARY_TABLE_B = 0x09       // 64 bytes of binary data on a real P3 (not text)
     const val LEN_CHIP_ID = 30
     const val LEN_FIRMWARE_COMPILE_DATE = 12
     const val LEN_IDENTITY_TEXT = 64
@@ -63,12 +63,20 @@ object ThermalMasterProtocol {
     const val SHUTTER_CLOSED = 0
     const val SHUTTER_OPEN = 1
 
-    // Command status byte (control request 0xC1 / REQ_READ_STATUS): bits 0-1
-    const val STATUS_MASK = 0x03
-    const val STATUS_DONE = 0
-    const val STATUS_BUSY = 1             // 2 and 3 are command errors
+    // Command status byte (control request 0xC1 / REQ_READ_STATUS), read as the whole byte. Confirmed from the vendor library's own
+    // check and from a real P3: 1 = busy (poll again after 1 ms), 2 and 3 = success. A read command reports 2 ("answer ready")
+    // after it was sent and 3 once the answer was fetched; a write reports 3. Anything else (0, 0xFF) = the command was not accepted.
+    const val STATUS_BUSY = 1
+    const val STATUS_DATA_READY = 2
+    const val STATUS_COMPLETE = 3
     const val STATUS_RETRY_DELAY_MS = 1L
-    const val STATUS_MAX_BUSY_POLLS = 1_000
+    const val STATUS_MAX_BUSY_POLLS = 200
+
+    /** A telemetry field the camera did not confirm this many times in a row is dropped from polling for the session. */
+    const val TELEMETRY_MAX_FAILURES = 3
+
+    /** The P3 re-enumerates / reloads its tables when the gain changes: wait this long before the first read-back (it answers status 4 until then). */
+    const val GAIN_SETTLE_MS = 800L
 
     /** Device temperature register is reported in hundredths of a degree. */
     const val DEVICE_TEMP_DIVISOR = 100.0

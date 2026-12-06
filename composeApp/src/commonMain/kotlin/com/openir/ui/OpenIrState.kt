@@ -194,6 +194,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     init {
+        // The camera kept (or booted into) another gain than the stored one, e.g. after it reset on a gain change: show the truth.
+        scope.launch { camera.gainAdopted.collect { g -> settings.gainHigh = g == GainMode.HIGH; toast = "Camera restarted: running in ${g.label}" } }
+    }
+
+    init {
         // Hardware-specific preferences (flip, gain, emissivity / environment) follow whichever camera model is active.
         scope.launch {
             camera.status.collect { st ->
