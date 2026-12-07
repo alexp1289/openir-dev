@@ -340,14 +340,16 @@ class CameraManager(
      * unwinds into [supervise], which re-opens the camera with a fresh driver. The UI keeps the last frame, its markers and
      * every setting, and only sees status Connecting -> Live again.
      */
-    /** Throttled WARN when a frame's coldest / hottest pixel converts outside the profile's declared range for its gain. */
+    private val rangeWatch = RangeWatch(RANGE_SLACK_C)
+    private val rangeClock = TimeSource.Monotonic.markNow()
+
+    /** Episode-based INFO logging when a frame's coldest / hottest pixel converts outside the profile's declared range for its gain (see [RangeWatch]). */
     private fun warnIfOutOfRange(driverId: String, f: ThermalFrame, meta: Map<String, String>) {
         var lo = Int.MAX_VALUE; var hi = Int.MIN_VALUE
         for (v in f.raw) { if (v < lo) lo = v; if (v > hi) hi = v }
         val range = f.profile.rangeCelsius(f.gain)
-        val tLo = f.profile.rawToCelsius(lo, f.gain); val tHi = f.profile.rawToCelsius(hi, f.gain)
-        if (tLo < range.start - RANGE_SLACK_C || tHi > range.endInclusive + RANGE_SLACK_C)
-            OpenIrLogger.throttled(LogLevel.WARN, driverId, "$driverId.range", "Out-of-range reading: ${tLo.toInt()}..${tHi.toInt()} C outside ${range.start.toInt()}..${range.endInclusive.toInt()} C", meta + LogMeta.of(frameSerial = f.serial, gainMode = f.gain.name))
+        val lines = rangeWatch.observe(f.gain.name, range, f.profile.rawToCelsius(lo, f.gain), f.profile.rawToCelsius(hi, f.gain), rangeClock.elapsedNow().inWholeMilliseconds)
+        for (l in lines) OpenIrLogger.i(driverId, l, meta + LogMeta.of(frameSerial = f.serial, gainMode = f.gain.name))
     }
 
     private suspend fun streamWithWatchdog(d: ThermalCameraDriver) = coroutineScope {

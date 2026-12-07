@@ -207,6 +207,10 @@ internal abstract class ThermalMasterBulkDriver(
         runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it; gainConfirmed = true }
         dumpNextFrame = true
         infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); sceneProbeAt = -1L; lastShutterRaw = null
+        if (diagnosticsEnabled) {
+            if (!features.readDeviceTemp) diag.onSkipped("Device temp 0x1010/0x91", "not polled: this camera answers it with command status 0x04 (rejected)")
+            if (!features.readVtempKn) diag.onSkipped("VTEMP K/N 0x1010/0x94", "not read: this camera answers it with command status 0x04 (rejected)")
+        }
         info("Handshake complete")
     }
 
@@ -244,7 +248,7 @@ internal abstract class ThermalMasterBulkDriver(
                 frameBuf.copyOfRange(metaStart, minOf(metaStart + ThermalMasterDiagnostics.SLICE_BYTES, total - P.MARKER_SIZE)), infoLine.byteOrderLabel,
                 hardware?.let { "counter=${it.frameCounter} countdown=${it.ffcCountdown} sunProtect=${it.sunProtect} hardwareSunProtect=${it.hardwareSunProtect} phase=${it.nucPhase}" },
             )
-            for (e in statusTrace.observe(hardware)) OpenIrLogger.log(e.level, TAG, e.message, meta())
+            for (e in statusTrace.observe(hardware, pixelFingerprint(), lastShutterRaw)) OpenIrLogger.log(e.level, TAG, e.message, meta())
             if (hardware != null && !infoLineLogged) { infoLineLogged = true; info("Frame info line validated against the frame counter; the camera's shutter state now drives the NUC hold") }
             // The partial data left in the pipe by the start-up flush is not a shutter event: only a resync after a delivered frame is.
             if (resynced && serial == 0L) return null
@@ -271,6 +275,15 @@ internal abstract class ThermalMasterBulkDriver(
         for (v in raw) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v; if (v >= SCENE_PROBE_RAW) above++ }
         val pct = 100.0 * above / raw.size
         OpenIrLogger.i(TAG, "Scene probe: gain=$gain raw min=$lo max=$hi mean=${sum / raw.size} atOrAbove$SCENE_PROBE_RAW=${"%.2f".format(pct)}% quiet=${inQuietWindow()} gainVerifyPending=$gainVerifyPending", meta())
+    }
+
+    /** Cheap fingerprint of the frame's pixel words (every 7th word of the thermal matrix): equal fingerprints on consecutive frames mean repeated pixel data. */
+    private fun pixelFingerprint(): Int {
+        var hash = -0x7ee3623b // FNV offset basis
+        val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
+        var i = 0
+        while (i < w * h) { hash = (hash xor ((frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8))) * 16777619; i += 7 }
+        return hash
     }
 
     /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
@@ -363,15 +376,15 @@ internal abstract class ThermalMasterBulkDriver(
         return commandLock.withLock {
             quietSkips = 0
             if (gainVerifyPending) verifyGainAfterQuietWindow()
-            val temp = telemetryField(0, "device temperature", P.readDeviceTemp(), 2)?.let { u16le(it) }
+            val temp = if (features.readDeviceTemp) telemetryField(0, "device temperature", P.readDeviceTemp(), 2)?.let { u16le(it) } else null
             val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
             val shutter = if (telemetryFailures[2] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(2, "shutter state", P.readShutterState(), 1), "telemetry poll")
-            if (!vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
+            if (features.readVtempKn && !vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
             if (features.statusReads && !statusReadsDone) readStatusOnce()
             if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp)
             telemetryPolls++
             OpenIrLogger.throttled(LogLevel.INFO, TAG, "$TAG.telemetry.summary",
-                "Telemetry poll #$telemetryPolls: deviceTemp raw=${temp ?: "n/a"} -> ${temp?.let { "%.2f C".format(deviceTempCelsius(it)) } ?: "n/a"}, VTEMP raw=${vtemp ?: "n/a"}, shutter=${shutter ?: "n/a"}, fieldFailures=${telemetryFailures.joinToString(",")}, gain=$gain",
+                "Telemetry poll #$telemetryPolls: deviceTemp ${if (!features.readDeviceTemp) "not polled (camera rejects 0x1010/0x91)" else "raw=${temp ?: "n/a"} -> ${temp?.let { "%.2f C".format(deviceTempCelsius(it)) } ?: "n/a"}"}, VTEMP raw=${vtemp ?: "n/a"}, shutter=${shutter ?: "n/a"}, fieldFailures=${telemetryFailures.joinToString(",")}, gain=$gain",
                 meta(), TELEMETRY_LOG_MS)
             temp?.let { t -> deviceTempCelsius(t).let { c -> if (c < -40.0 || c > 120.0) OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.telemetry.range", "Device temperature raw=$t decodes to ${"%.1f".format(c)} C, outside the plausible -40..120 C range", meta()) } }
             CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, shutter = shutter).takeUnless { it.isEmpty }.also { lastTelemetry = it }

@@ -37,6 +37,10 @@ class ThermalMasterHardwareTest {
     @BeforeTest fun reset() { now = 0L; OpenIrLogger.resetForTest() }
 
     private fun driver(fake: FakeThermalMaster) = ThermalMasterP3Driver(fake, { now }, { })
+    /** The P3 feature set with the (rejected on real hardware) device-temperature and VTEMP K/N reads switched on, to test that mechanism. */
+    private fun driverWithDeviceTemp(fake: FakeThermalMaster) = ThermalMasterP3Driver(fake, { now }, { }, ThermalMasterP3Driver.DEFAULT_FEATURES.let {
+        com.openir.device.thermalmaster.ThermalMasterFeatures(statusPolling = true, identityRegisters = true, telemetry = true, hardwareNuc = true, statusReads = true, readDeviceTemp = true, readVtempKn = true, gainQuietMs = P.GAIN_QUIET_MS)
+    })
     private suspend fun ThermalMasterP3Driver.step(): ThermalFrame? { val f = readFrame(); now += 40; return f }
     private suspend fun ThermalMasterP3Driver.stepUntilFrame(max: Int = 12): ThermalFrame { repeat(max) { step()?.let { return it } }; error("no frame in $max reads") }
     private suspend fun ThermalMasterP3Driver.warmUp(n: Int = 8) { repeat(n) { step() } }
@@ -169,7 +173,7 @@ class ThermalMasterHardwareTest {
     // ---------------------------------------------------------------- telemetry
 
     @Test fun telemetryReportsTemperaturesAndShutterState() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3); val d = driverWithDeviceTemp(fake); d.open()
         val t = assertNotNull(d.readTelemetry())
         assertEquals(27.5, assertNotNull(t.deviceTempC), 1e-9)
         assertEquals(3100, t.sensorTempRaw); assertNull(t.fpcTempRaw, "the vendor library has no FPC read, so it is not polled"); assertEquals(ShutterState.OPEN, t.shutter)
@@ -179,12 +183,12 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun deviceTemperatureInKelvinHundredthsIsConverted() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { deviceTempRaw = 29915 }; val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3).apply { deviceTempRaw = 29915 }; val d = driverWithDeviceTemp(fake); d.open()
         assertEquals(26.0, assertNotNull(d.readTelemetry()?.deviceTempC), 1e-6)
     }
 
     @Test fun rejectedTelemetryFieldIsOmittedNotFaked() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3); val d = driverWithDeviceTemp(fake); d.open()
         fake.rejected += (P.CMD_REALTIME shl 8) or P.PARAM_REALTIME
         val t = assertNotNull(d.readTelemetry())
         assertNull(t.sensorTempRaw); assertNotNull(t.deviceTempC)
@@ -232,8 +236,10 @@ class ThermalMasterHardwareTest {
         assertTrue(e.any { it.contains("heartbeat") }, e.toString())
         assertTrue(trace.observe(hw(3, 40)).any { it.message.contains("INCREASED") })
         var stalled = false
-        repeat(6) { if (trace.observe(hw(3, 40)).any { it.message.contains("has not advanced") }) stalled = true }
-        assertTrue(stalled, "stalled counter is reported once")
+        repeat(6) { if (trace.observe(hw(3, 40), frameHash = 7, shutterRaw = 0).any { it.message.contains("standing still") }) stalled = true }
+        assertTrue(stalled, "a standing counter is reported once")
+        val end = trace.observe(hw(4, 40), frameHash = 8).map { it.message }
+        assertTrue(end.any { it.contains("stall #1 ended: 6 frames") && it.contains("identical to the previous frame in 5 of 6") && it.contains("shutter state when it began=0") }, end.toString())
         assertTrue(trace.observe(null).any { it.message.contains("lost validation") })
     }
 
@@ -242,9 +248,69 @@ class ThermalMasterHardwareTest {
         val l = logs()
         assertTrue(l.any { it.contains("Gain read-back (at connect): LOW (raw 0)") || it.contains("Gain read-back (at connect): camera reports LOW") }, l.toString())
         assertTrue(l.any { it.contains("Status read auto-FFC parameter 2") && it.contains("int32 LE=300") }, l.toString())
-        assertTrue(l.any { it.contains("Telemetry poll #1") && it.contains("deviceTemp raw=2750") }, l.toString())
+        assertTrue(l.any { it.contains("Telemetry poll #1") && it.contains("deviceTemp not polled") && it.contains("VTEMP raw=3100") }, l.toString())
         assertTrue(l.any { it.contains("Scene probe: gain=") }, l.toString())
         assertTrue(l.any { it.contains("FFC countdown first reading") }, l.toString())
+    }
+
+    @Test fun p3NeverSendsTheRejectedDeviceTempAndVtempKnCommands() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        repeat(3) { d.readTelemetry() }
+        assertTrue(fake.sentCommands.none { it[0].toInt() == 0x10 && it[1].toInt() == 0x10 }, "no 0x1010 command (device temp 0x91, VTEMP K/N 0x94) may be sent")
+        val t = assertNotNull(d.readTelemetry()); assertNull(t.deviceTempC); assertEquals(3100, t.sensorTempRaw)
+        val b = d.block()
+        assertTrue(b.contains("Device temp 0x1010/0x91: (not polled") && b.contains("VTEMP K/N 0x1010/0x94: (not read: this camera answers it with command status 0x04"), b)
+        assertTrue(logs(LogLevel.WARN).none { it.contains("no longer polled") }, "no startup error-status noise")
+    }
+
+    @Test fun legacyFeatureSetStillPollsDeviceTemp() = runBlocking {
+        val fake = FakeThermalMaster(p3)
+        val d = driverWithDeviceTemp(fake); d.open(); assertEquals(27.5, assertNotNull(d.readTelemetry()?.deviceTempC), 1e-6)
+    }
+
+    @Test fun counterStallDoesNotDropInfoLineValidationAndIsReported() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { counterStall = 60..90; countdown = { 0 } }; val d = driver(fake); d.open()
+        var withHardware = 0; var without = 0
+        repeat(140) { val f = d.step(); if (f != null) { if (f.hardware != null) withHardware++ else without++ } }
+        assertTrue(logs(LogLevel.WARN).none { it.contains("lost validation") }, logs().filter { it.contains("validation") || it.contains("stall") }.toString())
+        assertTrue(logs().any { it.contains("Frame-counter stall #1 ended: 31 frames") && it.contains("pixel data identical") }, logs().filter { it.contains("stall") }.toString())
+        assertTrue(without < 10, "validated almost all frames, not $without unvalidated")
+    }
+
+    @Test fun counterThatStandsStillForeverIsEventuallyNotTrusted() {
+        val line = com.openir.device.thermalmaster.ThermalMasterInfoLine()
+        val buf = ByteArray(200)
+        fun frame(counter: Int) { buf[128] = counter.toByte(); buf[129] = (counter shr 8).toByte() }
+        for (c in 1..8) { frame(c); line.decode(buf, 0) }
+        assertTrue(line.validated)
+        frame(8); repeat(com.openir.device.thermalmaster.ThermalMasterInfoLine.MAX_STALL_FRAMES - 1) { line.decode(buf, 0) }
+        assertTrue(line.validated, "a long stall alone is still tolerated")
+        line.decode(buf, 0); line.decode(buf, 0)
+        assertTrue(!line.validated)
+    }
+
+    @Test fun implausibleCounterJumpsStillInvalidateTheLayout() {
+        val line = com.openir.device.thermalmaster.ThermalMasterInfoLine()
+        val buf = ByteArray(200)
+        fun frame(counter: Int) { buf[128] = counter.toByte(); buf[129] = (counter shr 8).toByte() }
+        for (c in 1..8) { frame(c); line.decode(buf, 0) }
+        assertTrue(line.validated)
+        var c = 8; repeat(6) { c += 100; frame(c); line.decode(buf, 0) }
+        assertTrue(!line.validated)
+    }
+
+    @Test fun rangeWatchReportsOneEpisodeInsteadOfASpamOfWarnings() {
+        val w = com.openir.device.RangeWatch(slackC = 5.0, summaryMs = 60_000)
+        val first = w.observe("LOW", 0.0..550.0, -18.0, 10.0, 0)
+        assertEquals(1, first.size); assertTrue(first[0].contains("outside the declared LOW range"), first.toString())
+        for (t in 1..100) assertTrue(w.observe("LOW", 0.0..550.0, -17.0, 9.0, t * 2_000L).size <= 1)
+        val inside = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 201_000)
+        assertTrue(inside.single().contains("episode ended") && inside.single().contains("-18..10"), inside.toString())
+        assertTrue(w.observe("LOW", 0.0..550.0, 8.0, 30.0, 202_000).isEmpty())
+        // a gain change closes the running episode
+        w.observe("HIGH", -20.0..150.0, -41.0, -25.0, 300_000)
+        val changed = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 301_000)
+        assertTrue(changed.single().contains("gain changed"), changed.toString())
     }
 
     @Test fun commandsAreReadOnly() {
@@ -429,7 +495,7 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun telemetryIsShownRawAndScaledAfterAPoll() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { vtempRaw = 0xFFF6 }; val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3).apply { vtempRaw = 0xFFF6 }; val d = driverWithDeviceTemp(fake); d.open()
         assertTrue(d.block().contains("(no telemetry poll completed yet)"))
         d.readTelemetry()
         val b = d.block()
@@ -614,7 +680,7 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun aTelemetryFieldTheCameraKeepsRefusingIsDroppedFromPolling() = runBlocking {
-        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3); val d = driverWithDeviceTemp(fake); d.open()
         fake.rejected += (P.CMD_SYSTEM shl 8) or P.PARAM_DEVICE_TEMP; fake.rejectedStatus = 4
         repeat(P.TELEMETRY_MAX_FAILURES) { assertNotNull(d.readTelemetry()) }
         val sent = fake.commandsOf(P.CMD_SYSTEM, P.PARAM_DEVICE_TEMP).size

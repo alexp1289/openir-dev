@@ -24,6 +24,10 @@ internal class ThermalMasterFeatures(
      * auto-FFC status / parameters and keep them for the Debug Logs export. Read-only; a field the camera refuses is dropped.
      */
     val statusReads: Boolean = false,
+    /** Poll the device-temperature register (0x1010/0x91). Off for a model whose camera rejects it (status 0x04), so no rejected command is ever sent. */
+    val readDeviceTemp: Boolean = true,
+    /** Read the VTEMP K/N constants (0x1010/0x94) once. Off for a model whose camera rejects them (status 0x04). */
+    val readVtempKn: Boolean = true,
 ) {
     companion object {
         /** The behaviour every model had before these features existed. */

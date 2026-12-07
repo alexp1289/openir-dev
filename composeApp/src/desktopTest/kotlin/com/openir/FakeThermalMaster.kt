@@ -39,6 +39,8 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var rejectedStatus = 0
     var counterBigEndian = false
     var frozenCounter = false
+    /** Frame indexes during which the info-line counter stands still (as a P3 does around its automatic shutter cycle); afterwards it resumes without the skipped frames. */
+    var counterStall: IntRange? = null
     /** FFC countdown written to the single info-line byte 42 (values above 255 are clamped). */
     var countdown: (frameIndex: Int) -> Int = { 0 }
     /** Read-only status answers: device mode byte, auto-FFC enable byte and the three auto-FFC parameter values (int32 LE). */
@@ -133,7 +135,9 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
             if (counterBigEndian) { b[metaStart + offset] = (v shr 8).toByte(); b[metaStart + offset + 1] = v.toByte() }
             else { b[metaStart + offset] = v.toByte(); b[metaStart + offset + 1] = (v shr 8).toByte() }
         }
-        put16(128, if (frozenCounter) 7 else frameIndex)
+        val stall = counterStall
+        val counter = when { frozenCounter -> 7; stall == null || frameIndex < stall.first -> frameIndex; frameIndex <= stall.last -> stall.first - 1; else -> frameIndex - (stall.last - stall.first + 1) }
+        put16(128, counter)
         b[metaStart + 42] = countdown(frameIndex).coerceIn(0, 255).toByte()
         b[metaStart + 82] = if (sunProtect) 1 else 0
         b[metaStart + 138] = if (hardwareSunProtect) 1 else 0
