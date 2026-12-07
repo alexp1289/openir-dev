@@ -81,9 +81,10 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                     Text("LOGGING · ${formatElapsed((now - capture.startedAtMs).coerceAtLeast(0))}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = red, maxLines = 1)
                 }
                 (status as? CameraStatus.Live)?.let { Text(it.profile.displayName, fontSize = 12.sp, maxLines = 1) }
-                gainCountdownSeconds(state.gainSwitchAtMs, now)?.let { left ->
-                    Text(if (left > 0) "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · ${left}s" else "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · 0s ✓", fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        color = if (left > 0) androidx.compose.material3.MaterialTheme.colorScheme.tertiary else green, maxLines = 1)
+                state.gainStepsVersion // read so the stacked rows recompose when steps change
+                state.gainSteps.rows(now).forEach { r ->
+                    Text(r.text, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        color = if (r.done) green else androidx.compose.material3.MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 }
                 if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.secondary)
             }

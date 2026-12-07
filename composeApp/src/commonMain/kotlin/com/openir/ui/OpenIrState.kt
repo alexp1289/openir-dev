@@ -343,8 +343,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var subjectNumber by mutableStateOf(0); private set
     fun tapSubject() {
         val f = frame
+        val wasActive = subjectMarker.active
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
+        if (subjectActive && !wasActive) {
+            // A new subject always opens with the 30 s High Gain step; switch only when the camera declares gain switching.
+            if (camera.status.value.profile?.capabilities?.gainSwitching == true && !settings.gainHigh) setGain(true)
+            gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++
+        } else if (!subjectActive && wasActive) { gainSteps.clear(); gainStepsVersion++ }
     }
     /** Raw min / mean / max of the displayed frame (aggregates only, no pixels) so each subject marker carries its scene. */
     private fun sceneSummary(f: ThermalFrame?): String? {
@@ -355,10 +361,12 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         return "scene raw min=$lo mean=${sum / r.size} max=$hi"
     }
     /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 30 s countdown); null when idle / not logging. */
-    var gainSwitchAtMs by mutableStateOf<Long?>(null); private set
+    internal val gainSteps = GainStepLog()
+    /** Bumped whenever [gainSteps] changes so Compose re-reads it. */
+    var gainStepsVersion by mutableStateOf(0); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
-        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSwitchAtMs = null }
+        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
@@ -366,7 +374,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val f = frame
         subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = false
-        gainSwitchAtMs = null
+        gainSteps.clear(); gainStepsVersion++
         OpenIrLogger.endCapture()
     }
     /** End Log from any entry point: freezes the capture (kept staged in [OpenIrLogger.pendingCapture]) and goes straight to the Describe a Log screen. */
@@ -594,7 +602,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     fun setGain(high: Boolean) {
         // Only an actual HIGH <-> LOW toggle on a gain-switching camera while a log is recording (re)starts the countdown.
-        if (OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) gainSwitchAtMs = OpenIrLogger.clock()
+        if (OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) {
+            val now = OpenIrLogger.clock()
+            if (subjectActive) gainSteps.switchTo(high, now) else gainSteps.begin(high, now)
+            gainStepsVersion++
+        }
         settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
     }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }

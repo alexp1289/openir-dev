@@ -12,11 +12,11 @@ class DiagnosticHudTest {
     @Test fun onlyCaptureControlsAreOffered() {
         val a = diagnosticHudActions(false, 0, true, true, true)
         assertEquals(listOf("subject", "nuc", "gain", "stop"), a.map { it.id })
-        assertEquals("Start Subject", a[0].label); assertEquals("HIGH", a[2].label)
+        assertEquals("Start Subject", a[0].label); assertEquals("High Gain", a[2].label)
     }
     @Test fun subjectAndGainLabelsFollowState() {
         val a = diagnosticHudActions(true, 3, false, true, true)
-        assertEquals("End Subject #3", a[0].label); assertTrue(a[0].selected); assertEquals("LOW", a[2].label)
+        assertEquals("End Subject #3", a[0].label); assertTrue(a[0].selected); assertEquals("Low Gain", a[2].label)
     }
     @Test fun undeclaredCapabilitiesAreDisabled() {
         val a = diagnosticHudActions(false, 0, true, false, false)
@@ -41,5 +41,34 @@ class DescribeLogScreenTest {
     }
     @Test fun describeLogReturnsToLiveAndIsNotUnderSettings() {
         assertEquals(com.openir.ui.Screen.LIVE, com.openir.ui.Screen.DESCRIBE_LOG.parent)
+    }
+}
+
+class GainStepLogTest {
+    private fun log() = com.openir.ui.GainStepLog()
+    @Test fun subjectStartShowsHighGainCountdown() {
+        val l = log(); l.begin(true, 1_000)
+        val r = l.rows(11_000).single()
+        assertEquals("High Gain · 20s", r.text); assertFalse(r.done)
+    }
+    @Test fun completedStepGetsCheckmark() {
+        val l = log(); l.begin(true, 0)
+        val r = l.rows(30_000).single()
+        assertEquals("High Gain · 0s ✓", r.text); assertTrue(r.done)
+    }
+    @Test fun stepsStackInOrderHighLowHigh() {
+        val l = log(); l.begin(true, 0); l.switchTo(false, 30_000); l.switchTo(true, 60_000)
+        val rows = l.rows(75_000)
+        assertEquals(listOf("High Gain · 0s ✓", "Low Gain · 0s ✓", "High Gain · 15s"), rows.map { it.text })
+        assertEquals(listOf(true, true, false), rows.map { it.done })
+    }
+    @Test fun sameGainDoesNotAddAStepAndClearResets() {
+        val l = log(); l.begin(true, 0); l.switchTo(true, 5_000)
+        assertEquals(1, l.steps.size)
+        l.clear(); assertTrue(l.rows(0).isEmpty())
+    }
+    @Test fun noUndeclaredLabels() {
+        val l = log(); l.begin(false, 0)
+        assertTrue(l.rows(0).single().text.startsWith("Low Gain"))
     }
 }
