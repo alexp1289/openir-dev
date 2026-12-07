@@ -158,6 +158,8 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         }
 
         // Bottom: eight equal-width rectangular buttons. One row in landscape, an exact 2x4 grid in portrait.
+        val captureFlow = com.openir.diag.OpenIrLogger.captureState.collectAsState()
+        val logCapturing by remember { androidx.compose.runtime.derivedStateOf { captureFlow.value.active } } // not every logged event
         val prof = status.profile
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
@@ -165,6 +167,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
             Action("Log CSV", state.csvLogging, true) { state.toggleCsvLog() },
+        ) + (if (logCapturing) listOf(Action(if (state.subjectActive) "End Subject #${state.subjectNumber}" else "Start Subject", state.subjectActive, true) { state.tapSubject() }) else emptyList()) + listOf(
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
         ) + (if (s.showSpots && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
             Action("Files", false, true, onClick = onOpenFiles),
