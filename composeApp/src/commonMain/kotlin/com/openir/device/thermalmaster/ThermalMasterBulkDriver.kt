@@ -282,6 +282,7 @@ internal abstract class ThermalMasterBulkDriver(
     /** Consecutive unconfirmed answers per telemetry field (0 device temp, 1 VTEMP, 2 shutter state, 3 VTEMP K/N); a refused field is dropped from polling. */
     private val telemetryFailures = IntArray(TELEMETRY_FIELDS)
     private var vtempKnRead = false
+    private var statusReadsDone = false
     /** The latest telemetry, served while the control channel is quiet so the Diagnostics card does not blank out. */
     @Volatile private var lastTelemetry: CameraTelemetry? = null
 
@@ -329,9 +330,23 @@ internal abstract class ThermalMasterBulkDriver(
             val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
             val shutter = if (telemetryFailures[2] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(2, "shutter state", P.readShutterState(), 1), "telemetry poll")
             if (!vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
+            if (features.statusReads && !statusReadsDone) readStatusOnce()
             if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp)
             CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, shutter = shutter).takeUnless { it.isEmpty }.also { lastTelemetry = it }
         }
+    }
+
+    /** Read-only, once per session; callers hold [commandLock] and have checked the quiet window. */
+    private suspend fun readStatusOnce() {
+        statusReadsDone = true
+        val mode = telemetryField(4, "device mode", P.readDeviceMode(), 1)?.let { it[0].toInt() and 0xFF }
+        val autoFfc = telemetryField(5, "auto-FFC status", P.readAutoFfcStatus(), 1)?.let { it[0].toInt() and 0xFF }
+        val params = listOf(P.AUTO_FFC_PARAM_THRESHOLD, P.AUTO_FFC_PARAM_MIN_INTERVAL, P.AUTO_FFC_PARAM_MAX_INTERVAL).mapIndexed { i, idx ->
+            telemetryField(6 + i, "auto-FFC parameter $idx", P.readAutoFfcParam(idx, P.AUTO_FFC_VALUE), P.LEN_AUTO_FFC_PARAM)
+        }
+        info("Status reads: device mode ${P.deviceModeName(mode)}, auto-FFC ${autoFfc?.let { if (it == 1) "enabled" else if (it == 0) "disabled" else "unexpected value $it" } ?: "unreadable"}")
+        if (mode == 3 || mode == 4) OpenIrLogger.w(TAG, "Camera reports device mode ${P.deviceModeName(mode)}; streaming may be unreliable", meta())
+        if (diagnosticsEnabled) diag.onStatusReads(mode, autoFfc, params)
     }
 
     override fun diagnosticReport(): List<String> =
@@ -419,7 +434,8 @@ internal abstract class ThermalMasterBulkDriver(
     companion object {
         private const val TAG = "thermalmaster"
         private const val MAX_STATUS_BYTES = 8
-        private const val TELEMETRY_FIELDS = 4
+        private const val STATUS_READ_FIELDS = 5 // device mode, auto-FFC status, 3 auto-FFC parameters (current values)
+        private const val TELEMETRY_FIELDS = 4 + STATUS_READ_FIELDS
         private fun defaultClock(): () -> Long { val start = TimeSource.Monotonic.markNow(); return { start.elapsedNow().inWholeMilliseconds } }
         private fun u16le(b: ByteArray) = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8)
         /** Hundredths of a degree; a value above 200 deg C can only be hundredths of a kelvin, so it is converted. */

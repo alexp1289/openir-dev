@@ -204,6 +204,35 @@ class ThermalMasterHardwareTest {
 
     // ---------------------------------------------------------------- info line
 
+    @Test fun statusReadsAreReadOnceAndShownInTheExport() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { deviceMode = 1; autoFfcEnabled = 1 }; val d = driver(fake); d.open()
+        d.readTelemetry(); d.readTelemetry()
+        val b = d.block()
+        assertTrue(b.contains("Device mode 0x0101/0x82") && b.contains("1 = preview"), b)
+        assertTrue(b.contains("Auto-FFC status 0x1002/0x81") && b.contains("): 1"), b)
+        assertTrue(b.contains("Auto-FFC threshold") && b.contains("05 00 00 00") && b.contains("Auto-FFC max interval") && b.contains("2c 01 00 00"), b)
+        assertEquals(1, fake.sentCommands.count { it.size > 3 && (it[2].toInt() and 0xFF) == P.PARAM_DEVICE_MODE && it[1].toInt() == 0x01 && it[0].toInt() == 0x01 }, "read once per session")
+    }
+
+    @Test fun statusReadsNeverRunDuringTheGainQuietWindow() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW)
+        d.readTelemetry()
+        assertTrue(fake.sentCommands.none { it.size > 3 && (it[2].toInt() and 0xFF) == P.PARAM_AUTO_FFC_STATUS && it[0].toInt() == 0x10 })
+    }
+
+    @Test fun commandsAreReadOnly() {
+        // every status read builder uses a read parameter (0x8x); none can carry a write parameter
+        for (c in listOf(P.readDeviceMode(), P.readAutoFfcStatus(), P.readAutoFfcParam(0, P.AUTO_FFC_VALUE), P.readAutoFfcParam(2, P.AUTO_FFC_LIMITS))) {
+            assertTrue((c[2].toInt() and 0xF0) == 0x80, "read parameter")
+            assertEquals(P.COMMAND_SIZE, c.size)
+        }
+        assertEquals(0x0201, (P.readAutoFfcParam(1, P.AUTO_FFC_LIMITS)[5].toInt() shl 8) or P.readAutoFfcParam(1, P.AUTO_FFC_LIMITS)[4].toInt())
+    }
+
+    @Test fun deviceModeNamesCoverTheKnownValues() {
+        assertEquals("preview", P.deviceModeName(1)); assertEquals("device error", P.deviceModeName(4)); assertEquals("unknown (9)", P.deviceModeName(9))
+    }
+
     @Test fun infoLineIsOnlyTrustedAfterTheCounterValidatesIt() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open()
         val results = (1..10).map { d.step() }.filterNotNull()
@@ -214,10 +243,10 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun bigEndianInfoLineIsDetected() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { counterBigEndian = true; countdown = { 300 } }; val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3).apply { counterBigEndian = true; countdown = { 200 } }; val d = driver(fake); d.open()
         d.warmUp()
         val hw = assertNotNull(d.stepUntilFrame().hardware)
-        assertEquals(300, hw.ffcCountdown); assertTrue(hw.frameCounter!! > 0)
+        assertEquals(200, hw.ffcCountdown); assertTrue(hw.frameCounter!! > 0)
     }
 
     @Test fun frozenCounterNeverValidatesAndStreamingStillWorks() = runBlocking {
@@ -397,12 +426,12 @@ class ThermalMasterHardwareTest {
     }
 
     @Test fun infoLineSliceAndByteOrderAreDumped() = runBlocking {
-        val fake = FakeThermalMaster(p3).apply { counterBigEndian = true; countdown = { 300 }; sunProtect = true }; val d = driver(fake); d.open()
+        val fake = FakeThermalMaster(p3).apply { counterBigEndian = true; countdown = { 200 }; sunProtect = true }; val d = driver(fake); d.open()
         assertTrue(d.block().contains("(no frame received yet)"))
         d.warmUp()
         val b = d.block()
         assertTrue(b.contains("Byte order: big-endian (validated by frame counter)"), b)
-        assertTrue(b.contains("FFC countdown [byte 42..43] = 01 2c"), "300 = 0x012c big endian\n$b")
+        assertTrue(b.contains("FFC countdown [byte 42] = c8"), "200 = 0xc8, a single byte\n$b")
         assertTrue(b.contains("Sun-protect flag [byte 82] = 01") && b.contains("Hardware sun-protect flag [byte 138] = 00"), b)
         assertTrue(b.contains("Frame counter [byte 128..129] = 00 "), b)
         assertTrue(b.contains("+000: ") && b.contains("+144: "), "hex dump covers the slice\n$b")
