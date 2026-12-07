@@ -43,7 +43,7 @@ internal val DiagnosticHudIds = listOf("subject", "nuc", "gain", "stop")
 internal fun diagnosticHudActions(subjectActive: Boolean, subjectNumber: Int, gainHigh: Boolean, manualShutter: Boolean, gainSwitching: Boolean): List<DiagnosticHudAction> = listOf(
     DiagnosticHudAction("subject", if (subjectActive) "End Subject #$subjectNumber" else "Start Subject", subjectActive, true),
     DiagnosticHudAction("nuc", "NUC", false, manualShutter),
-    DiagnosticHudAction("gain", if (gainHigh) "HIGH" else "LOW", false, gainSwitching),
+    DiagnosticHudAction("gain", if (gainHigh) "High Gain" else "Low Gain", false, gainSwitching),
     DiagnosticHudAction("stop", "Stop & Export Log", false, true),
 )
 
