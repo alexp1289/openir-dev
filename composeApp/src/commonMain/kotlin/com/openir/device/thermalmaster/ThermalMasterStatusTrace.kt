@@ -37,14 +37,18 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
     private var previousStallVtemp: Int? = null
     private var stallShutterSamples = ArrayList<Pair<Long, Int>>()
     private var episodes = 0
+    private var lastStallEndedAt: Long? = null
     private var lastHeartbeat = 0L
 
     fun reset() {
         validated = false; lastCountdown = null; countdownChanges = 0; parkedSince = null; parkedLogged = false
-        sunProtect = false; hardwareSunProtect = false; lastCounter = null; countdownSeen = false; stalledFrames = 0; stalledIdentical = 0; stalledLogged = false; lastFacts = null; stallFirst = null; stallLast = null; stallStartFacts = null; stallFlat = 0; stallSpreadMin = Int.MAX_VALUE; stallSpreadMax = Int.MIN_VALUE; previousStallStartedAt = null; previousStallVtemp = null; stallShutterSamples = ArrayList(); episodes = 0; lastHeartbeat = 0L
+        sunProtect = false; hardwareSunProtect = false; lastCounter = null; countdownSeen = false; stalledFrames = 0; stalledIdentical = 0; stalledLogged = false; lastFacts = null; stallFirst = null; stallLast = null; stallStartFacts = null; stallFlat = 0; stallSpreadMin = Int.MAX_VALUE; stallSpreadMax = Int.MIN_VALUE; previousStallStartedAt = null; previousStallVtemp = null; stallShutterSamples = ArrayList(); episodes = 0; lastStallEndedAt = null; lastHeartbeat = 0L
     }
 
     /** True while the info-line counter has stood still for at least [STALL_POLL_FRAMES] frames: the driver may poll the shutter state faster meanwhile. */
+    /** Milliseconds since the last reported counter stall ended (null when none yet). */
+    fun msSinceStallEnd(): Long? = lastStallEndedAt?.let { nowMs() - it }
+
     val stalling: Boolean get() = stalledFrames >= STALL_POLL_FRAMES
 
     /** A shutter-state sample (0 closed, 1 open) taken while a stall runs; it ends up in the stall summary as a timeline. */
@@ -149,6 +153,7 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
             parts += if (stallShutterSamples.isEmpty()) "shutter state when it began=${begin?.shutterRaw ?: "unknown"} (0 closed, 1 open; no fast polls)" else "shutter timeline [ms after the stall began: state] " + stallShutterSamples.joinToString(" ") { "+${it.first}:${it.second}" }
             out += Event(LogLevel.INFO, "Frame-counter stall #$episodes ended: " + parts.joinToString("; ") + (resumedAt?.let { "; counter resumed at $it" } ?: ""))
         }
+        if (stalledFrames >= STALL_FRAMES) lastStallEndedAt = nowMs()
         stalledFrames = 0; stalledIdentical = 0; stalledLogged = false
     }
 

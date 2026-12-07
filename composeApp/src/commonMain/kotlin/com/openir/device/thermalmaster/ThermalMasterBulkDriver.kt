@@ -75,6 +75,8 @@ internal abstract class ThermalMasterBulkDriver(
     private var gainBeforeSwitch: GainMode? = null
     /** Time and name of the latest control transfer: a hold that starts right after one points to a transport hiccup rather than a shutter cycle. */
     @Volatile private var lastControlAt = -1L
+    private var lastResyncBytes = 0
+    private var lastResyncPos = 0
     @Volatile private var lastControlName: String? = null
 
     override val nucPhase: NucPhase get() = tracker.phase
@@ -242,6 +244,7 @@ internal abstract class ThermalMasterBulkDriver(
             // emitted right after a shutter click) is discarded and we re-synchronise on the next frame.
             if ((n == P.MARKER_SIZE && end < total) || (end >= total && n != P.MARKER_SIZE) || end > total) {
                 OpenIrLogger.throttled(LogLevel.DEBUG, TAG, "$TAG.resync", "Malformed / partial packet ($n bytes at $pos); resynchronising", meta(P.ENDPOINT_VIDEO_IN))
+                lastResyncBytes = n; lastResyncPos = pos
                 pos = 0; resynced = true; continue
             }
             chunk.copyInto(frameBuf, pos, 0, n)
@@ -331,7 +334,7 @@ internal abstract class ThermalMasterBulkDriver(
         if (tracker.phase == NucPhase.IMMINENT && before == NucPhase.IDLE) { info("Pre-shutter: camera countdown is within ${ThermalMasterInfoLine.IMMINENT_TICKS} tick(s) of the next shutter cycle (countdown=${hardware?.ffcCountdown})"); diag.onPreShutter() }
         else if (tracker.phase == NucPhase.IDLE) diag.onPreShutterCleared()
         if (tracker.phase != NucPhase.RUNNING) return false
-        if (before != NucPhase.RUNNING) { info("NUC hold started: ${tracker.lastReason}; last control transfer ${lastControlName ?: "none"} ${if (lastControlAt >= 0) "${clock() - lastControlAt} ms ago" else ""}; counter stall running=${statusTrace.stalling}"); diag.onNucStart(tracker.lastReason) }
+        if (before != NucPhase.RUNNING) { info("NUC hold started: ${tracker.lastReason}; last control transfer ${lastControlName ?: "none"} ${if (lastControlAt >= 0) "${clock() - lastControlAt} ms ago" else ""}; counter stall running=${statusTrace.stalling}; last stall ended ${statusTrace.msSinceStallEnd()?.let { "$it ms ago" } ?: "never"}; latest resync packet $lastResyncBytes bytes at $lastResyncPos"); diag.onNucStart(tracker.lastReason) }
         if (tracker.needsShutterPoll()) tracker.onShutterState(if (inQuietWindow()) null else runCatching { readShutterState("NUC hold") }.getOrNull())
         val held = tracker.holdFrame()
         if (held) nucHeld++

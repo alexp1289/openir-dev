@@ -20,7 +20,7 @@ internal class RangeWatch(private val slackC: Double, private val summaryMs: Lon
         val out = ArrayList<String>(1)
         val outside = tLo < range.start - slackC || tHi > range.endInclusive + slackC
         val rangeText = "${range.start.toInt()}..${range.endInclusive.toInt()} C"
-        if (key != null && key != gainKey) { out += close("gain changed"); }
+        if (key != null && key != gainKey) { out += close("gain changed", nowMs); }
         if (outside) {
             if (key == null) {
                 key = gainKey; startedAt = nowMs; lastSummaryAt = nowMs; lo = tLo; hi = tHi; frames = 0
@@ -32,13 +32,13 @@ internal class RangeWatch(private val slackC: Double, private val summaryMs: Lon
         } else if (key != null) {
             // Readings hovering at the range edge flip in and out every frame: the episode only ends after they stayed inside for [settleMs].
             if (insideSince < 0) insideSince = nowMs
-            if (nowMs - insideSince >= settleMs) out += close("readings back inside $rangeText")
+            if (nowMs - insideSince >= settleMs) out += close("readings back inside $rangeText", nowMs)
         }
         return out
     }
 
-    private fun close(reason: String): String {
-        val s = "Out-of-range episode ended ($reason): $frames frames, extremes ${lo.toInt()}..${hi.toInt()} C"
+    private fun close(reason: String, nowMs: Long): String {
+        val s = "Out-of-range episode ended ($reason): $frames frames over ${(nowMs - startedAt) / 1000.0} s, extremes ${lo.toInt()}..${hi.toInt()} C"
         key = null; frames = 0; insideSince = -1L
         return s
     }

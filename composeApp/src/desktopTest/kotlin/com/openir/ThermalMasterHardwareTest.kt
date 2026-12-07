@@ -322,7 +322,7 @@ class ThermalMasterHardwareTest {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp(20)
         d.triggerShutter(); repeat(30) { d.step() }
         val start = logs().first { it.startsWith("NUC hold started") }
-        assertTrue(start.contains("last control transfer") && start.contains("counter stall running="), start)
+        assertTrue(start.contains("last control transfer") && start.contains("counter stall running=") && start.contains("last stall ended") && start.contains("latest resync packet"), start)
         assertTrue(logs().first { it.startsWith("NUC hold ended") }.contains("shutter seen closed="), logs().toString())
     }
 
@@ -420,7 +420,7 @@ class ThermalMasterHardwareTest {
         val inside = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 201_000)
         assertTrue(inside.isEmpty(), "still settling")
         val ended = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 203_100)
-        assertTrue(ended.single().contains("episode ended") && ended.single().contains("-18..10"), ended.toString())
+        assertTrue(ended.single().contains("episode ended") && ended.single().contains("-18..10") && ended.single().contains(" s, extremes"), ended.toString())
         assertTrue(w.observe("LOW", 0.0..550.0, 8.0, 30.0, 204_000).isEmpty())
         // a gain change closes the running episode
         w.observe("HIGH", -20.0..150.0, -41.0, -25.0, 300_000)

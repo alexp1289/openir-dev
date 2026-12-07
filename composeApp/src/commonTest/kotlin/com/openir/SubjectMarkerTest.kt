@@ -23,7 +23,7 @@ class SubjectMarkerTest {
         assertEquals(2, l.size)
         assertTrue(l[0].message.startsWith("Subject #1 START at "), l[0].message)
         assertEquals("10", l[0].meta[LogMeta.FRAME_SERIAL]); assertEquals("HIGH", l[0].meta[LogMeta.GAIN_MODE])
-        assertEquals("Subject #1 END elapsed=5000 ms autoClosed=false", l[1].message)
+        assertTrue(l[1].message.startsWith("Subject #1 END elapsed=5000 ms autoClosed=false"), l[1].message)
         assertEquals("135", l[1].meta[LogMeta.FRAME_SERIAL]); assertEquals("LOW", l[1].meta[LogMeta.GAIN_MODE])
         assertFalse(m.active)
         now += 1_000; m.tap(200, "LOW")
@@ -45,7 +45,7 @@ class SubjectMarkerTest {
         m.start(80, "LOW")
         val msgs = lines().map { it.message }
         assertEquals(3, msgs.size)
-        assertEquals("Subject #1 END elapsed=2000 ms autoClosed=true", msgs[1])
+        assertTrue(msgs[1].startsWith("Subject #1 END elapsed=2000 ms autoClosed=true"), msgs[1])
         assertTrue(msgs[2].startsWith("Subject #2 START"))
         assertTrue(m.active); assertEquals(2, m.number)
     }
@@ -53,7 +53,7 @@ class SubjectMarkerTest {
     @Test fun closeAtCaptureEndAutoClosesAndResetRestartsNumbering() {
         val m = marker(); m.start(1, null); now += 700
         m.close(9, "HIGH")
-        assertTrue(lines().last().message.endsWith("autoClosed=true")); assertFalse(m.active)
+        assertTrue(lines().last().message.contains("autoClosed=true")); assertFalse(m.active)
         m.close(9, "HIGH"); assertEquals(2, lines().size, "nothing open: no-op")
         m.reset(); now += 1000; m.tap(1, "HIGH")
         assertTrue(lines().last().message.startsWith("Subject #1 START"))
@@ -64,5 +64,16 @@ class SubjectMarkerTest {
         val m = marker(); m.start(5, "HIGH"); now += 100; m.close(6, "HIGH")
         val frozen = OpenIrLogger.endCapture()!!
         assertEquals(2, frozen.entries.count { it.tag == "Subject" })
+    }
+
+    @Test fun markersCarrySceneAndPerSubjectEventCounts() {
+        val m = marker()
+        m.tap(1, "HIGH", scene = "scene raw min=100 mean=150 max=200"); now += 1_000
+        OpenIrLogger.i("thermalmaster", "Frame-counter stall #1 ended: 18 frames"); OpenIrLogger.i("thermalmaster", "Frame-counter stall #2 ended: 18 frames")
+        OpenIrLogger.i("thermalmaster", "Gain command: LOW"); OpenIrLogger.w("thermalmaster", "something odd"); now += 1_000
+        m.tap(9, "LOW", scene = "scene raw min=90 mean=140 max=190")
+        val l = lines()
+        assertTrue(l[0].message.endsWith("scene raw min=100 mean=150 max=200"), l[0].message)
+        assertTrue(l[1].message.contains("scene raw min=90 mean=140 max=190") && l[1].message.contains("stalls=2") && l[1].message.contains("gainCommands=1") && l[1].message.contains("warnings=1"), l[1].message)
     }
 }
