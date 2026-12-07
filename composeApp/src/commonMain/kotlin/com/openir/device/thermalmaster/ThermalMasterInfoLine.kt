@@ -49,7 +49,7 @@ internal class ThermalMasterInfoLine(
         learn(buf, start)
         val o = order ?: return null
         val counter = u16(buf, start + counterOffset, o)
-        val countdown = u16(buf, start + countdownOffset, o)
+        val countdown = buf[start + countdownOffset].toInt() and 0xFF // a single byte (the vendor parser reads exactly one)
         val previous = previousCountdown; previousCountdown = countdown
         // A countdown parked at 0 means "no cycle scheduled", so only 1..imminentTicks counts as "shutter is next".
         val imminent = countdown in 1..imminentTicks && (previous == null || countdown <= previous)

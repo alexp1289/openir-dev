@@ -39,7 +39,12 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var rejectedStatus = 0
     var counterBigEndian = false
     var frozenCounter = false
+    /** FFC countdown written to the single info-line byte 42 (values above 255 are clamped). */
     var countdown: (frameIndex: Int) -> Int = { 0 }
+    /** Read-only status answers: device mode byte, auto-FFC enable byte and the three auto-FFC parameter values (int32 LE). */
+    var deviceMode = 1
+    var autoFfcEnabled = 1
+    var autoFfcParams = intArrayOf(5, 90, 300)
     var sunProtect = false
     var hardwareSunProtect = false
     /** Extra info-line bytes (offset from the start of the first metadata row to value), e.g. the frame-info enable flag and max / min temperatures. */
@@ -106,6 +111,9 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
             type() == P.CMD_SYSTEM && u8(2) == P.PARAM_DEVICE_TEMP -> le16(deviceTempRaw)
             type() == P.CMD_REALTIME && u8(2) == P.PARAM_REALTIME -> le16(vtempRaw)
             type() == P.CMD_SYSTEM && u8(2) == P.PARAM_VTEMP_KN -> vtempKn.forEachIndexed { i, v -> for (k in 0..3) out[4 * i + k] = (v shr (8 * k)).toByte() }
+            type() == P.CMD_READ_REGISTER && u8(2) == P.PARAM_DEVICE_MODE -> out[0] = deviceMode.toByte()
+            type() == P.CMD_FFC && u8(2) == P.PARAM_AUTO_FFC_STATUS -> out[0] = autoFfcEnabled.toByte()
+            type() == P.CMD_FFC && u8(2) == P.PARAM_AUTO_FFC_PARAM -> { val v = autoFfcParams[u8(4)]; for (k in 0..3) out[k] = (v shr (8 * k)).toByte() }
             type() == P.CMD_FFC && u8(2) == P.PARAM_SHUTTER_STATE -> out[0] = (shutterScript.removeFirstOrNull() ?: if (shutterOpen) 1 else 0).toByte()
         }
         return out
@@ -126,7 +134,7 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
             else { b[metaStart + offset] = v.toByte(); b[metaStart + offset + 1] = (v shr 8).toByte() }
         }
         put16(128, if (frozenCounter) 7 else frameIndex)
-        put16(42, countdown(frameIndex))
+        b[metaStart + 42] = countdown(frameIndex).coerceIn(0, 255).toByte()
         b[metaStart + 82] = if (sunProtect) 1 else 0
         b[metaStart + 138] = if (hardwareSunProtect) 1 else 0
         for ((o, v) in infoLineExtra) b[metaStart + o] = v.toByte()

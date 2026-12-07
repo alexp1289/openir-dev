@@ -19,6 +19,11 @@ internal class ThermalMasterFeatures(
      * at all (no read-back, no telemetry, no shutter-state poll) and verifies the gain once afterwards. 0 = no window (read back at once).
      */
     val gainQuietMs: Long = 0L,
+    /**
+     * Once per session (first telemetry poll after start-up, never during a gain quiet window) read the camera's device mode and
+     * auto-FFC status / parameters and keep them for the Debug Logs export. Read-only; a field the camera refuses is dropped.
+     */
+    val statusReads: Boolean = false,
 ) {
     companion object {
         /** The behaviour every model had before these features existed. */

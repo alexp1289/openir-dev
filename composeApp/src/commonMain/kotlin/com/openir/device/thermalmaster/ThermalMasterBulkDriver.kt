@@ -63,6 +63,10 @@ internal abstract class ThermalMasterBulkDriver(
     private val diag = ThermalMasterDiagnostics(clock)
     private val diagnosticsEnabled = features.telemetry || features.hardwareNuc
     private var infoLineLogged = false
+    private val statusTrace = ThermalMasterStatusTrace(clock)
+    private var sceneProbeAt = -1L
+    private var nucHeld = 0
+    private var lastShutterRaw: Int? = null
 
     override val nucPhase: NucPhase get() = tracker.phase
 
@@ -156,7 +160,16 @@ internal abstract class ThermalMasterBulkDriver(
     private inline fun readGainLocked(source: String, fetch: () -> ByteArray?): GainMode? {
         val raw = fetch()?.let { it[0].toInt() and 0xFF }
         if (diagnosticsEnabled) diag.onGainRead(source, raw)
-        return when (raw) { 1 -> GainMode.HIGH; 0 -> GainMode.LOW; else -> null }
+        val mode = when (raw) { 1 -> GainMode.HIGH; 0 -> GainMode.LOW; else -> null }
+        // Only a read-back that checks a command is a problem when it disagrees; at connect the driver has no gain yet, so a difference is expected.
+        val checking = source.startsWith("verify")
+        when {
+            raw == null -> OpenIrLogger.log(if (checking) LogLevel.WARN else LogLevel.INFO, TAG, "Gain read-back ($source) failed: no confirmed answer; driver gain stays $gain (confirmed=$gainConfirmed)", meta())
+            mode == null -> OpenIrLogger.w(TAG, "Gain read-back ($source) returned unexpected value $raw (expected 0 = low, 1 = high)", meta())
+            mode != gain -> OpenIrLogger.log(if (checking) LogLevel.WARN else LogLevel.INFO, TAG, "Gain read-back ($source): camera reports $mode (raw $raw), driver had $gain", meta())
+            else -> OpenIrLogger.i(TAG, "Gain read-back ($source): $mode (raw $raw)", meta())
+        }
+        return mode
     }
 
     override suspend fun open() {
@@ -193,7 +206,7 @@ internal abstract class ThermalMasterBulkDriver(
         info("Handshake 7/7: final gain read (start-stream confirmation)")
         runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it; gainConfirmed = true }
         dumpNextFrame = true
-        infoLine?.reset(); tracker.reset(); infoLineLogged = false
+        infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); sceneProbeAt = -1L; lastShutterRaw = null
         info("Handshake complete")
     }
 
@@ -231,6 +244,7 @@ internal abstract class ThermalMasterBulkDriver(
                 frameBuf.copyOfRange(metaStart, minOf(metaStart + ThermalMasterDiagnostics.SLICE_BYTES, total - P.MARKER_SIZE)), infoLine.byteOrderLabel,
                 hardware?.let { "counter=${it.frameCounter} countdown=${it.ffcCountdown} sunProtect=${it.sunProtect} hardwareSunProtect=${it.hardwareSunProtect} phase=${it.nucPhase}" },
             )
+            for (e in statusTrace.observe(hardware)) OpenIrLogger.log(e.level, TAG, e.message, meta())
             if (hardware != null && !infoLineLogged) { infoLineLogged = true; info("Frame info line validated against the frame counter; the camera's shutter state now drives the NUC hold") }
             // The partial data left in the pipe by the start-up flush is not a shutter event: only a resync after a delivered frame is.
             if (resynced && serial == 0L) return null
@@ -240,8 +254,23 @@ internal abstract class ThermalMasterBulkDriver(
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
-        if (infoLine != null) sampleExtrema(raw)
+        if (infoLine != null) { sampleExtrema(raw); probeScene(raw) }
         return ThermalFrame(profile, gain, raw, serial++, hardware)
+    }
+
+    /**
+     * Diagnostics only, every [SCENE_PROBE_MS]: aggregate statistics of the raw matrix (min / max / mean and what fraction lies at or
+     * above [SCENE_PROBE_RAW]) next to the gain in use. Sends nothing and logs no pixel data. It exists to audit, from a capture,
+     * what raw range each gain really produces before any automatic gain rule is considered.
+     */
+    private fun probeScene(raw: IntArray) {
+        val now = clock()
+        if (sceneProbeAt >= 0 && now - sceneProbeAt < SCENE_PROBE_MS) return
+        sceneProbeAt = now
+        var lo = Int.MAX_VALUE; var hi = Int.MIN_VALUE; var sum = 0L; var above = 0
+        for (v in raw) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v; if (v >= SCENE_PROBE_RAW) above++ }
+        val pct = 100.0 * above / raw.size
+        OpenIrLogger.i(TAG, "Scene probe: gain=$gain raw min=$lo max=$hi mean=${sum / raw.size} atOrAbove$SCENE_PROBE_RAW=${"%.2f".format(pct)}% quiet=${inQuietWindow()} gainVerifyPending=$gainVerifyPending", meta())
     }
 
     /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
@@ -259,13 +288,14 @@ internal abstract class ThermalMasterBulkDriver(
     private suspend fun holdForShutter(hardware: FrameHardwareStatus?, resynced: Boolean): Boolean {
         val before = tracker.phase
         tracker.onFrame(hardware, resynced)
-        if (tracker.phase == NucPhase.IMMINENT && before == NucPhase.IDLE) diag.onPreShutter()
+        if (tracker.phase == NucPhase.IMMINENT && before == NucPhase.IDLE) { info("Pre-shutter: camera countdown is within ${ThermalMasterInfoLine.IMMINENT_TICKS} tick(s) of the next shutter cycle (countdown=${hardware?.ffcCountdown})"); diag.onPreShutter() }
         else if (tracker.phase == NucPhase.IDLE) diag.onPreShutterCleared()
         if (tracker.phase != NucPhase.RUNNING) return false
         if (before != NucPhase.RUNNING) { info("NUC hold started: ${tracker.lastReason}"); diag.onNucStart(tracker.lastReason) }
         if (tracker.needsShutterPoll()) tracker.onShutterState(if (inQuietWindow()) null else runCatching { readShutterState("NUC hold") }.getOrNull())
         val held = tracker.holdFrame()
-        if (held) diag.onNucHeldFrame() else { info("NUC hold ended: ${tracker.lastReason}"); diag.onNucEnd(tracker.lastReason) }
+        if (held) nucHeld++
+        if (held) diag.onNucHeldFrame() else { info("NUC hold ended: ${tracker.lastReason}; phase before=$before gain=$gain frames held=${nucHeld}"); nucHeld = 0; diag.onNucEnd(tracker.lastReason) }
         return held
     }
 
@@ -276,12 +306,20 @@ internal abstract class ThermalMasterBulkDriver(
         val raw = answer?.let { it[0].toInt() and 0xFF }
         val state = raw?.let { when (it) { P.SHUTTER_CLOSED -> ShutterState.CLOSED; P.SHUTTER_OPEN -> ShutterState.OPEN; else -> ShutterState.UNKNOWN } }
         if (diagnosticsEnabled) diag.onShutterPoll(raw, state, source)
+        when {
+            raw == null -> OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.shutter.unreadable", "Shutter state read ($source) was not confirmed by the camera", meta())
+            state == ShutterState.UNKNOWN -> OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.shutter.unknown", "Shutter state read ($source) returned unexpected value $raw (0 = closed, 1 = open)", meta())
+            raw != lastShutterRaw -> OpenIrLogger.i(TAG, "Shutter state ($source): ${lastShutterRaw?.let { "$it -> " } ?: ""}$raw = $state", meta())
+        }
+        if (raw != null) lastShutterRaw = raw
         return state
     }
 
     /** Consecutive unconfirmed answers per telemetry field (0 device temp, 1 VTEMP, 2 shutter state, 3 VTEMP K/N); a refused field is dropped from polling. */
     private val telemetryFailures = IntArray(TELEMETRY_FIELDS)
     private var vtempKnRead = false
+    private var statusReadsDone = false
+    private var telemetryPolls = 0
     /** The latest telemetry, served while the control channel is quiet so the Diagnostics card does not blank out. */
     @Volatile private var lastTelemetry: CameraTelemetry? = null
 
@@ -329,9 +367,30 @@ internal abstract class ThermalMasterBulkDriver(
             val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
             val shutter = if (telemetryFailures[2] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(2, "shutter state", P.readShutterState(), 1), "telemetry poll")
             if (!vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
+            if (features.statusReads && !statusReadsDone) readStatusOnce()
             if (diagnosticsEnabled) diag.onTelemetry(temp, vtemp)
+            telemetryPolls++
+            OpenIrLogger.throttled(LogLevel.INFO, TAG, "$TAG.telemetry.summary",
+                "Telemetry poll #$telemetryPolls: deviceTemp raw=${temp ?: "n/a"} -> ${temp?.let { "%.2f C".format(deviceTempCelsius(it)) } ?: "n/a"}, VTEMP raw=${vtemp ?: "n/a"}, shutter=${shutter ?: "n/a"}, fieldFailures=${telemetryFailures.joinToString(",")}, gain=$gain",
+                meta(), TELEMETRY_LOG_MS)
+            temp?.let { t -> deviceTempCelsius(t).let { c -> if (c < -40.0 || c > 120.0) OpenIrLogger.throttled(LogLevel.WARN, TAG, "$TAG.telemetry.range", "Device temperature raw=$t decodes to ${"%.1f".format(c)} C, outside the plausible -40..120 C range", meta()) } }
             CameraTelemetry(deviceTempC = temp?.let(::deviceTempCelsius), sensorTempRaw = vtemp, shutter = shutter).takeUnless { it.isEmpty }.also { lastTelemetry = it }
         }
+    }
+
+    /** Read-only, once per session; callers hold [commandLock] and have checked the quiet window. */
+    private suspend fun readStatusOnce() {
+        statusReadsDone = true
+        val mode = telemetryField(4, "device mode", P.readDeviceMode(), 1)?.let { it[0].toInt() and 0xFF }
+        val autoFfc = telemetryField(5, "auto-FFC status", P.readAutoFfcStatus(), 1)?.let { it[0].toInt() and 0xFF }
+        val params = listOf(P.AUTO_FFC_PARAM_THRESHOLD, P.AUTO_FFC_PARAM_MIN_INTERVAL, P.AUTO_FFC_PARAM_MAX_INTERVAL).mapIndexed { i, idx ->
+            telemetryField(6 + i, "auto-FFC parameter $idx", P.readAutoFfcParam(idx, P.AUTO_FFC_VALUE), P.LEN_AUTO_FFC_PARAM)
+        }
+        fun hexOf(b: ByteArray?) = b?.joinToString(" ") { (it.toInt() and 0xFF).hex2() } ?: "unreadable"
+        params.forEachIndexed { i, p -> info("Status read auto-FFC parameter $i (current, raw bytes ${hexOf(p)}${p?.takeIf { it.size >= 4 }?.let { b -> ", int32 LE=" + ((b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8) or ((b[2].toInt() and 0xFF) shl 16) or ((b[3].toInt() and 0xFF) shl 24)) } ?: ""}; last status bytes ${statusBytes.joinToString(" ") { it.hex2() }})") }
+        info("Status reads: device mode ${P.deviceModeName(mode)}, auto-FFC ${autoFfc?.let { if (it == 1) "enabled" else if (it == 0) "disabled" else "unexpected value $it" } ?: "unreadable"}")
+        if (mode == 3 || mode == 4) OpenIrLogger.w(TAG, "Camera reports device mode ${P.deviceModeName(mode)}; streaming may be unreliable", meta())
+        if (diagnosticsEnabled) diag.onStatusReads(mode, autoFfc, params)
     }
 
     override fun diagnosticReport(): List<String> =
@@ -419,7 +478,12 @@ internal abstract class ThermalMasterBulkDriver(
     companion object {
         private const val TAG = "thermalmaster"
         private const val MAX_STATUS_BYTES = 8
-        private const val TELEMETRY_FIELDS = 4
+        private const val TELEMETRY_LOG_MS = 30_000L
+        private const val SCENE_PROBE_MS = 10_000L
+        /** Raw count used only as a reporting threshold in the scene probe (about 170 C on the high-gain scale); it never switches anything. */
+        private const val SCENE_PROBE_RAW = 28361
+        private const val STATUS_READ_FIELDS = 5 // device mode, auto-FFC status, 3 auto-FFC parameters (current values)
+        private const val TELEMETRY_FIELDS = 4 + STATUS_READ_FIELDS
         private fun defaultClock(): () -> Long { val start = TimeSource.Monotonic.markNow(); return { start.elapsedNow().inWholeMilliseconds } }
         private fun u16le(b: ByteArray) = (b[0].toInt() and 0xFF) or ((b[1].toInt() and 0xFF) shl 8)
         /** Hundredths of a degree; a value above 200 deg C can only be hundredths of a kelvin, so it is converted. */

@@ -62,6 +62,26 @@ object ThermalMasterProtocol {
     /** Not used: the vendor library has no FPC read ("this command is currently unsupported"); a P3 answers it with the VTEMP value. */
     const val REALTIME_FPC_TEMP = 1
 
+    // Read-only status reads (diagnostics only; nothing here changes camera state)
+    /** Device mode read: [PARAM_DEVICE_MODE] on [CMD_READ_REGISTER] answers one byte, see [deviceModeName]. */
+    const val PARAM_DEVICE_MODE = 0x0082
+    /** Auto-FFC enable read: [CMD_FFC] / [PARAM_AUTO_FFC_STATUS], one byte (0 = disabled, 1 = enabled). */
+    const val PARAM_AUTO_FFC_STATUS = 0x0081
+    /** Auto-FFC parameter read: [CMD_FFC] / [PARAM_AUTO_FFC_PARAM], register low byte = parameter index, high byte = [AUTO_FFC_VALUE] or [AUTO_FFC_LIMITS]. */
+    const val PARAM_AUTO_FFC_PARAM = 0x0082
+    const val AUTO_FFC_VALUE = 1
+    const val AUTO_FFC_LIMITS = 2
+    const val AUTO_FFC_PARAM_THRESHOLD = 0
+    const val AUTO_FFC_PARAM_MIN_INTERVAL = 1
+    const val AUTO_FFC_PARAM_MAX_INTERVAL = 2
+    /** Length requested for an auto-FFC parameter answer; the unit and exact layout are not confirmed, so the raw bytes are kept. */
+    const val LEN_AUTO_FFC_PARAM = 4
+
+    fun deviceModeName(raw: Int?): String = when (raw) {
+        0 -> "startup"; 1 -> "preview"; 2 -> "video out"; 3 -> "update (do not stream)"; 4 -> "device error"
+        null -> "unreadable"; else -> "unknown ($raw)"
+    }
+
     // Shutter state byte returned by CMD_FFC / PARAM_SHUTTER_STATE
     const val SHUTTER_CLOSED = 0
     const val SHUTTER_OPEN = 1
@@ -166,6 +186,10 @@ object ThermalMasterProtocol {
     fun readRealtime(selector: Int) = buildCommand(CMD_REALTIME, PARAM_REALTIME, selector, 2)
     /** VTEMP calibration constants K, N (+ one more): three little-endian int32, each divided by [VTEMP_KN_SCALE]. */
     fun readVtempKn() = buildCommand(CMD_SYSTEM, PARAM_VTEMP_KN, 0, 12)
+    fun readDeviceMode() = buildCommand(CMD_READ_REGISTER, PARAM_DEVICE_MODE, 0, 1)
+    fun readAutoFfcStatus() = buildCommand(CMD_FFC, PARAM_AUTO_FFC_STATUS, 0, 1)
+    /** [what] is [AUTO_FFC_VALUE] (current) or [AUTO_FFC_LIMITS] (allowed range). */
+    fun readAutoFfcParam(index: Int, what: Int) = buildCommand(CMD_FFC, PARAM_AUTO_FFC_PARAM, (what shl 8) or index, LEN_AUTO_FFC_PARAM)
     fun readShutterState() = buildCommand(CMD_FFC, PARAM_SHUTTER_STATE, 0, 1)
     fun shutter() = buildCommand(CMD_SHUTTER, PARAM_SHUTTER, 0, 0)
 }

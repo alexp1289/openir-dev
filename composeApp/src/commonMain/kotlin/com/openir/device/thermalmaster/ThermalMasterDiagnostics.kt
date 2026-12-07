@@ -55,8 +55,20 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private var untrustedLowest: ExtremaPoint? = null
     private val notes = ArrayList<String>()
     private var vtempKn: ByteArray? = null
+    private var statusReads: List<String>? = null
 
     /** The 12-byte VTEMP calibration answer (0x1010/0x94), kept raw; decoded when the block is rendered. */
+    /** Device mode / auto-FFC reads (read-only, once per session). Parameter answers stay raw: their unit is not confirmed. */
+    fun onStatusReads(mode: Int?, autoFfc: Int?, params: List<ByteArray?>) = lock.withLock {
+        val names = listOf("threshold", "min interval", "max interval")
+        statusReads = listOf(
+            "Device mode 0x0101/0x82 (0 startup, 1 preview, 2 video out, 3 update, 4 error): " + (mode?.let { "$it = ${ThermalMasterProtocol.deviceModeName(it)}" } ?: "(rejected / unreadable)"),
+            "Auto-FFC status 0x1002/0x81 (0 disabled, 1 enabled): " + (autoFfc?.toString() ?: "(rejected / unreadable)"),
+        ) + params.mapIndexed { i, p ->
+            "Auto-FFC ${names[i]} 0x1002/0x82 idx $i (raw, unit unconfirmed): " + (p?.joinToString(" ") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') } ?: "(rejected / unreadable)")
+        }
+    }
+
     fun onVtempKn(raw: ByteArray) = lock.withLock { vtempKn = raw.copyOf() }
 
     private fun now() = clockMs() - openedAt
@@ -185,6 +197,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             fun sc(v: Int) = v / ThermalMasterProtocol.VTEMP_KN_SCALE
             "VTEMP K/N 0x1010/0x94 (3 x int32 / ${ThermalMasterProtocol.VTEMP_KN_SCALE.toInt()}): K=${sc(i32(0))} N=${sc(i32(4))} third=${sc(i32(8))} (raw ${hex(k, 12)})"
         } ?: "VTEMP K/N 0x1010/0x94: (not read)"
+        out += statusReads ?: listOf("Device mode / auto-FFC reads: (not read)")
         out += "VTEMP has no known degC / mV formula: the vendor app passes the raw count unchanged to its temperature library, so none is shown here."
         for (n in notes) out += "NOTE $n"
         out += "Gain 0x012F/0x81 read-backs (1 = high, 0 = low):"
@@ -234,7 +247,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private fun statusText(s: List<Int>) = if (s.isEmpty()) "(none read)" else s.joinToString(" ") { hex2(it) }
 
     private fun fieldBytes(s: ByteArray): List<String> = frameTempLines(s) + listOf(
-        "  FFC countdown [byte ${ThermalMasterInfoLine.FFC_COUNTDOWN}..${ThermalMasterInfoLine.FFC_COUNTDOWN + 1}] = ${hexAt(s, ThermalMasterInfoLine.FFC_COUNTDOWN, 2)}",
+        "  FFC countdown [byte ${ThermalMasterInfoLine.FFC_COUNTDOWN}] = ${hexAt(s, ThermalMasterInfoLine.FFC_COUNTDOWN, 1)}",
         "  Sun-protect flag [byte ${ThermalMasterInfoLine.SUN_PROTECT}] = ${hexAt(s, ThermalMasterInfoLine.SUN_PROTECT, 1)}",
         "  Frame counter [byte ${ThermalMasterInfoLine.FRAME_COUNTER}..${ThermalMasterInfoLine.FRAME_COUNTER + 1}] = ${hexAt(s, ThermalMasterInfoLine.FRAME_COUNTER, 2)}",
         "  Hardware sun-protect flag [byte ${ThermalMasterInfoLine.HARDWARE_SUN_PROTECT}] = ${hexAt(s, ThermalMasterInfoLine.HARDWARE_SUN_PROTECT, 1)}",
