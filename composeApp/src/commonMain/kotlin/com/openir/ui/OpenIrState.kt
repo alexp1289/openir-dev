@@ -37,7 +37,9 @@ enum class Screen(val parentName: String?) {
     /** Settings → Diagnostics, and its two sub-pages. */
     DIAGNOSTICS("SETTINGS"), DEBUG_LOGS("DIAGNOSTICS"), USB_INFO("DIAGNOSTICS"),
     /** Settings → Supported Cameras (manufacturers) → models of one manufacturer. */
-    SUPPORTED_CAMERAS("SETTINGS"), SUPPORTED_MODELS("SUPPORTED_CAMERAS");
+    SUPPORTED_CAMERAS("SETTINGS"), SUPPORTED_MODELS("SUPPORTED_CAMERAS"),
+    /** Required-description step after End Log (from the Diagnostic HUD or Debug Logs). Back keeps the staged capture; it is never lost. */
+    DESCRIBE_LOG("LIVE");
     /** Where Back / Escape / the top-bar arrow goes: one level up. */
     val parent: Screen get() = parentName?.let { valueOf(it) } ?: LIVE
 }
@@ -366,6 +368,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         subjectActive = false
         gainSwitchAtMs = null
         OpenIrLogger.endCapture()
+    }
+    /** End Log from any entry point: freezes the capture (kept staged in [OpenIrLogger.pendingCapture]) and goes straight to the Describe a Log screen. */
+    fun endLogAndDescribe() {
+        endLogCapture()
+        if (OpenIrLogger.pendingCapture.value != null) screen = Screen.DESCRIBE_LOG
     }
 
     fun toggleCsvLog() { if (csvLogging) stopCsvLog("stopped") else startCsvLog() }

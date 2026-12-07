@@ -73,7 +73,6 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     val cap by OpenIrLogger.captureState.collectAsState()
     val pending by OpenIrLogger.pendingCapture.collectAsState()
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
-    var description by remember { mutableStateOf("") }
     var backgroundDescription by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
 
@@ -94,14 +93,13 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
                     Text("3. Tap End Log to describe what happened and save.", fontSize = 13.sp)
                 }
                 Button({
-                    description = ""
                     if (state.startLogCapture(captureHeader(state))) { state.toast = "Recording log"; state.screen = Screen.LIVE } // straight to the live feed + Diagnostic HUD
                 }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StartGreen, contentColor = Color.White)) { Text("Start Log", color = Color.White, fontWeight = FontWeight.Bold) }
             } else {
                 Text("Recording continues if the app is paused (for example by the Android USB permission dialog) or while you switch screens. Tap End Log when done.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
                 Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ state.endLogCapture() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
+                    Button({ state.endLogAndDescribe() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = EndRed, contentColor = Color.White)) { Text("End Log", color = Color.White, fontWeight = FontWeight.Bold) }
                     Text("${cap.eventCount} events", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub) // elapsed timer lives on the Diagnostic HUD
                 }
@@ -142,37 +140,15 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
     OutlinedButton({ confirmClear = true }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Clear All Logs", maxLines = 1) }
 
-    // Step 2: End Log opens this; a blank description keeps Save Log disabled. There is no outside-tap dismissal, so a capture is never lost by accident.
+    // An ended capture that was not saved stays staged; offer a way back to the description step.
     pending?.let { frozen ->
-        AlertDialog(
-            onDismissRequest = {}, shape = RoundedCornerShape(4.dp),
-            title = { Text("Save Diagnostic Log") },
-            text = {
-                Column {
-                    Text("${frozen.entries.size} events captured over ${(frozen.endedAtMs - frozen.startedAtMs) / 1000} s.", fontSize = 12.sp, color = sub)
-                    OutlinedTextField(
-                        description, { description = it }, Modifier.fillMaxWidth().padding(top = 8.dp),
-                        label = { Text("Description (required)") },
-                        placeholder = { Text("Describe what happened or what you were testing...") },
-                        minLines = 3, maxLines = 6,
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton({
-                    state.scope.launch {
-                        val outcome = withContext(Dispatchers.Default) { OpenIrLogger.saveCapture(frozen, description) }
-                        state.toast = when (outcome) {
-                            is SaveOutcome.Saved -> { description = ""; "Saved to ${ReportCategory.MANUAL.dir}/${outcome.fileName}" }
-                            SaveOutcome.DescriptionRequired -> "Enter a description first"
-                            is SaveOutcome.Failed -> outcome.message
-                        }
-                    }
-                }, enabled = description.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Log") }
-            },
-            dismissButton = { TextButton({ OpenIrLogger.discardPending(); description = ""; state.toast = "Log discarded" }, shape = RoundedCornerShape(2.dp)) { Text("Discard") } },
-        )
+        Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(14.dp)) {
+                Text("Unsaved log", style = MaterialTheme.typography.titleMedium)
+                Text("${frozen.entries.size} events are staged and waiting for a description.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
+                Button({ state.screen = Screen.DESCRIBE_LOG }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Describe & Save Log") }
+            }
+        }
     }
 
     if (confirmClear) {
@@ -199,4 +175,52 @@ private fun clearAllLogs(store: com.openir.diag.ReportStore): Int {
     val n = store.clearReports()
     OpenIrLogger.clearBackground()
     return n
+}
+
+/** Guidance shown above the description field; pure data so tests can pin the required topics. */
+internal val DescribeLogGuidance = listOf(
+    "List each subject in order: Subject #1, Subject #2, and so on.",
+    "Say which gain mode you started in and when you switched (High / Low).",
+    "Note every manual NUC tap and roughly when it happened.",
+    "Describe the test conditions: target, distance, ambient temperature, anything unusual.",
+)
+
+/** Dedicated Describe a Log step: the ended capture stays staged until Save Log succeeds or the user explicitly discards it. */
+@Composable
+fun DescribeLogScreen(state: OpenIrState, hud: HudController) {
+    val frozen by OpenIrLogger.pendingCapture.collectAsState()
+    val sub = MaterialTheme.colorScheme.onSurfaceVariant
+    var description by remember { mutableStateOf("") }
+    SubPage(state, hud, "Describe a Log", { state.screen = Screen.LIVE }) {
+        val cap = frozen
+        if (cap == null) {
+            Text("No log is waiting for a description.", fontSize = 13.sp, color = sub)
+            OutlinedButton({ state.screen = Screen.LIVE }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Back to Camera") }
+            return@SubPage
+        }
+        Text("${cap.entries.size} events captured over ${(cap.endedAtMs - cap.startedAtMs) / 1000} s.", fontSize = 13.sp, color = sub)
+        Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            DescribeLogGuidance.forEach { Text("\u2022 $it", fontSize = 13.sp) }
+        }
+        OutlinedTextField(
+            description, { description = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
+            label = { Text("Description (required)") },
+            placeholder = { Text("Subject #1: ...\nSubject #2: ...") },
+            minLines = 5, maxLines = 12,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        Button({
+            state.scope.launch {
+                val outcome = withContext(Dispatchers.Default) { OpenIrLogger.saveCapture(cap, description) }
+                when (outcome) {
+                    is SaveOutcome.Saved -> { description = ""; state.toast = "Saved to ${ReportCategory.MANUAL.dir}/${outcome.fileName}"; state.screen = Screen.LIVE }
+                    SaveOutcome.DescriptionRequired -> state.toast = "Enter a description first"
+                    is SaveOutcome.Failed -> state.toast = outcome.message
+                }
+            }
+        }, Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = description.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Log") }
+        OutlinedButton({ OpenIrLogger.discardPending(); description = ""; state.toast = "Log discarded"; state.screen = Screen.LIVE },
+            Modifier.padding(top = 8.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Discard Log") }
+        Text("Back keeps the log staged; find it again under Settings \u2192 Diagnostics \u2192 Debug Logs.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
+    }
 }

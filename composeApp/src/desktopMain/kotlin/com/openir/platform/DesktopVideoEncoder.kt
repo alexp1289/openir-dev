@@ -35,6 +35,7 @@ class DesktopVideoEncoder(private val inputFactory: () -> DesktopAudioInput = { 
     private var failure: Throwable? = null
     private var broken = false
     private var lastPts = 0L
+    private var lastSlot = -1L
     private var audioInput: DesktopAudioInput? = null
     private var audioThread: Thread? = null
     @Volatile private var audioStop = false
@@ -95,7 +96,11 @@ class DesktopVideoEncoder(private val inputFactory: () -> DesktopAudioInput = { 
         failure?.let { throw it }
         if (rec == null) { if (broken) error("Video recorder unavailable"); return }
         val img = image ?: return
-        val pts = maxOf(ptsUs, lastPts + 1) // strictly increasing, whatever the caller's clock does
+        // FFmpegFrameRecorder maps a timestamp to a whole frame number; two frames that land on the same number make the muxer reject
+        // "non monotonically increasing dts". Snap to the frame grid and always take a later slot than the previous frame (no frame is dropped).
+        val slot = maxOf(Math.round(ptsUs.coerceAtLeast(0) * fps / 1_000_000.0), lastSlot + 1)
+        lastSlot = slot
+        val pts = (slot * 1_000_000L + fps - 1) / fps // ceil, so the recorder's own rounding lands back on [slot]
         lastPts = pts
         synchronized(lock) {
             ordered.offer(VIDEO, pts) {
