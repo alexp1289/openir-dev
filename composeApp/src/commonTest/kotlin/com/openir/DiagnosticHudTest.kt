@@ -33,3 +33,13 @@ class DiagnosticHudTest {
         assertEquals(30, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds 30
     }
 }
+
+class DescribeLogScreenTest {
+    @Test fun guidanceCoversSubjectsGainNucAndConditions() {
+        val g = com.openir.ui.DescribeLogGuidance.joinToString(" ")
+        listOf("Subject #1", "Subject #2", "gain", "NUC", "conditions").forEach { assertTrue(g.contains(it), it) }
+    }
+    @Test fun describeLogReturnsToLiveAndIsNotUnderSettings() {
+        assertEquals(com.openir.ui.Screen.LIVE, com.openir.ui.Screen.DESCRIBE_LOG.parent)
+    }
+}

@@ -200,6 +200,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.CALIBRATION -> CalibrationScreen(state, hud) { state.screen = Screen.LIVE }
         Screen.DIAGNOSTICS -> DiagnosticsScreen(state, hud)
         Screen.DEBUG_LOGS -> DebugLogsScreen(state, hud)
+        Screen.DESCRIBE_LOG -> DescribeLogScreen(state, hud)
         Screen.USB_INFO -> UsbInfoScreen(state, hud)
         Screen.SUPPORTED_CAMERAS -> SupportedCamerasScreen(state, hud)
         Screen.SUPPORTED_MODELS -> SupportedModelsScreen(state, hud)

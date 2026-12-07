@@ -59,7 +59,7 @@ internal fun gainCountdownSeconds(switchedAtMs: Long?, nowMs: Long): Int? {
 
 /**
  * Minimal HUD shown ONLY while a manual diagnostic log capture is recording. Read-only/safe: Subject marks only write log entries;
- * NUC and gain use the same capability-gated camera commands as the regular HUD; Stop ends the capture and opens the Save Log dialog.
+ * NUC and gain use the same capability-gated camera commands as the regular HUD; Stop ends the capture and opens the Describe a Log screen.
  */
 @Composable
 fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> Unit) {
@@ -102,7 +102,7 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                                     "subject" -> state.tapSubject()
                                     "nuc" -> state.triggerShutter()
                                     "gain" -> state.setGain(!state.settings.gainHigh)
-                                    "stop" -> { state.endLogCapture(); onOpenSettings() } // Settings hosts the required-description Save Log dialog
+                                    "stop" -> state.endLogAndDescribe() // straight to the Describe a Log screen
                                 }
                             }
                         }
