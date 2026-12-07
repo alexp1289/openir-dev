@@ -82,7 +82,7 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                 }
                 (status as? CameraStatus.Live)?.let { Text(it.profile.displayName, fontSize = 12.sp, maxLines = 1) }
                 state.gainStepsVersion // read so the stacked rows recompose when steps change
-                (if (state.subjectActive) state.gainSteps.rows(now) else emptyList()).forEach { r ->
+                state.gainSteps.rows(now).forEach { r ->
                     Text(r.text, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         color = if (r.done) green else androidx.compose.material3.MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 }
