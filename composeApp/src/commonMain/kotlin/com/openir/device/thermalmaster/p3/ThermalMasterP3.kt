@@ -67,7 +67,7 @@ internal class ThermalMasterP3Driver(
         /** A P3 (fw P30-1A00800061, revision 00.00.02.18) answers 0x1010/0x91 and 0x1010/0x94 with command status 0x04, so they are never sent. */
         val DEFAULT_FEATURES = ThermalMasterFeatures(
             statusPolling = true, identityRegisters = true, telemetry = true, hardwareNuc = true, statusReads = true,
-            readDeviceTemp = false, readVtempKn = false, gainQuietMs = com.openir.device.thermalmaster.ThermalMasterProtocol.GAIN_QUIET_MS,
+            readDeviceTemp = false, readVtempKn = false, stallShutterPolling = true, gainQuietMs = com.openir.device.thermalmaster.ThermalMasterProtocol.GAIN_QUIET_MS,
         )
     }
 }

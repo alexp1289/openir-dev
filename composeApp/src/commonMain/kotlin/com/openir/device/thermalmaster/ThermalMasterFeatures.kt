@@ -28,6 +28,11 @@ internal class ThermalMasterFeatures(
     val readDeviceTemp: Boolean = true,
     /** Read the VTEMP K/N constants (0x1010/0x94) once. Off for a model whose camera rejects them (status 0x04). */
     val readVtempKn: Boolean = true,
+    /**
+     * While the info-line counter stands still (a shutter cycle), poll the read-only shutter state about every [ThermalMasterProtocol.STALL_SHUTTER_POLL_MS] ms
+     * so a stall can be matched with the shutter closing and reopening. Skipped during a gain quiet window and while the NUC hold polls by itself.
+     */
+    val stallShutterPolling: Boolean = false,
 ) {
     companion object {
         /** The behaviour every model had before these features existed. */

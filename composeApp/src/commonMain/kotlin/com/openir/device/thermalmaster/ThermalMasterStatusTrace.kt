@@ -25,22 +25,36 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
     private var stalledFrames = 0
     private var stalledIdentical = 0
     private var stalledSince = 0L
-    private var stalledShutter: Int? = null
     private var stalledLogged = false
-    private var lastHash: Int? = null
+    private var lastFacts: FrameFacts? = null
+    private var stallFirst: FrameFacts? = null
+    private var stallLast: FrameFacts? = null
+    private var stallStartFacts: FrameFacts? = null
+    private var stallFlat = 0
+    private var stallSpreadMin = Int.MAX_VALUE
+    private var stallSpreadMax = Int.MIN_VALUE
+    private var previousStallStartedAt: Long? = null
+    private var previousStallVtemp: Int? = null
+    private var stallShutterSamples = ArrayList<Pair<Long, Int>>()
     private var episodes = 0
     private var lastHeartbeat = 0L
 
     fun reset() {
         validated = false; lastCountdown = null; countdownChanges = 0; parkedSince = null; parkedLogged = false
-        sunProtect = false; hardwareSunProtect = false; lastCounter = null; countdownSeen = false; stalledFrames = 0; stalledIdentical = 0; stalledLogged = false; lastHash = null; episodes = 0; lastHeartbeat = 0L
+        sunProtect = false; hardwareSunProtect = false; lastCounter = null; countdownSeen = false; stalledFrames = 0; stalledIdentical = 0; stalledLogged = false; lastFacts = null; stallFirst = null; stallLast = null; stallStartFacts = null; stallFlat = 0; stallSpreadMin = Int.MAX_VALUE; stallSpreadMax = Int.MIN_VALUE; previousStallStartedAt = null; previousStallVtemp = null; stallShutterSamples = ArrayList(); episodes = 0; lastHeartbeat = 0L
     }
 
+    /** True while the info-line counter has stood still for at least [STALL_POLL_FRAMES] frames: the driver may poll the shutter state faster meanwhile. */
+    val stalling: Boolean get() = stalledFrames >= STALL_POLL_FRAMES
+
+    /** A shutter-state sample (0 closed, 1 open) taken while a stall runs; it ends up in the stall summary as a timeline. */
+    fun onShutterSample(raw: Int) { if (stalledFrames > 0) stallShutterSamples.add((nowMs() - stalledSince) to raw) }
+
     /**
-     * [hw] is null while the info-line layout is unvalidated. [frameHash] is a cheap fingerprint of the frame's pixel data and
-     * [shutterRaw] the latest shutter-state byte the driver knows (0 closed, 1 open); both only enrich the stall report.
+     * [hw] is null while the info-line layout is unvalidated. [facts] holds the frame's aggregate facts (fingerprint, raw statistics,
+     * marker counters, shutter / VTEMP / NUC context); it only enriches the stall report.
      */
-    fun observe(hw: FrameHardwareStatus?, frameHash: Int? = null, shutterRaw: Int? = null): List<Event> {
+    fun observe(hw: FrameHardwareStatus?, facts: FrameFacts? = null): List<Event> {
         val out = ArrayList<Event>(2)
         val now = nowMs()
         if (hw == null) {
@@ -51,7 +65,7 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
         countdown(hw.ffcCountdown, now, out)
         if (hw.sunProtect != sunProtect) { sunProtect = hw.sunProtect; out += Event(if (sunProtect) LogLevel.WARN else LogLevel.INFO, "Sun-protect flag (info line byte ${ThermalMasterInfoLine.SUN_PROTECT}) ${if (sunProtect) "SET" else "cleared"}") }
         if (hw.hardwareSunProtect != hardwareSunProtect) { hardwareSunProtect = hw.hardwareSunProtect; out += Event(if (hardwareSunProtect) LogLevel.WARN else LogLevel.INFO, "Hardware sun-protect flag (info line byte ${ThermalMasterInfoLine.HARDWARE_SUN_PROTECT}) ${if (hardwareSunProtect) "SET" else "cleared"}") }
-        counter(hw.frameCounter, frameHash, shutterRaw, out)
+        counter(hw.frameCounter, facts, out)
         if (now - lastHeartbeat >= heartbeatMs) {
             lastHeartbeat = now
             out += Event(LogLevel.INFO, "Info line heartbeat: counter=${hw.frameCounter} countdown=${hw.ffcCountdown} sunProtect=${hw.sunProtect} hardwareSunProtect=${hw.hardwareSunProtect} phase=${hw.nucPhase} countdownChanges=$countdownChanges")
@@ -87,25 +101,53 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
         } else { parkedSince = null; parkedLogged = false }
     }
 
-    private fun counter(value: Int?, hash: Int?, shutterRaw: Int?, out: MutableList<Event>) {
+    private fun counter(value: Int?, facts: FrameFacts?, out: MutableList<Event>) {
         if (value == null) return
         val previous = lastCounter
         lastCounter = value
-        val previousHash = lastHash; lastHash = hash
+        val previousFacts = lastFacts; lastFacts = facts
         if (previous == null) return
         if (value == previous) {
-            if (stalledFrames == 0) { stalledSince = nowMs(); stalledShutter = shutterRaw; stalledIdentical = 0 }
+            if (stalledFrames == 0) {
+                stalledSince = nowMs(); stalledIdentical = 0; stallFlat = 0; stallSpreadMin = Int.MAX_VALUE; stallSpreadMax = Int.MIN_VALUE
+                stallFirst = null; stallStartFacts = previousFacts; stallShutterSamples = ArrayList()
+            }
             stalledFrames++
-            if (hash != null && hash == previousHash) stalledIdentical++
+            if (facts != null) {
+                if (stallFirst == null) stallFirst = facts
+                stallLast = facts
+                if (previousFacts != null && facts.hash == previousFacts.hash) stalledIdentical++
+                if (facts.spread < FLAT_SPREAD) stallFlat++
+                if (facts.spread < stallSpreadMin) stallSpreadMin = facts.spread
+                if (facts.spread > stallSpreadMax) stallSpreadMax = facts.spread
+            }
             if (stalledFrames == STALL_FRAMES && !stalledLogged) { stalledLogged = true; out += Event(LogLevel.INFO, "Info-line frame counter is standing still at $value (a camera shutter cycle repeats it for about a second); the layout stays validated") }
         } else endStall(out, value)
     }
 
-    /** Closes a counter-stall episode with one summary line (length, whether the pixel data repeated, shutter state when it began). */
+    /** Closes a counter-stall episode with one summary line: length, pixel repeats and flatness, marker counters, timing, VTEMP and shutter timeline. */
     private fun endStall(out: MutableList<Event>, resumedAt: Int? = null) {
         if (stalledFrames >= STALL_FRAMES) {
             episodes++
-            out += Event(LogLevel.INFO, "Frame-counter stall #$episodes ended: $stalledFrames frames / ${nowMs() - stalledSince} ms, pixel data identical to the previous frame in $stalledIdentical of $stalledFrames, shutter state when it began=${stalledShutter ?: "unknown"} (0 closed, 1 open)${resumedAt?.let { ", counter resumed at $it" } ?: ""}")
+            val begin = stallStartFacts; val first = stallFirst; val last = stallLast
+            val parts = ArrayList<String>()
+            parts += "$stalledFrames frames / ${nowMs() - stalledSince} ms"
+            parts += "pixel data identical to the previous frame in $stalledIdentical of $stalledFrames"
+            if (first != null && last != null) {
+                parts += "raw spread (max-min) $stallSpreadMin..$stallSpreadMax, $stallFlat frames flat (spread < $FLAT_SPREAD)"
+                parts += "first stalled frame ${first.stats()}, last ${last.stats()}"
+                begin?.let { parts += "frame before the stall ${it.stats()}" }
+                if (begin != null && last.cnt1 != begin.cnt1) parts += "USB marker cnt1 ${begin.cnt1} -> ${last.cnt1} (advanced ${last.cnt1 - begin.cnt1} over $stalledFrames frames), cnt3 ${begin.cnt3} -> ${last.cnt3}"
+                else if (begin != null) parts += "USB marker cnt1 stayed at ${begin.cnt1} (the marker counter stood still too), cnt3 ${begin.cnt3} -> ${last.cnt3}"
+                parts += "NUC hold at start=${begin?.nucRunning ?: "n/a"} at end=${last.nucRunning}"
+                val vt = last.vtemp
+                parts += "VTEMP raw=${vt ?: "n/a"}" + (if (vt != null && previousStallVtemp != null) " (${vt - previousStallVtemp!!} since the previous stall)" else "")
+                previousStallVtemp = vt ?: previousStallVtemp
+            }
+            parts += "since the previous stall began: ${previousStallStartedAt?.let { "${stalledSince - it} ms" } ?: "n/a (first)"}"
+            previousStallStartedAt = stalledSince
+            parts += if (stallShutterSamples.isEmpty()) "shutter state when it began=${begin?.shutterRaw ?: "unknown"} (0 closed, 1 open; no fast polls)" else "shutter timeline [ms after the stall began: state] " + stallShutterSamples.joinToString(" ") { "+${it.first}:${it.second}" }
+            out += Event(LogLevel.INFO, "Frame-counter stall #$episodes ended: " + parts.joinToString("; ") + (resumedAt?.let { "; counter resumed at $it" } ?: ""))
         }
         stalledFrames = 0; stalledIdentical = 0; stalledLogged = false
     }
@@ -115,5 +157,9 @@ internal class ThermalMasterStatusTrace(private val nowMs: () -> Long, private v
         const val EARLY_CHANGES = 12
         const val PARKED_MS = 60_000L
         const val STALL_FRAMES = 5
+        /** The driver polls the shutter state faster once the counter has stood still this long. */
+        const val STALL_POLL_FRAMES = 3
+        /** A frame whose raw max-min is below this many counts counts as flat (a closed shutter shows an almost uniform image). */
+        const val FLAT_SPREAD = 64
     }
 }

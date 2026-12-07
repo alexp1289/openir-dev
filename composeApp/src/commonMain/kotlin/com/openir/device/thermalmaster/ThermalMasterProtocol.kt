@@ -120,6 +120,8 @@ object ThermalMasterProtocol {
     const val NUC_HOLD_MS = 500L
     /** Safety net: a hardware-driven hold never lasts longer than this, whatever the camera reports. */
     const val NUC_HOLD_TIMEOUT_MS = 2_000L
+    /** Shutter state is polled this often while the info-line counter stands still (diagnostics, read-only). */
+    const val STALL_SHUTTER_POLL_MS = 100L
     /** Shutter state is polled at most this often while a hold is active. */
     const val NUC_POLL_INTERVAL_MS = 40L
 

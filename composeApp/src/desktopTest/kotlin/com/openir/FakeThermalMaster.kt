@@ -41,6 +41,10 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     var frozenCounter = false
     /** Frame indexes during which the info-line counter stands still (as a P3 does around its automatic shutter cycle); afterwards it resumes without the skipped frames. */
     var counterStall: IntRange? = null
+    /** When non-zero, the raw scale steps by this many counts [gainStepLagFrames] frames after a gain command (a camera that recalibrates after switching gain). */
+    var gainStepRaw = 0
+    var gainStepLagFrames = 10
+    private var gainCommandFrame = -1
     /** FFC countdown written to the single info-line byte 42 (values above 255 are clamped). */
     var countdown: (frameIndex: Int) -> Int = { 0 }
     /** Read-only status answers: device mode byte, auto-FFC enable byte and the three auto-FFC parameter values (int32 LE). */
@@ -99,7 +103,7 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
     private fun type() = (u8(0) shl 8) or u8(1)
 
     private fun apply() {
-        if (type() == P.CMD_GAIN && u8(2) == P.PARAM_GAIN && !ignoreGainSet) gain = u8(4)
+        if (type() == P.CMD_GAIN && u8(2) == P.PARAM_GAIN && !ignoreGainSet) { gain = u8(4); gainCommandFrame = frameIndex }
         if (type() == P.CMD_SHUTTER && u8(2) == P.PARAM_SHUTTER) { shutterTriggers++; if (autoShutterCycle) shutterScript.addAll(listOf(0, 0, 1)) }
     }
 
@@ -130,7 +134,8 @@ class FakeThermalMaster(val profile: CameraDeviceProfile, val expectedRaw: (Int)
         val b = ByteArray(total)
         for (m in listOf(0, total - P.MARKER_SIZE)) { b[m + 1] = P.SYNC_START_EVEN.toByte(); for (k in 0..3) b[m + P.CNT1_OFFSET + k] = (frameIndex shr (8 * k)).toByte() }
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
-        for (i in 0 until w * h) { val v = expectedRaw(i); b[base + 2 * i] = v.toByte(); b[base + 2 * i + 1] = (v shr 8).toByte() }
+        val step = if (gainStepRaw != 0 && gainCommandFrame >= 0 && frameIndex >= gainCommandFrame + gainStepLagFrames) (if (gain == 0) -gainStepRaw else gainStepRaw) else 0
+        for (i in 0 until w * h) { val v = expectedRaw(i) + step; b[base + 2 * i] = v.toByte(); b[base + 2 * i + 1] = (v shr 8).toByte() }
         fun put16(offset: Int, v: Int) {
             if (counterBigEndian) { b[metaStart + offset] = (v shr 8).toByte(); b[metaStart + offset + 1] = v.toByte() }
             else { b[metaStart + offset] = v.toByte(); b[metaStart + offset + 1] = (v shr 8).toByte() }

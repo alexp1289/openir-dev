@@ -67,6 +67,10 @@ internal abstract class ThermalMasterBulkDriver(
     private var sceneProbeAt = -1L
     private var nucHeld = 0
     private var lastShutterRaw: Int? = null
+    private var lastMean: Int? = null
+    private var lastVtempRaw: Int? = null
+    private var lastStallPollAt = -1L
+    private val gainTransition = ThermalMasterGainTransition(clock)
 
     override val nucPhase: NucPhase get() = tracker.phase
 
@@ -206,7 +210,7 @@ internal abstract class ThermalMasterBulkDriver(
         info("Handshake 7/7: final gain read (start-stream confirmation)")
         runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it; gainConfirmed = true }
         dumpNextFrame = true
-        infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); sceneProbeAt = -1L; lastShutterRaw = null
+        infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); gainTransition.reset(); sceneProbeAt = -1L; lastShutterRaw = null; lastMean = null; lastVtempRaw = null; lastStallPollAt = -1L
         if (diagnosticsEnabled) {
             if (!features.readDeviceTemp) diag.onSkipped("Device temp 0x1010/0x91", "not polled: this camera answers it with command status 0x04 (rejected)")
             if (!features.readVtempKn) diag.onSkipped("VTEMP K/N 0x1010/0x94", "not read: this camera answers it with command status 0x04 (rejected)")
@@ -242,13 +246,16 @@ internal abstract class ThermalMasterBulkDriver(
             return null
         }
         var hardware: FrameHardwareStatus? = null
+        var facts: FrameFacts? = null
         if (infoLine != null) {
             hardware = infoLine.decode(frameBuf, metaStart)
+            facts = FrameScan.scan(frameBuf, P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h), w * h, le32(frameBuf, P.CNT1_OFFSET), (frameBuf[P.CNT3_OFFSET].toInt() and 0xFF) or ((frameBuf[P.CNT3_OFFSET + 1].toInt() and 0xFF) shl 8), lastShutterRaw, lastVtempRaw, tracker.phase == NucPhase.RUNNING)
             diag.onInfoLine(
                 frameBuf.copyOfRange(metaStart, minOf(metaStart + ThermalMasterDiagnostics.SLICE_BYTES, total - P.MARKER_SIZE)), infoLine.byteOrderLabel,
                 hardware?.let { "counter=${it.frameCounter} countdown=${it.ffcCountdown} sunProtect=${it.sunProtect} hardwareSunProtect=${it.hardwareSunProtect} phase=${it.nucPhase}" },
             )
-            for (e in statusTrace.observe(hardware, pixelFingerprint(), lastShutterRaw)) OpenIrLogger.log(e.level, TAG, e.message, meta())
+            for (e in statusTrace.observe(hardware, facts)) OpenIrLogger.log(e.level, TAG, e.message, meta())
+            pollShutterDuringStall()
             if (hardware != null && !infoLineLogged) { infoLineLogged = true; info("Frame info line validated against the frame counter; the camera's shutter state now drives the NUC hold") }
             // The partial data left in the pipe by the start-up flush is not a shutter event: only a resync after a delivered frame is.
             if (resynced && serial == 0L) return null
@@ -258,7 +265,10 @@ internal abstract class ThermalMasterBulkDriver(
         val raw = IntArray(w * h)
         val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
-        if (infoLine != null) { sampleExtrema(raw); probeScene(raw) }
+        if (infoLine != null) {
+            sampleExtrema(raw); probeScene(raw)
+            facts?.let { lastMean = it.mean; gainTransition.observe(it.mean, serial)?.let { m -> info(m) } }
+        }
         return ThermalFrame(profile, gain, raw, serial++, hardware)
     }
 
@@ -274,16 +284,25 @@ internal abstract class ThermalMasterBulkDriver(
         var lo = Int.MAX_VALUE; var hi = Int.MIN_VALUE; var sum = 0L; var above = 0
         for (v in raw) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v; if (v >= SCENE_PROBE_RAW) above++ }
         val pct = 100.0 * above / raw.size
-        OpenIrLogger.i(TAG, "Scene probe: gain=$gain raw min=$lo max=$hi mean=${sum / raw.size} atOrAbove$SCENE_PROBE_RAW=${"%.2f".format(pct)}% quiet=${inQuietWindow()} gainVerifyPending=$gainVerifyPending", meta())
+        val sorted = raw.copyOf().also { it.sort() }
+        val n = sorted.size
+        // Mean of the central 5x5 block: aim at one object to read its raw value without the noise of a single pixel.
+        var cs = 0L; var cn = 0
+        for (dy in -2..2) for (dx in -2..2) { val x = w / 2 + dx; val y = h / 2 + dy; if (x in 0 until w && y in 0 until h) { cs += raw[y * w + x]; cn++ } }
+        OpenIrLogger.i(TAG, "Scene probe: gain=$gain raw min=$lo p1=${sorted[n / 100]} p50=${sorted[n / 2]} p99=${sorted[n * 99 / 100]} max=$hi mean=${sum / n} centre5x5=${if (cn > 0) cs / cn else -1} atOrAbove$SCENE_PROBE_RAW=${"%.2f".format(pct)}% quiet=${inQuietWindow()} gainVerifyPending=$gainVerifyPending", meta())
     }
 
-    /** Cheap fingerprint of the frame's pixel words (every 7th word of the thermal matrix): equal fingerprints on consecutive frames mean repeated pixel data. */
-    private fun pixelFingerprint(): Int {
-        var hash = -0x7ee3623b // FNV offset basis
-        val base = P.MARKER_SIZE + 2 * P.thermalWordOffset(w, h)
-        var i = 0
-        while (i < w * h) { hash = (hash xor ((frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8))) * 16777619; i += 7 }
-        return hash
+    /** While the info-line counter stands still, polls the read-only shutter state every [P.STALL_SHUTTER_POLL_MS] ms and hands the answer to the stall report. */
+    private suspend fun pollShutterDuringStall() {
+        if (!features.stallShutterPolling || !statusTrace.stalling || tracker.phase == NucPhase.RUNNING || inQuietWindow()) return
+        val now = clock()
+        if (lastStallPollAt >= 0 && now - lastStallPollAt < P.STALL_SHUTTER_POLL_MS) return
+        lastStallPollAt = now
+        when (runCatching { readShutterState("stall poll") }.getOrNull()) {
+            ShutterState.CLOSED -> statusTrace.onShutterSample(P.SHUTTER_CLOSED)
+            ShutterState.OPEN -> statusTrace.onShutterSample(P.SHUTTER_OPEN)
+            else -> {}
+        }
     }
 
     /** Diagnostics only: raw matrix value at the info line's max / min pixel positions (little-endian fields at 141/143/145 and 147/149/151, enable byte 140). */
@@ -378,6 +397,7 @@ internal abstract class ThermalMasterBulkDriver(
             if (gainVerifyPending) verifyGainAfterQuietWindow()
             val temp = if (features.readDeviceTemp) telemetryField(0, "device temperature", P.readDeviceTemp(), 2)?.let { u16le(it) } else null
             val vtemp = telemetryField(1, "sensor VTEMP", P.readRealtime(P.REALTIME_SENSOR_VTEMP), 2)?.let { u16le(it) }
+            vtemp?.let { lastVtempRaw = it }
             val shutter = if (telemetryFailures[2] >= P.TELEMETRY_MAX_FAILURES) null else shutterOf(telemetryField(2, "shutter state", P.readShutterState(), 1), "telemetry poll")
             if (features.readVtempKn && !vtempKnRead) telemetryField(3, "VTEMP K/N", P.readVtempKn(), 12)?.let { vtempKnRead = true; if (diagnosticsEnabled) diag.onVtempKn(it) }
             if (features.statusReads && !statusReadsDone) readStatusOnce()
@@ -447,6 +467,7 @@ internal abstract class ThermalMasterBulkDriver(
     private suspend fun setGainQuiet(gain: GainMode) {
         quietUntil?.let { until -> val wait = until - clock(); if (wait > 0) { info("Previous gain change still settling; waiting $wait ms before the next command"); sleep(wait) } }
         sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
+        gainTransition.onCommand(gain.name, lastMean)
         this.gain = gain; gainConfirmed = true // the camera now streams in this gain: report it right away
         gainVerifyPending = true; quietSkips = 0
         quietUntil = clock() + features.gainQuietMs
@@ -459,6 +480,7 @@ internal abstract class ThermalMasterBulkDriver(
         var attempt = 0
         while (true) {
             sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
+            gainTransition.onCommand(gain.name, lastMean)
             val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
             if (reported == null) { this.gain = gain; gainConfirmed = false; info("Gain set to $gain (read-back unavailable)"); break }
             if (reported == gain) { this.gain = gain; gainConfirmed = true; info("Gain set to $gain (verified by read-back)"); break }

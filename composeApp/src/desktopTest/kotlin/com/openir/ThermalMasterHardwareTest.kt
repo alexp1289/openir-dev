@@ -1,5 +1,8 @@
 package com.openir
 
+import com.openir.device.thermalmaster.FrameFacts
+import com.openir.device.thermalmaster.FrameScan
+import com.openir.device.thermalmaster.ThermalMasterGainTransition
 import com.openir.device.thermalmaster.ThermalMasterStatusTrace
 import com.openir.device.CameraConnectionState
 import com.openir.device.CameraTelemetry
@@ -229,18 +232,82 @@ class ThermalMasterHardwareTest {
         var t = 0L
         val trace = ThermalMasterStatusTrace({ t }, heartbeatMs = 1_000)
         fun hw(counter: Int, countdown: Int, sun: Boolean = false) = com.openir.device.FrameHardwareStatus(frameCounter = counter, ffcCountdown = countdown, sunProtect = sun)
+        fun facts(spread: Int, hash: Int, cnt1: Int = 0, shutter: Int? = null, vtemp: Int? = null) = FrameFacts(hash, 15000, 15000 + spread, 15000 + spread / 2, cnt1, cnt1 * 40 % 2048, shutter, vtemp)
         assertTrue(trace.observe(hw(1, 30)).any { it.message.contains("first reading: 30") })
         t += 1000; val e = trace.observe(hw(2, 29, sun = true)).map { it.message }
         assertTrue(e.any { it.contains("30 -> 29") && it.contains("after 1000 ms") }, e.toString())
         assertTrue(e.any { it.contains("Sun-protect flag") && it.contains("SET") }, e.toString())
         assertTrue(e.any { it.contains("heartbeat") }, e.toString())
-        assertTrue(trace.observe(hw(3, 40)).any { it.message.contains("INCREASED") })
+        assertTrue(trace.observe(hw(3, 40), facts(500, 1, cnt1 = 10, shutter = 1, vtemp = 8600)).any { it.message.contains("INCREASED") })
         var stalled = false
-        repeat(6) { if (trace.observe(hw(3, 40), frameHash = 7, shutterRaw = 0).any { it.message.contains("standing still") }) stalled = true }
+        for (k in 0 until 6) {
+            t += 40
+            if (trace.observe(hw(3, 40), facts(if (k < 4) 30 else 500, hash = 7, cnt1 = 11 + k, vtemp = 8590)).any { it.message.contains("standing still") }) stalled = true
+            if (k == 2) { assertTrue(trace.stalling); trace.onShutterSample(0) }
+            if (k == 4) trace.onShutterSample(1)
+        }
         assertTrue(stalled, "a standing counter is reported once")
-        val end = trace.observe(hw(4, 40), frameHash = 8).map { it.message }
-        assertTrue(end.any { it.contains("stall #1 ended: 6 frames") && it.contains("identical to the previous frame in 5 of 6") && it.contains("shutter state when it began=0") }, end.toString())
+        val end = trace.observe(hw(4, 40), facts(500, 8, cnt1 = 17)).map { it.message }
+        val line = end.single { it.contains("stall #1 ended") }
+        assertTrue(line.contains("6 frames") && line.contains("identical to the previous frame in 5 of 6"), line)
+        assertTrue(line.contains("raw spread (max-min) 30..500, 4 frames flat"), line)
+        assertTrue(line.contains("marker cnt1 10 -> 16") && line.contains("advanced 6"), line)
+        assertTrue(line.contains("shutter timeline") && line.contains(":0") && line.contains(":1"), line)
+        assertTrue(line.contains("VTEMP raw=8590"), line)
+        assertTrue(line.contains("since the previous stall began: n/a (first)"), line)
         assertTrue(trace.observe(null).any { it.message.contains("lost validation") })
+    }
+
+    @Test fun frameScanReportsStatisticsAndFingerprint() {
+        val buf = ByteArray(2 * 700)
+        fun put(i: Int, v: Int) { buf[2 * i] = v.toByte(); buf[2 * i + 1] = (v shr 8).toByte() }
+        for (i in 0 until 700) put(i, 15000 + i)
+        val a = FrameScan.scan(buf, 0, 700, 5, 80, 1, 8600, false)
+        assertEquals(15000, a.min); assertEquals(15699, a.max); assertEquals(15349, a.mean); assertEquals(699, a.spread)
+        assertEquals(a.hash, FrameScan.scan(buf, 0, 700, 6, 120, 0, null, true).hash, "same pixels, same fingerprint")
+        put(7, 1); assertTrue(a.hash != FrameScan.scan(buf, 0, 700, 5, 80, 1, 8600, false).hash)
+    }
+
+    @Test fun gainTransitionReportsHowLongTheOldScaleLasted() {
+        var t = 0L
+        val w = ThermalMasterGainTransition({ t })
+        w.onCommand("HIGH", 15350)
+        var msg: String? = null
+        for (k in 1..30) { t += 40; val m = w.observe(if (k < 12) 15350 + k else 19200, 100L + k); if (m != null) { msg = m; break } }
+        assertNotNull(msg); assertTrue(msg.contains("stepped (mean 15350 -> 19200") && msg.contains("11 frames") && msg.contains("480 ms"), msg)
+        assertNull(w.observe(19200, 200), "reported once")
+        w.onCommand("LOW", 19200)
+        var none: String? = null
+        for (k in 1..300) { t += 40; w.observe(19200, 300L + k)?.let { none = it; return@let } ; if (none != null) break }
+        assertTrue(none!!.contains("no raw-scale step"), none)
+    }
+
+    @Test fun driverLogsTheGainTransitionStepAndHowManyFramesCarriedTheOldScale() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { gainStepRaw = 3500; gainStepLagFrames = 10 }; val d = driver(fake); d.open(); d.warmUp(20)
+        d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS
+        repeat(30) { d.step() }
+        val l = logs().firstOrNull { it.contains("Gain transition to LOW: raw scale stepped") }
+        assertNotNull(l, logs().filter { it.contains("transition") }.toString()); assertTrue(l.contains("-3500 counts"), l)
+    }
+
+    @Test fun stallShutterPollingFollowsAStallAndSkipsEverythingElse() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { counterStall = 60..90; autoShutterCycle = false; shutterScript.clear() }; val d = driver(fake); d.open()
+        repeat(55) { d.step() }
+        val before = fake.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size
+        fake.shutterScript.addAll(listOf(0, 0, 0, 1, 1, 1, 1, 1))
+        repeat(60) { d.step() }
+        val polls = fake.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size - before
+        assertTrue(polls in 2..40, "polled during the stall only (100 ms cadence at 40 ms per frame), got $polls")
+        val line = logs().first { it.contains("stall #1 ended") }
+        assertTrue(line.contains("shutter timeline"), line)
+    }
+
+    @Test fun noStallPollingWithoutAStallOrOutsideTheFeature() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); repeat(80) { d.step() }
+        assertEquals(0, fake.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size, "no shutter poll without a stall or a hold")
+        val off = FakeThermalMaster(p3).apply { counterStall = 20..50 }
+        val d2 = ThermalMasterP3Driver(off, { now }, { }, com.openir.device.thermalmaster.ThermalMasterFeatures(statusPolling = true, telemetry = true, hardwareNuc = true, stallShutterPolling = false)); d2.open(); repeat(80) { d2.step() }
+        assertEquals(0, off.commandsOf(P.CMD_FFC, P.PARAM_SHUTTER_STATE).size)
     }
 
     @Test fun diagnosticsLogGainReadBacksStatusReadsAndSceneProbe() = runBlocking {
@@ -249,7 +316,7 @@ class ThermalMasterHardwareTest {
         assertTrue(l.any { it.contains("Gain read-back (at connect): LOW (raw 0)") || it.contains("Gain read-back (at connect): camera reports LOW") }, l.toString())
         assertTrue(l.any { it.contains("Status read auto-FFC parameter 2") && it.contains("int32 LE=300") }, l.toString())
         assertTrue(l.any { it.contains("Telemetry poll #1") && it.contains("deviceTemp not polled") && it.contains("VTEMP raw=3100") }, l.toString())
-        assertTrue(l.any { it.contains("Scene probe: gain=") }, l.toString())
+        assertTrue(l.any { it.contains("Scene probe: gain=") && it.contains("p50=") && it.contains("centre5x5=") }, l.toString())
         assertTrue(l.any { it.contains("FFC countdown first reading") }, l.toString())
     }
 
