@@ -352,9 +352,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         for (v in r) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v }
         return "scene raw min=$lo mean=${sum / r.size} max=$hi"
     }
+    /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 30 s countdown); null when idle / not logging. */
+    var gainSwitchAtMs by mutableStateOf<Long?>(null); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
-        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0 }
+        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSwitchAtMs = null }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
@@ -362,6 +364,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val f = frame
         subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = false
+        gainSwitchAtMs = null
         OpenIrLogger.endCapture()
     }
 
@@ -582,7 +585,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         return com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, c)
     }
 
-    fun setGain(high: Boolean) { settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) } }
+    fun setGain(high: Boolean) {
+        // Only an actual HIGH <-> LOW toggle on a gain-switching camera while a log is recording (re)starts the countdown.
+        if (OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) gainSwitchAtMs = OpenIrLogger.clock()
+        settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
+    }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
     fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }

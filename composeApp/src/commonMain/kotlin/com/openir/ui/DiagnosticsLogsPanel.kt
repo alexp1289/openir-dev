@@ -21,7 +21,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +42,9 @@ import com.openir.diag.ReportCategory
 import com.openir.diag.SaveOutcome
 import com.openir.diag.buildSessionHeader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.datetime.Clock
 
-private val RecRed = Color(0xFFC62828)
 private val StartGreen = Color(0xFF2E7D32)
 private val EndRed = Color(0xFFC62828)
 
@@ -70,8 +66,6 @@ internal fun captureHeader(state: OpenIrState): List<String> {
     )
 }
 
-private fun fmtElapsed(ms: Long): String { val s = (ms / 1000).coerceAtLeast(0); return "${(s / 60).toString().padStart(2, '0')}:${(s % 60).toString().padStart(2, '0')}" }
-
 /** Debug Logs content: Capture a Log (reproducible), Save Background Log (one-off) and the Saved Logs list. */
 @Composable
 fun DiagnosticsLogsPanel(state: OpenIrState) {
@@ -79,12 +73,9 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     val cap by OpenIrLogger.captureState.collectAsState()
     val pending by OpenIrLogger.pendingCapture.collectAsState()
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
-    var now by remember { mutableStateOf(Clock.System.now().toEpochMilliseconds()) }
     var description by remember { mutableStateOf("") }
     var backgroundDescription by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
-
-    LaunchedEffect(cap.active) { while (cap.active) { now = Clock.System.now().toEpochMilliseconds(); delay(1000) } }
 
     if (store == null) {
         Text("Diagnostic logs are not available on this platform.", fontSize = 13.sp, color = sub)
@@ -104,7 +95,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
                 }
                 Button({
                     description = ""
-                    if (state.startLogCapture(captureHeader(state))) state.toast = "Recording log"
+                    if (state.startLogCapture(captureHeader(state))) { state.toast = "Recording log"; state.screen = Screen.LIVE } // straight to the live feed + Diagnostic HUD
                 }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StartGreen, contentColor = Color.White)) { Text("Start Log", color = Color.White, fontWeight = FontWeight.Bold) }
             } else {
@@ -112,10 +103,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
                 Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button({ state.endLogCapture() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = EndRed, contentColor = Color.White)) { Text("End Log", color = Color.White, fontWeight = FontWeight.Bold) }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(fmtElapsed(now - cap.startedAtMs), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = RecRed)
-                        Text("${cap.eventCount} events", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub)
-                    }
+                    Text("${cap.eventCount} events", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub) // elapsed timer lives on the Diagnostic HUD
                 }
             }
         }

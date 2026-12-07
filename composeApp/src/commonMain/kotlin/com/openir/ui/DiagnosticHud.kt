@@ -47,6 +47,16 @@ internal fun diagnosticHudActions(subjectActive: Boolean, subjectNumber: Int, ga
     DiagnosticHudAction("stop", "Stop & Export Log", false, true),
 )
 
+/** Seconds a log taker should wait after a gain switch before switching again / moving to the next subject. */
+internal const val GAIN_SETTLE_SECONDS = 30
+
+/** Whole seconds left (30 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
+internal fun gainCountdownSeconds(switchedAtMs: Long?, nowMs: Long): Int? {
+    if (switchedAtMs == null) return null
+    val remainingMs = GAIN_SETTLE_SECONDS * 1000L - (nowMs - switchedAtMs).coerceAtLeast(0)
+    return if (remainingMs <= 0) 0 else ((remainingMs + 999) / 1000).toInt()
+}
+
 /**
  * Minimal HUD shown ONLY while a manual diagnostic log capture is recording. Read-only/safe: Subject marks only write log entries;
  * NUC and gain use the same capability-gated camera commands as the regular HUD; Stop ends the capture and opens the Save Log dialog.
@@ -56,7 +66,7 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
     val status by state.camera.status.collectAsState()
     val capture by OpenIrLogger.captureState.collectAsState()
     var now by remember { mutableStateOf(OpenIrLogger.clock()) }
-    LaunchedEffect(capture.active) { while (capture.active) { now = OpenIrLogger.clock(); delay(500) } }
+    LaunchedEffect(capture.active) { while (capture.active) { now = OpenIrLogger.clock(); delay(250) } }
     val caps = status.profile?.capabilities
     val actions = diagnosticHudActions(state.subjectActive, state.subjectNumber, state.settings.gainHigh, caps?.manualShutter == true, caps?.gainSwitching == true)
     val red = Color(0xFFE53935)
@@ -71,6 +81,10 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                     Text("LOGGING · ${formatElapsed((now - capture.startedAtMs).coerceAtLeast(0))}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = red, maxLines = 1)
                 }
                 (status as? CameraStatus.Live)?.let { Text(it.profile.displayName, fontSize = 12.sp, maxLines = 1) }
+                gainCountdownSeconds(state.gainSwitchAtMs, now)?.let { left ->
+                    Text(if (left > 0) "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · ${left}s" else "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · 0s ✓", fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        color = if (left > 0) androidx.compose.material3.MaterialTheme.colorScheme.tertiary else green, maxLines = 1)
+                }
                 if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.secondary)
             }
         }
