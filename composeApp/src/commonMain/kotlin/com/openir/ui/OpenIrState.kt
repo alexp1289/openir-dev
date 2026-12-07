@@ -334,6 +334,29 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     /** Toggles live CSV temperature logging (Log CSV button). */
+    /** Logging-only subject brackets for a manual log capture (never touches the camera). */
+    private val subjectMarker = com.openir.diag.SubjectMarker()
+    /** True while the HUD Start / End Subject control shows its "End" state. */
+    var subjectActive by mutableStateOf(false); private set
+    var subjectNumber by mutableStateOf(0); private set
+    fun tapSubject() {
+        val f = frame
+        subjectMarker.tap(f?.serial, f?.gain?.name)
+        subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
+    }
+    fun startLogCapture(header: List<String>): Boolean {
+        val ok = OpenIrLogger.startCapture(header)
+        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0 }
+        return ok
+    }
+    /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
+    fun endLogCapture() {
+        val f = frame
+        subjectMarker.close(f?.serial, f?.gain?.name)
+        subjectActive = false
+        OpenIrLogger.endCapture()
+    }
+
     fun toggleCsvLog() { if (csvLogging) stopCsvLog("stopped") else startCsvLog() }
 
     fun startCsvLog() {

@@ -56,6 +56,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
     private val notes = ArrayList<String>()
     private var vtempKn: ByteArray? = null
     private var statusReads: List<String>? = null
+    private val skipped = LinkedHashMap<String, String>()
 
     /** The 12-byte VTEMP calibration answer (0x1010/0x94), kept raw; decoded when the block is rendered. */
     /** Device mode / auto-FFC reads (read-only, once per session). Parameter answers stay raw: their unit is not confirmed. */
@@ -68,6 +69,8 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             "Auto-FFC ${names[i]} 0x1002/0x82 idx $i (raw, unit unconfirmed): " + (p?.joinToString(" ") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') } ?: "(rejected / unreadable)")
         }
     }
+
+    fun onSkipped(what: String, why: String) = lock.withLock { skipped[what] = why }
 
     fun onVtempKn(raw: ByteArray) = lock.withLock { vtempKn = raw.copyOf() }
 
@@ -188,7 +191,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
         if (t == null) out += "(no telemetry poll completed yet)"
         else {
             out += "Last poll at +${fmtMs(t.at)} ($telemetryReads polls this session)"
-            out += "Device temp 0x1010/0x91: " + (t.deviceRaw?.let { "raw u16=$it (0x${hex16(it)}) -> ${scaledDeviceTemp(it)}" } ?: "(rejected / unreadable)")
+            out += "Device temp 0x1010/0x91: " + (skipped["Device temp 0x1010/0x91"]?.let { "($it)" } ?: t.deviceRaw?.let { "raw u16=$it (0x${hex16(it)}) -> ${scaledDeviceTemp(it)}" } ?: "(rejected / unreadable)")
             out += "VTEMP 0x010F/0x86 type 0: " + (t.vtempRaw?.let { "raw u16=$it s16=${s16(it)} (0x${hex16(it)})" } ?: "(rejected / unreadable)")
             out += "FPC temp: not read. The vendor library has no FPC read (it logs \"currently unsupported\" for type 1), and a P3 answers a type-1 request with the VTEMP value."
         }
@@ -196,7 +199,7 @@ internal class ThermalMasterDiagnostics(private val clockMs: () -> Long) {
             fun i32(o: Int) = (k[o].toInt() and 0xFF) or ((k[o + 1].toInt() and 0xFF) shl 8) or ((k[o + 2].toInt() and 0xFF) shl 16) or ((k[o + 3].toInt() and 0xFF) shl 24)
             fun sc(v: Int) = v / ThermalMasterProtocol.VTEMP_KN_SCALE
             "VTEMP K/N 0x1010/0x94 (3 x int32 / ${ThermalMasterProtocol.VTEMP_KN_SCALE.toInt()}): K=${sc(i32(0))} N=${sc(i32(4))} third=${sc(i32(8))} (raw ${hex(k, 12)})"
-        } ?: "VTEMP K/N 0x1010/0x94: (not read)"
+        } ?: ("VTEMP K/N 0x1010/0x94: " + (skipped["VTEMP K/N 0x1010/0x94"]?.let { "($it)" } ?: "(not read)"))
         out += statusReads ?: listOf("Device mode / auto-FFC reads: (not read)")
         out += "VTEMP has no known degC / mV formula: the vendor app passes the raw count unchanged to its temperature library, so none is shown here."
         for (n in notes) out += "NOTE $n"

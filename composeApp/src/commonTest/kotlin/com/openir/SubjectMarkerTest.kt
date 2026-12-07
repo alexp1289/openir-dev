@@ -1,0 +1,68 @@
+package com.openir
+
+import com.openir.diag.LogMeta
+import com.openir.diag.OpenIrLogger
+import com.openir.diag.SubjectMarker
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class SubjectMarkerTest {
+    private var now = 1_000_000L
+    @BeforeTest fun reset() { OpenIrLogger.resetForTest(); now = 1_000_000L; OpenIrLogger.clock = { now } }
+    private fun marker() = SubjectMarker({ now })
+    private fun lines() = OpenIrLogger.snapshot().filter { it.tag == "Subject" }
+
+    @Test fun startThenEndLogsNumberedBracketsWithSerialGainAndElapsed() {
+        val m = marker()
+        assertTrue(m.tap(10, "HIGH")); now += 5_000
+        assertTrue(m.tap(135, "LOW"))
+        val l = lines()
+        assertEquals(2, l.size)
+        assertTrue(l[0].message.startsWith("Subject #1 START at "), l[0].message)
+        assertEquals("10", l[0].meta[LogMeta.FRAME_SERIAL]); assertEquals("HIGH", l[0].meta[LogMeta.GAIN_MODE])
+        assertEquals("Subject #1 END elapsed=5000 ms autoClosed=false", l[1].message)
+        assertEquals("135", l[1].meta[LogMeta.FRAME_SERIAL]); assertEquals("LOW", l[1].meta[LogMeta.GAIN_MODE])
+        assertFalse(m.active)
+        now += 1_000; m.tap(200, "LOW")
+        assertTrue(lines().last().message.startsWith("Subject #2 START"))
+    }
+
+    @Test fun doubleTapsWithin400msAreIgnored() {
+        val m = marker()
+        assertTrue(m.tap(1, "HIGH")); now += 399
+        assertFalse(m.tap(2, "HIGH"), "debounced")
+        assertTrue(m.active); assertEquals(1, lines().size)
+        now += 1
+        assertTrue(m.tap(3, "HIGH")); assertFalse(m.active)
+    }
+
+    @Test fun startingWhileOpenAutoClosesThePreviousSubject() {
+        val m = marker()
+        m.start(1, "HIGH"); now += 2_000
+        m.start(80, "LOW")
+        val msgs = lines().map { it.message }
+        assertEquals(3, msgs.size)
+        assertEquals("Subject #1 END elapsed=2000 ms autoClosed=true", msgs[1])
+        assertTrue(msgs[2].startsWith("Subject #2 START"))
+        assertTrue(m.active); assertEquals(2, m.number)
+    }
+
+    @Test fun closeAtCaptureEndAutoClosesAndResetRestartsNumbering() {
+        val m = marker(); m.start(1, null); now += 700
+        m.close(9, "HIGH")
+        assertTrue(lines().last().message.endsWith("autoClosed=true")); assertFalse(m.active)
+        m.close(9, "HIGH"); assertEquals(2, lines().size, "nothing open: no-op")
+        m.reset(); now += 1000; m.tap(1, "HIGH")
+        assertTrue(lines().last().message.startsWith("Subject #1 START"))
+    }
+
+    @Test fun markersAreRecordedInsideAManualCapture() {
+        OpenIrLogger.startCapture(emptyList())
+        val m = marker(); m.start(5, "HIGH"); now += 100; m.close(6, "HIGH")
+        val frozen = OpenIrLogger.endCapture()!!
+        assertEquals(2, frozen.entries.count { it.tag == "Subject" })
+    }
+}

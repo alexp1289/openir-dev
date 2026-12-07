@@ -104,13 +104,13 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
                 }
                 Button({
                     description = ""
-                    if (OpenIrLogger.startCapture(captureHeader(state))) state.toast = "Recording log"
+                    if (state.startLogCapture(captureHeader(state))) state.toast = "Recording log"
                 }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StartGreen, contentColor = Color.White)) { Text("Start Log", color = Color.White, fontWeight = FontWeight.Bold) }
             } else {
                 Text("Recording continues if the app is paused (for example by the Android USB permission dialog) or while you switch screens. Tap End Log when done.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
                 Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ OpenIrLogger.endCapture() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
+                    Button({ state.endLogCapture() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = EndRed, contentColor = Color.White)) { Text("End Log", color = Color.White, fontWeight = FontWeight.Bold) }
                     Column(horizontalAlignment = Alignment.End) {
                         Text(fmtElapsed(now - cap.startedAtMs), fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = RecRed)
