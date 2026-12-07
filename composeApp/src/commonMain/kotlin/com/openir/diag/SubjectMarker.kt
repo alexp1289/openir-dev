@@ -30,7 +30,7 @@ class SubjectMarker(private val nowMs: () -> Long = { OpenIrLogger.clock() }, pr
     private fun start(now: Long, frameSerial: Long?, gainMode: String?, tag: String) {
         if (active) end(now, frameSerial, gainMode, tag, autoClosed = true)
         number++; active = true; startedAt = now
-        OpenIrLogger.i(tag, "Subject #$number START at ${Instants.iso(now)}", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
+        OpenIrLogger.i(tag, "Subject #$number START at ${Instants.iso(now)} (UTC)", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
     }
 
     /** Ends the open subject (no-op when none). Used when the capture stops or the camera goes away. */

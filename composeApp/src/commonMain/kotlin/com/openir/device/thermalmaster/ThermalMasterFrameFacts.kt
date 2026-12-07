@@ -37,30 +37,42 @@ internal object FrameScan {
  * and milliseconds passed before the frame mean jumped by more than [stepCounts], or that no jump was seen within [windowMs].
  * Pure logic with an injected clock; it never talks to the camera.
  */
-internal class ThermalMasterGainTransition(private val nowMs: () -> Long, private val stepCounts: Int = STEP_COUNTS, private val windowMs: Long = WINDOW_MS) {
+internal class ThermalMasterGainTransition(private val nowMs: () -> Long, private val stepCounts: Int = STEP_COUNTS, private val windowMs: Long = WINDOW_MS, private val frozenFrames: Int = FROZEN_FRAMES) {
     private var active = false
     private var target = ""
     private var startedAt = 0L
     private var baseline: Int? = null
     private var frames = 0
+    private var lastHash: Int? = null
+    private var identical = 0
 
     /** [baselineMean] = mean raw of the last frame delivered before the command (null when none was seen yet). */
     fun onCommand(targetGain: String, baselineMean: Int?) {
-        active = true; target = targetGain; startedAt = nowMs(); baseline = baselineMean; frames = 0
+        active = true; target = targetGain; startedAt = nowMs(); baseline = baselineMean; frames = 0; lastHash = null; identical = 0
     }
 
     val running: Boolean get() = active
 
-    fun reset() { active = false; baseline = null; frames = 0 }
+    fun reset() { active = false; baseline = null; frames = 0; lastHash = null; identical = 0 }
 
     /** Feed every delivered frame's mean; returns a message once when the scale step (or the end of the window) is seen. */
-    fun observe(mean: Int, serial: Long): String? {
+    fun observe(mean: Int, serial: Long, hash: Int? = null): String? {
         if (!active) return null
         val elapsed = nowMs() - startedAt
+        // The camera repeats one frame (its old scale) while it recalibrates; the first different frame after such a freeze is the new scale.
+        var unfroze = false
+        if (hash != null) {
+            val same = lastHash == hash; lastHash = hash
+            if (same) identical++ else { unfroze = identical >= frozenFrames; if (!unfroze) identical = 0 }
+        }
         val base = baseline ?: run { baseline = mean; return null }
         if (kotlin.math.abs(mean - base) > stepCounts) {
             active = false
-            return "Gain transition to $target: raw scale stepped (mean $base -> $mean, ${mean - base} counts) $frames frames / $elapsed ms after the command; those $frames frames were labelled $target but carried the previous scale (frame serial $serial)"
+            return "Gain transition to $target: raw scale stepped (mean $base -> $mean, ${mean - base} counts) $frames frames / $elapsed ms after the command; those $frames frames carried the previous scale and kept the previous gain label${if (identical > 0) " (one frame repeated $identical times)" else ""} (frame serial $serial)"
+        }
+        if (unfroze) {
+            active = false
+            return "Gain transition to $target: the camera repeated one frame $identical times ($elapsed ms after the command) and then delivered the new scale (mean $base -> $mean, frame serial $serial); the repeated frames carried the previous scale and kept the previous gain label"
         }
         frames++
         if (elapsed > windowMs) {
@@ -72,6 +84,8 @@ internal class ThermalMasterGainTransition(private val nowMs: () -> Long, privat
 
     companion object {
         const val STEP_COUNTS = 1000
-        const val WINDOW_MS = 10_000L
+        /** Longest time frames keep the previous gain label; the camera's recalibration freeze lasts about 1.9 s. */
+        const val WINDOW_MS = 4_000L
+        const val FROZEN_FRAMES = 10
     }
 }

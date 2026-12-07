@@ -71,6 +71,8 @@ internal abstract class ThermalMasterBulkDriver(
     private var lastVtempRaw: Int? = null
     private var lastStallPollAt = -1L
     private val gainTransition = ThermalMasterGainTransition(clock)
+    /** Gain the camera streamed before the latest gain command; frames carry it until the new raw scale arrives. */
+    private var gainBeforeSwitch: GainMode? = null
 
     override val nucPhase: NucPhase get() = tracker.phase
 
@@ -210,7 +212,7 @@ internal abstract class ThermalMasterBulkDriver(
         info("Handshake 7/7: final gain read (start-stream confirmation)")
         runCatching { readGain("handshake step 7") }.getOrNull()?.let { if (it != gain) info("Gain changed during start-up: $gain -> $it"); gain = it; gainConfirmed = true }
         dumpNextFrame = true
-        infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); gainTransition.reset(); sceneProbeAt = -1L; lastShutterRaw = null; lastMean = null; lastVtempRaw = null; lastStallPollAt = -1L
+        infoLine?.reset(); tracker.reset(); infoLineLogged = false; statusTrace.reset(); gainTransition.reset(); gainBeforeSwitch = null; sceneProbeAt = -1L; lastShutterRaw = null; lastMean = null; lastVtempRaw = null; lastStallPollAt = -1L
         if (diagnosticsEnabled) {
             if (!features.readDeviceTemp) diag.onSkipped("Device temp 0x1010/0x91", "not polled: this camera answers it with command status 0x04 (rejected)")
             if (!features.readVtempKn) diag.onSkipped("VTEMP K/N 0x1010/0x94", "not read: this camera answers it with command status 0x04 (rejected)")
@@ -267,9 +269,11 @@ internal abstract class ThermalMasterBulkDriver(
         for (i in raw.indices) raw[i] = (frameBuf[base + 2 * i].toInt() and 0xFF) or ((frameBuf[base + 2 * i + 1].toInt() and 0xFF) shl 8)
         if (infoLine != null) {
             sampleExtrema(raw); probeScene(raw)
-            facts?.let { lastMean = it.mean; gainTransition.observe(it.mean, serial)?.let { m -> info(m) } }
+            facts?.let { lastMean = it.mean; gainTransition.observe(it.mean, serial, it.hash)?.let { m -> info(m) } }
         }
-        return ThermalFrame(profile, gain, raw, serial++, hardware)
+        // While the camera still repeats / streams the previous scale after a gain command, the frame keeps the previous gain label: its counts are only valid for that gain.
+        val label = if (gainTransition.running) gainBeforeSwitch ?: gain else gain
+        return ThermalFrame(profile, label, raw, serial++, hardware)
     }
 
     /**
@@ -467,7 +471,7 @@ internal abstract class ThermalMasterBulkDriver(
     private suspend fun setGainQuiet(gain: GainMode) {
         quietUntil?.let { until -> val wait = until - clock(); if (wait > 0) { info("Previous gain change still settling; waiting $wait ms before the next command"); sleep(wait) } }
         sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
-        gainTransition.onCommand(gain.name, lastMean)
+        if (gain != this.gain) { gainBeforeSwitch = this.gain; gainTransition.onCommand(gain.name, lastMean) }
         this.gain = gain; gainConfirmed = true // the camera now streams in this gain: report it right away
         gainVerifyPending = true; quietSkips = 0
         quietUntil = clock() + features.gainQuietMs
@@ -480,7 +484,7 @@ internal abstract class ThermalMasterBulkDriver(
         var attempt = 0
         while (true) {
             sendLocked(P.setGain(gain == GainMode.HIGH)) // status is advisory; a transport failure still throws
-            gainTransition.onCommand(gain.name, lastMean)
+            gainBeforeSwitch = null; gainTransition.onCommand(gain.name, lastMean) // cameras that answer at once: frames carry the new label immediately (measured only)
             val reported = runCatching { readGainLocked("verify after set $gain") { readLocked(P.readGain(), 1) } }.getOrNull()
             if (reported == null) { this.gain = gain; gainConfirmed = false; info("Gain set to $gain (read-back unavailable)"); break }
             if (reported == gain) { this.gain = gain; gainConfirmed = true; info("Gain set to $gain (verified by read-back)"); break }
