@@ -30,6 +30,11 @@ internal class ThermalMasterNucTracker(
     private var closedSeen = false
     private var shutterKnown = false
     private var shutterOpen = false
+    private var polls = 0
+    /** True when the shutter was read closed at least once during the current / last hold. */
+    val sawClosed: Boolean get() = closedSeen
+    /** Shutter-state polls taken during the current / last hold. */
+    val pollCount: Int get() = polls
     private var previousCountdown: Int? = null
 
     /** Called from any thread when the user triggers a shutter cycle. */
@@ -57,7 +62,7 @@ internal class ThermalMasterNucTracker(
 
     /** Result of a shutter-state poll; null when the read failed or the camera answered "unknown". */
     fun onShutterState(state: ShutterState?) {
-        lastPollAt = nowMs()
+        lastPollAt = nowMs(); polls++
         when (state) {
             ShutterState.CLOSED -> { shutterKnown = true; shutterOpen = false; closedSeen = true }
             ShutterState.OPEN -> { shutterKnown = true; shutterOpen = true }
@@ -82,6 +87,6 @@ internal class ThermalMasterNucTracker(
 
     private fun begin(reason: String) {
         userRequested = false; previousCountdown = null; phase = NucPhase.RUNNING; startedAt = nowMs(); lastPollAt = null
-        discarded = 0; closedSeen = false; shutterKnown = false; shutterOpen = false; lastReason = reason
+        discarded = 0; closedSeen = false; shutterKnown = false; shutterOpen = false; polls = 0; lastReason = reason
     }
 }

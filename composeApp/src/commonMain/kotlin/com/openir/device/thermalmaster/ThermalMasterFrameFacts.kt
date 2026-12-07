@@ -86,6 +86,7 @@ internal class ThermalMasterGainTransition(private val nowMs: () -> Long, privat
         const val STEP_COUNTS = 1000
         /** Longest time frames keep the previous gain label; the camera's recalibration freeze lasts about 1.9 s. */
         const val WINDOW_MS = 4_000L
-        const val FROZEN_FRAMES = 10
+        /** An automatic shutter cycle repeats one frame for at most ~19 frames; the gain recalibration freeze lasts ~44. Below this a repeat run is not taken for the end of a gain freeze. */
+        const val FROZEN_FRAMES = 30
     }
 }

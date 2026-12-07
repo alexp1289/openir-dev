@@ -303,6 +303,29 @@ class ThermalMasterHardwareTest {
         assertEquals(GainMode.LOW, d.reportedGain, "the driver itself already reports the requested gain")
     }
 
+    @Test fun anAutomaticShutterRepeatDoesNotEndAGainFreezeEarly() {
+        var t = 0L
+        val w = ThermalMasterGainTransition({ t })
+        w.onCommand("LOW", 15000)
+        // a 19-frame repeat (an automatic shutter cycle) followed by a different frame with the same scale must not settle the transition
+        var msg: String? = null
+        for (k in 1..19) { t += 40; msg = msg ?: w.observe(15000, k.toLong(), hash = 7) }
+        t += 40; msg = msg ?: w.observe(15001, 20, hash = 8)
+        assertNull(msg); assertTrue(w.running)
+        // the 44-frame gain freeze followed by the new scale does
+        w.onCommand("HIGH", 15000)
+        for (k in 1..44) { t += 40; assertNull(w.observe(15000, 100L + k, hash = 9)) }
+        t += 40; assertNotNull(w.observe(15001, 200, hash = 10)); assertFalse(w.running)
+    }
+
+    @Test fun nucHoldLogsWhetherTheShutterWasEverSeenClosed() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp(20)
+        d.triggerShutter(); repeat(30) { d.step() }
+        val start = logs().first { it.startsWith("NUC hold started") }
+        assertTrue(start.contains("last control transfer") && start.contains("counter stall running="), start)
+        assertTrue(logs().first { it.startsWith("NUC hold ended") }.contains("shutter seen closed="), logs().toString())
+    }
+
     @Test fun aSceneWithoutAnyScaleStepFallsBackToTheNewLabelAfterTheWindow() = runBlocking {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp(20)
         d.setGain(GainMode.LOW)
