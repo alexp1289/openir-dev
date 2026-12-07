@@ -284,10 +284,56 @@ class ThermalMasterHardwareTest {
 
     @Test fun driverLogsTheGainTransitionStepAndHowManyFramesCarriedTheOldScale() = runBlocking {
         val fake = FakeThermalMaster(p3).apply { gainStepRaw = 3500; gainStepLagFrames = 10 }; val d = driver(fake); d.open(); d.warmUp(20)
-        d.setGain(GainMode.LOW); now += P.GAIN_QUIET_MS
+        d.setGain(GainMode.LOW)
         repeat(30) { d.step() }
         val l = logs().firstOrNull { it.contains("Gain transition to LOW: raw scale stepped") }
         assertNotNull(l, logs().filter { it.contains("transition") }.toString()); assertTrue(l.contains("-3500 counts"), l)
+    }
+
+    @Test fun framesKeepThePreviousGainLabelUntilTheNewScaleArrives() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { gainStepRaw = 3500; gainStepLagFrames = 20 }; val d = driver(fake); d.open(); d.warmUp(20)
+        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain)
+        d.setGain(GainMode.LOW)
+        val labels = ArrayList<GainMode>()
+        repeat(40) { d.step()?.let { labels.add(it.gain) } }
+        val firstLow = labels.indexOf(GainMode.LOW)
+        assertTrue(firstLow in 10..30, "the new label appears with the new raw scale, not at the command: $firstLow of ${labels.size}")
+        assertTrue(labels.take(firstLow).all { it == GainMode.HIGH }, "repeated old-scale frames keep the old label")
+        assertTrue(labels.drop(firstLow).all { it == GainMode.LOW })
+        assertEquals(GainMode.LOW, d.reportedGain, "the driver itself already reports the requested gain")
+    }
+
+    @Test fun anAutomaticShutterRepeatDoesNotEndAGainFreezeEarly() {
+        var t = 0L
+        val w = ThermalMasterGainTransition({ t })
+        w.onCommand("LOW", 15000)
+        // a 19-frame repeat (an automatic shutter cycle) followed by a different frame with the same scale must not settle the transition
+        var msg: String? = null
+        for (k in 1..19) { t += 40; msg = msg ?: w.observe(15000, k.toLong(), hash = 7) }
+        t += 40; msg = msg ?: w.observe(15001, 20, hash = 8)
+        assertNull(msg); assertTrue(w.running)
+        // the 44-frame gain freeze followed by the new scale does
+        w.onCommand("HIGH", 15000)
+        for (k in 1..44) { t += 40; assertNull(w.observe(15000, 100L + k, hash = 9)) }
+        t += 40; assertNotNull(w.observe(15001, 200, hash = 10)); assertFalse(w.running)
+    }
+
+    @Test fun nucHoldLogsWhetherTheShutterWasEverSeenClosed() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp(20)
+        d.triggerShutter(); repeat(30) { d.step() }
+        val start = logs().first { it.startsWith("NUC hold started") }
+        assertTrue(start.contains("last control transfer") && start.contains("counter stall running=") && start.contains("last stall ended") && start.contains("latest resync packet"), start)
+        assertTrue(logs().first { it.startsWith("NUC hold ended") }.contains("shutter seen closed="), logs().toString())
+    }
+
+    @Test fun aSceneWithoutAnyScaleStepFallsBackToTheNewLabelAfterTheWindow() = runBlocking {
+        val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.warmUp(20)
+        d.setGain(GainMode.LOW)
+        repeat(30) { d.step() }
+        assertEquals(GainMode.HIGH, d.stepUntilFrame().gain, "still inside the 4 s window")
+        now += 4_200
+        assertEquals(GainMode.LOW, d.stepUntilFrame(20).gain)
+        assertTrue(logs().any { it.contains("no raw-scale step") })
     }
 
     @Test fun stallShutterPollingFollowsAStallAndSkipsEverythingElse() = runBlocking {
@@ -372,12 +418,24 @@ class ThermalMasterHardwareTest {
         assertEquals(1, first.size); assertTrue(first[0].contains("outside the declared LOW range"), first.toString())
         for (t in 1..100) assertTrue(w.observe("LOW", 0.0..550.0, -17.0, 9.0, t * 2_000L).size <= 1)
         val inside = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 201_000)
-        assertTrue(inside.single().contains("episode ended") && inside.single().contains("-18..10"), inside.toString())
-        assertTrue(w.observe("LOW", 0.0..550.0, 8.0, 30.0, 202_000).isEmpty())
+        assertTrue(inside.isEmpty(), "still settling")
+        val ended = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 203_100)
+        assertTrue(ended.single().contains("episode ended") && ended.single().contains("-18..10") && ended.single().contains(" s, extremes"), ended.toString())
+        assertTrue(w.observe("LOW", 0.0..550.0, 8.0, 30.0, 204_000).isEmpty())
         // a gain change closes the running episode
         w.observe("HIGH", -20.0..150.0, -41.0, -25.0, 300_000)
         val changed = w.observe("LOW", 0.0..550.0, 8.0, 30.0, 301_000)
         assertTrue(changed.single().contains("gain changed"), changed.toString())
+    }
+
+    @Test fun rangeWatchMergesEdgeFlickerIntoOneEpisode() {
+        val w = com.openir.device.RangeWatch(slackC = 0.0, summaryMs = 60_000)
+        var lines = 0; var t = 0L
+        repeat(200) { k -> t += 40; lines += w.observe("HIGH", -20.0..150.0, if (k % 3 == 0) -25.0 else -15.0, 5.0, t).size }
+        assertEquals(1, lines, "one start line, no flapping end/start pairs")
+        t += 1_000
+        assertTrue(w.observe("HIGH", -20.0..150.0, -10.0, 5.0, t).isEmpty()); t += 2_100
+        assertTrue(w.observe("HIGH", -20.0..150.0, -10.0, 5.0, t).single().contains("episode ended"))
     }
 
     @Test fun commandsAreReadOnly() {

@@ -341,8 +341,16 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var subjectNumber by mutableStateOf(0); private set
     fun tapSubject() {
         val f = frame
-        subjectMarker.tap(f?.serial, f?.gain?.name)
+        subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
+    }
+    /** Raw min / mean / max of the displayed frame (aggregates only, no pixels) so each subject marker carries its scene. */
+    private fun sceneSummary(f: ThermalFrame?): String? {
+        val r = f?.raw ?: return null
+        if (r.isEmpty()) return null
+        var lo = Int.MAX_VALUE; var hi = Int.MIN_VALUE; var sum = 0L
+        for (v in r) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v }
+        return "scene raw min=$lo mean=${sum / r.size} max=$hi"
     }
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
@@ -352,7 +360,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
     fun endLogCapture() {
         val f = frame
-        subjectMarker.close(f?.serial, f?.gain?.name)
+        subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = false
         OpenIrLogger.endCapture()
     }

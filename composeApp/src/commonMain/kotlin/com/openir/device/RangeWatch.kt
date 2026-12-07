@@ -6,7 +6,8 @@ package com.openir.device
  * [summaryMs] while it lasts (extremes seen, frames affected) and ends with one line when readings are back inside. A gain change
  * ends the running episode. Camera-agnostic: it only sees the converted extremes and the range the profile declares.
  */
-internal class RangeWatch(private val slackC: Double, private val summaryMs: Long = SUMMARY_MS) {
+internal class RangeWatch(private val slackC: Double, private val summaryMs: Long = SUMMARY_MS, private val settleMs: Long = SETTLE_MS) {
+    private var insideSince = -1L
     private var key: String? = null
     private var startedAt = 0L
     private var lastSummaryAt = 0L
@@ -19,7 +20,7 @@ internal class RangeWatch(private val slackC: Double, private val summaryMs: Lon
         val out = ArrayList<String>(1)
         val outside = tLo < range.start - slackC || tHi > range.endInclusive + slackC
         val rangeText = "${range.start.toInt()}..${range.endInclusive.toInt()} C"
-        if (key != null && key != gainKey) { out += close("gain changed"); }
+        if (key != null && key != gainKey) { out += close("gain changed", nowMs); }
         if (outside) {
             if (key == null) {
                 key = gainKey; startedAt = nowMs; lastSummaryAt = nowMs; lo = tLo; hi = tHi; frames = 0
@@ -27,15 +28,24 @@ internal class RangeWatch(private val slackC: Double, private val summaryMs: Lon
             }
             frames++; if (tLo < lo) lo = tLo; if (tHi > hi) hi = tHi
             if (nowMs - lastSummaryAt >= summaryMs) { lastSummaryAt = nowMs; out += "Still outside the $gainKey range $rangeText for ${(nowMs - startedAt) / 1000} s: extremes ${lo.toInt()}..${hi.toInt()} C over $frames frames" }
-        } else if (key != null) out += close("readings back inside $rangeText")
+            insideSince = -1L
+        } else if (key != null) {
+            // Readings hovering at the range edge flip in and out every frame: the episode only ends after they stayed inside for [settleMs].
+            if (insideSince < 0) insideSince = nowMs
+            if (nowMs - insideSince >= settleMs) out += close("readings back inside $rangeText", nowMs)
+        }
         return out
     }
 
-    private fun close(reason: String): String {
-        val s = "Out-of-range episode ended ($reason): $frames frames, extremes ${lo.toInt()}..${hi.toInt()} C"
-        key = null; frames = 0
+    private fun close(reason: String, nowMs: Long): String {
+        val s = "Out-of-range episode ended ($reason): $frames frames over ${(nowMs - startedAt) / 1000.0} s, extremes ${lo.toInt()}..${hi.toInt()} C"
+        key = null; frames = 0; insideSince = -1L
         return s
     }
 
-    companion object { const val SUMMARY_MS = 60_000L }
+    companion object {
+        const val SUMMARY_MS = 60_000L
+        /** Readings must stay inside the range this long before an out-of-range episode counts as over. */
+        const val SETTLE_MS = 2_000L
+    }
 }
