@@ -1,6 +1,8 @@
 package com.openir
 
 import com.openir.ui.diagnosticHudActions
+import com.openir.ui.gainCountdownSeconds
+import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -19,5 +21,15 @@ class DiagnosticHudTest {
     @Test fun undeclaredCapabilitiesAreDisabled() {
         val a = diagnosticHudActions(false, 0, true, false, false)
         assertFalse(a[1].enabled); assertFalse(a[2].enabled); assertTrue(a[3].enabled)
+    }
+    @Test fun gainCountdownRunsThirtyToZero() {
+        assertNull(gainCountdownSeconds(null, 5_000))
+        assertEquals(30, gainCountdownSeconds(1_000, 1_000))
+        assertEquals(30, gainCountdownSeconds(1_000, 1_500))
+        assertEquals(29, gainCountdownSeconds(1_000, 2_100))
+        assertEquals(1, gainCountdownSeconds(1_000, 30_500))
+        assertEquals(0, gainCountdownSeconds(1_000, 31_000))
+        assertEquals(0, gainCountdownSeconds(1_000, 90_000))
+        assertEquals(30, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds 30
     }
 }
