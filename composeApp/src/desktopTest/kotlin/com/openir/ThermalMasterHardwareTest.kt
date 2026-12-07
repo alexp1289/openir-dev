@@ -1,5 +1,6 @@
 package com.openir
 
+import com.openir.device.thermalmaster.ThermalMasterStatusTrace
 import com.openir.device.CameraConnectionState
 import com.openir.device.CameraTelemetry
 import com.openir.device.GainMode
@@ -218,6 +219,32 @@ class ThermalMasterHardwareTest {
         val fake = FakeThermalMaster(p3); val d = driver(fake); d.open(); d.setGain(GainMode.LOW)
         d.readTelemetry()
         assertTrue(fake.sentCommands.none { it.size > 3 && (it[2].toInt() and 0xFF) == P.PARAM_AUTO_FFC_STATUS && it[0].toInt() == 0x10 })
+    }
+
+    @Test fun statusTraceReportsCountdownMovesSunProtectAndStalls() {
+        var t = 0L
+        val trace = ThermalMasterStatusTrace({ t }, heartbeatMs = 1_000)
+        fun hw(counter: Int, countdown: Int, sun: Boolean = false) = com.openir.device.FrameHardwareStatus(frameCounter = counter, ffcCountdown = countdown, sunProtect = sun)
+        assertTrue(trace.observe(hw(1, 30)).any { it.message.contains("first reading: 30") })
+        t += 1000; val e = trace.observe(hw(2, 29, sun = true)).map { it.message }
+        assertTrue(e.any { it.contains("30 -> 29") && it.contains("after 1000 ms") }, e.toString())
+        assertTrue(e.any { it.contains("Sun-protect flag") && it.contains("SET") }, e.toString())
+        assertTrue(e.any { it.contains("heartbeat") }, e.toString())
+        assertTrue(trace.observe(hw(3, 40)).any { it.message.contains("INCREASED") })
+        var stalled = false
+        repeat(6) { if (trace.observe(hw(3, 40)).any { it.message.contains("has not advanced") }) stalled = true }
+        assertTrue(stalled, "stalled counter is reported once")
+        assertTrue(trace.observe(null).any { it.message.contains("lost validation") })
+    }
+
+    @Test fun diagnosticsLogGainReadBacksStatusReadsAndSceneProbe() = runBlocking {
+        val fake = FakeThermalMaster(p3).apply { gain = 0 }; val d = driver(fake); d.open(); d.readTelemetry(); d.warmUp()
+        val l = logs()
+        assertTrue(l.any { it.contains("Gain read-back (at connect): LOW (raw 0)") || it.contains("Gain read-back (at connect): camera reports LOW") }, l.toString())
+        assertTrue(l.any { it.contains("Status read auto-FFC parameter 2") && it.contains("int32 LE=300") }, l.toString())
+        assertTrue(l.any { it.contains("Telemetry poll #1") && it.contains("deviceTemp raw=2750") }, l.toString())
+        assertTrue(l.any { it.contains("Scene probe: gain=") }, l.toString())
+        assertTrue(l.any { it.contains("FFC countdown first reading") }, l.toString())
     }
 
     @Test fun commandsAreReadOnly() {
