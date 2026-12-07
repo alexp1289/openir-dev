@@ -602,10 +602,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     fun setGain(high: Boolean) {
         // Only an actual HIGH <-> LOW toggle on a gain-switching camera while a log is recording (re)starts the countdown.
-        if (OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) {
-            val now = OpenIrLogger.clock()
-            if (subjectActive) gainSteps.switchTo(high, now) else gainSteps.begin(high, now)
-            gainStepsVersion++
+        // Countdown steps exist only while a subject is active (started with the green Subject button); toggles outside one show nothing.
+        if (subjectActive && OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) {
+            gainSteps.switchTo(high, OpenIrLogger.clock()); gainStepsVersion++
         }
         settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
     }
