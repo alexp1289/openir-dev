@@ -345,13 +345,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun tapSubject() {
         val f = frame
         val wasActive = subjectMarker.active
-        if (wasActive) finishStepStats(OpenIrLogger.clock()) // before the END line so the last step lands inside the subject
+        if (wasActive) { finishStepStats(OpenIrLogger.clock()); logGainComparison(subjectNumber) } // before the END line so they land inside the subject
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
         if (subjectActive && !wasActive) {
             // A new subject always opens with the 30 s High Gain step; switch only when the camera declares gain switching.
             if (camera.status.value.profile?.capabilities?.gainSwitching == true && !settings.gainHigh) setGain(true)
-            gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++
+            gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++; stepResults.clear()
             openStepStats(settings.gainHigh, OpenIrLogger.clock())
         } else if (!subjectActive && wasActive) { gainSteps.clear(); gainStepsVersion++ }
     }
@@ -366,6 +366,12 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 30 s countdown); null when idle / not logging. */
     internal val gainSteps = GainStepLog()
     private var stepStats: com.openir.diag.GainStepStats? = null
+    private val stepResults = mutableListOf<com.openir.diag.GainStepResult>()
+    /** Subject-end line comparing the settled means of its gain steps (aggregates only); clears the collected results. */
+    private fun logGainComparison(subject: Int) {
+        val results = stepResults.toList(); stepResults.clear()
+        runCatching { com.openir.diag.gainComparisonLine(subject, results) }.getOrNull()?.let { OpenIrLogger.i("GainStep", it) }
+    }
     /** Opens statistics for the newest gain step (read-only aggregates, logged when the step ends). */
     private fun openStepStats(high: Boolean, nowMs: Long) = runCatching {
         stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber, fps = rawFrame?.profile?.nativeFps ?: 0)
@@ -374,7 +380,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private fun finishStepStats(nowMs: Long) {
         val st = stepStats ?: return
         stepStats = null
-        runCatching { st.finish(nowMs) }.getOrNull()?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
+        runCatching { st.finish(nowMs) }.getOrNull()?.also { st.result?.let { r -> stepResults.add(r) } }?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
     }
     private fun feedStepStats(raw: ThermalFrame, nowMs: Long) {
         val st = stepStats ?: return
@@ -382,7 +388,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         // Diagnostics must never disturb the live pipeline: any failure here drops the step's statistics and nothing else.
         val done = runCatching {
             val agg = com.openir.diag.FrameAggregate.of(raw.raw, raw.celsius) ?: return
-            st.add(nowMs, raw.serial, raw.gain.name, agg)
+            st.add(nowMs, raw.serial, raw.gain.name, agg, nucActive = raw.hardware?.nucPhase?.let { it != com.openir.device.NucPhase.IDLE } == true)
         }.getOrElse { stepStats = null; false }
         if (done) finishStepStats(nowMs)
     }
@@ -390,13 +396,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var gainStepsVersion by mutableStateOf(0); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
-        if (ok) { stepStats = null; subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
+        if (ok) { stepStats = null; stepResults.clear(); subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
     fun endLogCapture() {
         val f = frame
         finishStepStats(OpenIrLogger.clock())
+        if (subjectActive) logGainComparison(subjectNumber)
         subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = false
         gainSteps.clear(); gainStepsVersion++

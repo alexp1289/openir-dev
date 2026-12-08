@@ -1,7 +1,9 @@
 package com.openir
 
 import com.openir.diag.FrameAggregate
+import com.openir.diag.GainStepResult
 import com.openir.diag.GainStepStats
+import com.openir.diag.gainComparisonLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,5 +78,34 @@ class GainStepStatsTest {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25); s.add(0, 1, "HIGH", agg(1000, 20f))
         val line = assertNotNull(s.finish(30_000))
         listOf("Frame-counter stall", "Gain command:", "Gain transition", "NUC hold started", "Reading outside").forEach { assertFalse(line.startsWith(it), it) }
+    }
+
+    @Test fun nucFramesAreCountedButNotMeasured() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        s.add(0, 1, "HIGH", agg(1000, 20f)); s.add(40, 2, "HIGH", agg(9000, 99f), nucActive = true); s.add(80, 3, "HIGH", agg(1000, 20f))
+        val line = assertNotNull(s.finish(1_000))
+        assertTrue("frames=2" in line && "nucFrames=1" in line && "max=21.00]" in line, line)
+    }
+    @Test fun driftAndFrameNoiseAreReported() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        var t = 0L; while (t < 30_000) { s.add(t, t, "HIGH", agg(1000, if (t < 5_000) 20f else if (t >= 24_000) 21f else 20.5f)); t += 40 }
+        val line = assertNotNull(s.finish(30_000))
+        assertTrue("drift(settled-first 5.0 s)=+1.000 C" in line, line)
+        assertTrue("frameMeanSD=" in line, line)
+    }
+    @Test fun comparisonLineShowsDeltasVsFirstStepAndFlagsIncomplete() {
+        val r = listOf(
+            GainStepResult(1, "High Gain", true, true, 22.10, 1.0),
+            GainStepResult(2, "Low Gain", true, true, 22.45, 1.0),
+            GainStepResult(3, "High Gain", false, true, 22.12, 1.0),
+        )
+        val line = assertNotNull(gainComparisonLine(1, r))
+        assertTrue("#2 Low Gain +0.35 C" in line && "#3 High Gain +0.02 C" in line, line)
+        assertTrue("#3 High Gain 22.12 C*" in line && "* = ended early" in line, line)
+        assertTrue(line.startsWith("Gain comparison [Subject #1]"))
+    }
+    @Test fun comparisonNeedsTwoMeasuredSteps() {
+        assertNull(gainComparisonLine(1, listOf(GainStepResult(1, "High Gain", true, true, 20.0, 1.0))))
+        assertNull(gainComparisonLine(1, listOf(GainStepResult(1, "High Gain", true, true, null, null), GainStepResult(2, "Low Gain", true, true, 20.0, 1.0))))
     }
 }

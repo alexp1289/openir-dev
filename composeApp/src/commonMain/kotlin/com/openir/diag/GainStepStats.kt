@@ -25,6 +25,11 @@ internal class GainStepStats(
 ) {
     private var frames = 0
     private var otherGain = 0
+    private var nucFrames = 0
+    private var welfordMean = 0.0; private var welfordM2 = 0.0
+    private var headSum = 0.0; private var headN = 0
+    /** Settled outcome, available after [finish]. */
+    var result: GainStepResult? = null; private set
     private var rawMin = Int.MAX_VALUE; private var rawMax = Int.MIN_VALUE; private var rawMeanSum = 0.0
     private var cMin = Float.POSITIVE_INFINITY; private var cMax = Float.NEGATIVE_INFINITY; private var cMeanSum = 0.0
     private class Sample(val t: Long, val rawMean: Double, val cMean: Double)
@@ -34,16 +39,19 @@ internal class GainStepStats(
     var closed = false; private set
 
     /** Adds one frame; returns true when this frame is past the duration and the step should be finished as complete. */
-    fun add(nowMs: Long, serial: Long, frameGain: String, agg: FrameAggregate): Boolean {
+    fun add(nowMs: Long, serial: Long, frameGain: String, agg: FrameAggregate, nucActive: Boolean = false): Boolean {
         if (closed) return false
         if (nowMs - startedAtMs >= durationMs) return true
         if (frameGain != gainName) { otherGain++; return false }
+        if (nucActive) { nucFrames++; return false } // shutter-cycle frames are held / partial: counted, not measured
         frames++; lastSerial = serial
         if (agg.rawMin < rawMin) rawMin = agg.rawMin
         if (agg.rawMax > rawMax) rawMax = agg.rawMax
         if (agg.cMin < cMin) cMin = agg.cMin
         if (agg.cMax > cMax) cMax = agg.cMax
         rawMeanSum += agg.rawMean; cMeanSum += agg.cMean
+        val d = agg.cMean - welfordMean; welfordMean += d / frames; welfordM2 += d * (agg.cMean - welfordMean)
+        if (nowMs - startedAtMs < settleWindowMs) { headSum += agg.cMean; headN++ }
         tail.addLast(Sample(nowMs, agg.rawMean, agg.cMean))
         while (tail.isNotEmpty() && nowMs - tail.first().t > settleWindowMs) tail.removeFirst()
         return false
@@ -59,24 +67,49 @@ internal class GainStepStats(
         val expected = if (fps > 0) elapsed * fps / 1000 else 0L
         // Samples are INCOMPLETE when under 90% of the native-rate frames expected for the elapsed time arrived at this gain (stalls, NUC holds, switch lag).
         val samples = if (expected <= 0) "" else if (frames < expected * 9 / 10) " samples=INCOMPLETE($frames of ~$expected expected)" else " samples=OK($frames of ~$expected expected)"
-        if (frames == 0) return "$head: no frames at this gain (otherGainFrames=$otherGain)$samples"
+        if (frames == 0) { result = GainStepResult(stepNumber, gainLabel, complete, false, null, null); return "$head: no frames at this gain (otherGainFrames=$otherGain nucFrames=$nucFrames)$samples" }
         val n = tail.size
+        val settledC = if (n == 0) null else tail.sumOf { it.cMean } / n
+        result = GainStepResult(stepNumber, gainLabel, complete, !samples.contains("INCOMPLETE"), settledC, if (n == 0) null else tail.sumOf { it.rawMean } / n)
+        val noise = if (frames > 1) " frameMeanSD=${f(kotlin.math.sqrt(welfordM2 / (frames - 1)), 3)} C" else ""
+        val drift = if (settledC != null && headN > 0) " drift(settled-first ${secs(settleWindowMs)} s)=${fmtFixed(settledC - headSum / headN, 3, signed = true)} C" else ""
         val settled = if (n == 0) "settled: none"
             else "settled(last ${secs(settleWindowMs)} s, frames=$n) rawMean=${f(tail.sumOf { it.rawMean } / n, 1)} C mean=${f(tail.sumOf { it.cMean } / n, 2)}"
-        return "$head: frames=$frames otherGainFrames=$otherGain$samples raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
-            "C[min=${f(cMin.toDouble(), 2)} mean=${f(cMeanSum / frames, 2)} max=${f(cMax.toDouble(), 2)}] $settled (factory C, aggregates only)"
+        return "$head: frames=$frames otherGainFrames=$otherGain nucFrames=$nucFrames$samples raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
+            "C[min=${f(cMin.toDouble(), 2)} mean=${f(cMeanSum / frames, 2)} max=${f(cMax.toDouble(), 2)}] $settled$noise$drift (factory C, aggregates only)"
     }
 
     private fun secs(ms: Long) = f(ms / 1000.0, 1)
-    private fun f(v: Double, d: Int): String {
-        var scale = 1L; repeat(d) { scale *= 10 }
-        val r = kotlin.math.round(v * scale).toLong()
-        val a = kotlin.math.abs(r)
-        return (if (r < 0) "-" else "") + (a / scale) + "." + (a % scale).toString().padStart(d, '0')
-    }
+    private fun f(v: Double, d: Int) = fmtFixed(v, d)
 
     companion object {
         const val DURATION_MS = 30_000L
         const val SETTLE_WINDOW_MS = 5_000L
     }
+}
+
+/** Fixed-decimal formatting without platform String.format (commonMain). */
+internal fun fmtFixed(v: Double, d: Int, signed: Boolean = false): String {
+    var scale = 1L; repeat(d) { scale *= 10 }
+    val r = kotlin.math.round(v * scale).toLong()
+    val a = kotlin.math.abs(r)
+    val sign = if (r < 0) "-" else if (signed) "+" else ""
+    return sign + (a / scale) + (if (d > 0) "." + (a % scale).toString().padStart(d, '0') else "")
+}
+
+/** Settled outcome of one finished gain step, kept to build the end-of-subject comparison. */
+internal class GainStepResult(val stepNumber: Int, val gainLabel: String, val complete: Boolean, val samplesOk: Boolean, val settledC: Double?, val settledRaw: Double?)
+
+/**
+ * One line comparing a subject's gain steps against its first step, in factory deg C (settled means). With no reference thermometer this
+ * shows how High vs Low agree and how far the repeated High drifted. Steps that ended early or have incomplete samples are marked `*`.
+ */
+internal fun gainComparisonLine(subjectNumber: Int, results: List<GainStepResult>): String? {
+    val usable = results.filter { it.settledC != null }
+    if (usable.size < 2) return null
+    val first = usable.first()
+    val parts = usable.joinToString(" | ") { r -> "#${r.stepNumber} ${r.gainLabel} ${fmtFixed(r.settledC!!, 2)} C" + if (!r.complete || !r.samplesOk) "*" else "" }
+    val deltas = usable.drop(1).joinToString(", ") { r -> "#${r.stepNumber} ${r.gainLabel} ${fmtFixed(r.settledC!! - first.settledC!!, 2, signed = true)} C" }
+    val flagged = if (usable.any { !it.complete || !it.samplesOk }) " (* = ended early or incomplete samples)" else ""
+    return "Gain comparison [Subject #$subjectNumber] settled means: $parts; vs step #${first.stepNumber}: $deltas$flagged (factory C, no reference)"
 }
