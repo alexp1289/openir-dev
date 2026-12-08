@@ -43,14 +43,14 @@ internal val DiagnosticHudIds = listOf("subject", "nuc", "gain", "stop")
 internal fun diagnosticHudActions(subjectActive: Boolean, subjectNumber: Int, gainHigh: Boolean, manualShutter: Boolean, gainSwitching: Boolean): List<DiagnosticHudAction> = listOf(
     DiagnosticHudAction("subject", if (subjectActive) "End Subject #$subjectNumber" else "Start Subject", subjectActive, true),
     DiagnosticHudAction("nuc", "NUC", false, manualShutter),
-    DiagnosticHudAction("gain", if (gainHigh) "HIGH" else "LOW", false, gainSwitching),
+    DiagnosticHudAction("gain", if (gainHigh) "High Gain" else "Low Gain", false, gainSwitching),
     DiagnosticHudAction("stop", "Stop & Export Log", false, true),
 )
 
-/** Seconds a log taker should wait after a gain switch before switching again / moving to the next subject. */
-internal const val GAIN_SETTLE_SECONDS = 30
+/** Seconds each gain step lasts before the next switch (90 s; see GainSequence). */
+internal const val GAIN_SETTLE_SECONDS = com.openir.diag.GainSequence.STEP_SECONDS
 
-/** Whole seconds left (30 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
+/** Whole seconds left (90 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
 internal fun gainCountdownSeconds(switchedAtMs: Long?, nowMs: Long): Int? {
     if (switchedAtMs == null) return null
     val remainingMs = GAIN_SETTLE_SECONDS * 1000L - (nowMs - switchedAtMs).coerceAtLeast(0)
@@ -81,10 +81,12 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                     Text("LOGGING · ${formatElapsed((now - capture.startedAtMs).coerceAtLeast(0))}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = red, maxLines = 1)
                 }
                 (status as? CameraStatus.Live)?.let { Text(it.profile.displayName, fontSize = 12.sp, maxLines = 1) }
-                gainCountdownSeconds(state.gainSwitchAtMs, now)?.let { left ->
-                    Text(if (left > 0) "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · ${left}s" else "GAIN ${(if (state.settings.gainHigh) "HIGH" else "LOW")} · 0s ✓", fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                        color = if (left > 0) androidx.compose.material3.MaterialTheme.colorScheme.tertiary else green, maxLines = 1)
+                state.gainStepsVersion // read so the stacked rows recompose when steps change
+                (if (state.subjectActive) state.gainSteps.rows(now) else emptyList()).forEach { r ->
+                    Text(r.text, fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        color = if (r.done) green else androidx.compose.material3.MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 }
+                if (state.subjectActive) state.gainSteps.nextHint(now)?.let { Text(it, fontSize = 12.sp, maxLines = 1) }
                 if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.secondary)
             }
         }
