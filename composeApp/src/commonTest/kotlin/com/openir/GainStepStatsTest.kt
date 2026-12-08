@@ -51,4 +51,30 @@ class GainStepStatsTest {
         val s = step(); s.add(0, 1, "HIGH", agg(500, -5.5f))
         assertTrue("mean=-5.50" in assertNotNull(s.finish(1_000)))
     }
+
+    @Test fun completeStepAtNativeRateIsMarkedOk() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        var t = 0L; while (t < 30_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        val line = assertNotNull(s.finish(30_000))
+        assertTrue("samples=OK(750 of ~750 expected)" in line, line)
+    }
+    @Test fun stallsMakeTheStepIncompleteAndEarlyEndIsFlagged() {
+        val s = GainStepStats(2, "Low Gain", "LOW", 0, 1, fps = 25)
+        var t = 0L; while (t < 10_000) { s.add(t, t, "LOW", agg(2000, 80f)); t += 200 } // 5 Hz instead of 25 Hz
+        val line = assertNotNull(s.finish(20_000))
+        assertTrue("ended early after 20.0 s" in line, line)
+        assertTrue("samples=INCOMPLETE(50 of ~500 expected)" in line, line)
+    }
+    @Test fun noFramesAtAllIsStillReportedIncomplete() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        val line = assertNotNull(s.finish(30_000))
+        assertTrue("no frames at this gain" in line && "INCOMPLETE(0 of ~750 expected)" in line, line)
+    }
+
+    /** The Subject END tally counts log lines by prefix; the step summary must never be mistaken for any of those events. */
+    @Test fun summaryLineDoesNotCollideWithSubjectTallyPrefixes() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25); s.add(0, 1, "HIGH", agg(1000, 20f))
+        val line = assertNotNull(s.finish(30_000))
+        listOf("Frame-counter stall", "Gain command:", "Gain transition", "NUC hold started", "Reading outside").forEach { assertFalse(line.startsWith(it), it) }
+    }
 }

@@ -367,20 +367,24 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     internal val gainSteps = GainStepLog()
     private var stepStats: com.openir.diag.GainStepStats? = null
     /** Opens statistics for the newest gain step (read-only aggregates, logged when the step ends). */
-    private fun openStepStats(high: Boolean, nowMs: Long) {
-        stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber)
-    }
+    private fun openStepStats(high: Boolean, nowMs: Long) = runCatching {
+        stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber, fps = rawFrame?.profile?.nativeFps ?: 0)
+    }.let { }
     /** Logs the open step's summary line (once) and forgets it. */
     private fun finishStepStats(nowMs: Long) {
         val st = stepStats ?: return
         stepStats = null
-        st.finish(nowMs)?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
+        runCatching { st.finish(nowMs) }.getOrNull()?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
     }
     private fun feedStepStats(raw: ThermalFrame, nowMs: Long) {
         val st = stepStats ?: return
         if (!OpenIrLogger.captureState.value.active) { stepStats = null; return }
-        val agg = com.openir.diag.FrameAggregate.of(raw.raw, raw.celsius) ?: return
-        if (st.add(nowMs, raw.serial, raw.gain.name, agg)) finishStepStats(nowMs)
+        // Diagnostics must never disturb the live pipeline: any failure here drops the step's statistics and nothing else.
+        val done = runCatching {
+            val agg = com.openir.diag.FrameAggregate.of(raw.raw, raw.celsius) ?: return
+            st.add(nowMs, raw.serial, raw.gain.name, agg)
+        }.getOrElse { stepStats = null; false }
+        if (done) finishStepStats(nowMs)
     }
     /** Bumped whenever [gainSteps] changes so Compose re-reads it. */
     var gainStepsVersion by mutableStateOf(0); private set

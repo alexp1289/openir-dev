@@ -21,7 +21,7 @@ internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Dou
  */
 internal class GainStepStats(
     val stepNumber: Int, val gainLabel: String, private val gainName: String, val startedAtMs: Long,
-    val subjectNumber: Int, private val durationMs: Long = DURATION_MS, private val settleWindowMs: Long = SETTLE_WINDOW_MS,
+    val subjectNumber: Int, private val fps: Int = 0, private val durationMs: Long = DURATION_MS, private val settleWindowMs: Long = SETTLE_WINDOW_MS,
 ) {
     private var frames = 0
     private var otherGain = 0
@@ -56,11 +56,14 @@ internal class GainStepStats(
         val elapsed = (endMs - startedAtMs).coerceIn(0, Long.MAX_VALUE)
         val complete = elapsed >= durationMs
         val head = "Gain step #$stepNumber $gainLabel " + (if (complete) "complete (${secs(durationMs)} s)" else "ended early after ${secs(elapsed)} s") + " [Subject #$subjectNumber]"
-        if (frames == 0) return "$head: no frames at this gain (otherGainFrames=$otherGain)"
+        val expected = if (fps > 0) elapsed * fps / 1000 else 0L
+        // Samples are INCOMPLETE when under 90% of the native-rate frames expected for the elapsed time arrived at this gain (stalls, NUC holds, switch lag).
+        val samples = if (expected <= 0) "" else if (frames < expected * 9 / 10) " samples=INCOMPLETE($frames of ~$expected expected)" else " samples=OK($frames of ~$expected expected)"
+        if (frames == 0) return "$head: no frames at this gain (otherGainFrames=$otherGain)$samples"
         val n = tail.size
         val settled = if (n == 0) "settled: none"
             else "settled(last ${secs(settleWindowMs)} s, frames=$n) rawMean=${f(tail.sumOf { it.rawMean } / n, 1)} C mean=${f(tail.sumOf { it.cMean } / n, 2)}"
-        return "$head: frames=$frames otherGainFrames=$otherGain raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
+        return "$head: frames=$frames otherGainFrames=$otherGain$samples raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
             "C[min=${f(cMin.toDouble(), 2)} mean=${f(cMeanSum / frames, 2)} max=${f(cMax.toDouble(), 2)}] $settled (factory C, aggregates only)"
     }
 
