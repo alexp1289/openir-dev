@@ -23,14 +23,16 @@ class DiagnosticHudTest {
         assertFalse(a[1].enabled); assertFalse(a[2].enabled); assertTrue(a[3].enabled)
     }
     @Test fun gainCountdownRunsFromTheFullStepToZero() {
+        val full = com.openir.diag.GainSequence.STEP_SECONDS // derive from the single definition so a duration change cannot leave stale numbers
+        val fullMs = full * 1000L
         assertNull(gainCountdownSeconds(null, 5_000))
-        assertEquals(90, gainCountdownSeconds(1_000, 1_000))
-        assertEquals(90, gainCountdownSeconds(1_000, 1_500))
-        assertEquals(119, gainCountdownSeconds(1_000, 2_100))
-        assertEquals(1, gainCountdownSeconds(1_000, 90_500))
-        assertEquals(0, gainCountdownSeconds(1_000, 121_000))
-        assertEquals(0, gainCountdownSeconds(1_000, 90_000))
-        assertEquals(90, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds 90
+        assertEquals(full, gainCountdownSeconds(1_000, 1_000))
+        assertEquals(full, gainCountdownSeconds(1_000, 1_500))
+        assertEquals(full - 1, gainCountdownSeconds(1_000, 2_100))
+        assertEquals(1, gainCountdownSeconds(1_000, 1_000 + fullMs - 500))
+        assertEquals(0, gainCountdownSeconds(1_000, 1_000 + fullMs))
+        assertEquals(0, gainCountdownSeconds(1_000, 1_000 + fullMs + 60_000))
+        assertEquals(full, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds the full step
     }
 }
 
