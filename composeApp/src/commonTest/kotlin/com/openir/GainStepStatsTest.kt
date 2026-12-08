@@ -126,6 +126,54 @@ class GainStepStatsTest {
         assertFalse(d.isRepeat(swapped)); assertFalse(d.isRepeat(other))
         d.reset(); assertFalse(d.isRepeat(other))
     }
+    @Test fun trajectoryShowsOneMeanPerTenSecondWindowAndGaps() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1)
+        var t = 0L
+        while (t < 30_000) { if (t !in 10_000L until 20_000L) s.add(t, t, "HIGH", agg(1000, 20f + (t / 10_000).toFloat())); t += 40 } // window 1 has no frames
+        val line = assertNotNull(s.finish(30_000))
+        assertTrue("trajectory(10.0 s windows, C)=[20.00, -, 22.00]" in line, line)
+    }
+    @Test fun fullStepTrajectoryHasNineWindows() {
+        val s = step(); var t = 0L
+        while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        val line = assertNotNull(s.finish(90_000))
+        assertEquals(9, "trajectory(".let { line.substringAfter(it).substringAfter("=[").substringBefore("]").split(", ").size }, line)
+    }
+    @Test fun shutterJumpIsPostFrameMinusPreMean() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        var t = 0L
+        while (t < 10_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        repeat(18) { s.add(t, t, "HIGH", agg(1000, 20f), repeatedFrame = true); t += 40 } // shutter hold
+        while (t < 20_000) { s.add(t, t, "HIGH", agg(1010, 20.5f)); t += 40 }               // reading steps after the shutter
+        val line = assertNotNull(s.finish(20_000))
+        assertTrue("shutterJumps(1)=[@10.0s held=18 dC=+0.50 dRaw=+10.0]" in line, line)
+    }
+    @Test fun noJumpWhenReadingIsUnchangedAcrossShutterIsStillReportedAsZero() {
+        val s = step(); var t = 0L
+        while (t < 5_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        repeat(10) { s.add(t, t, "HIGH", agg(1000, 20f), nucActive = true); t += 40 }
+        s.add(t, t, "HIGH", agg(1000, 20f))
+        assertTrue("dC=+0.00" in assertNotNull(s.finish(6_000)))
+    }
+    @Test fun shortBlipsAndEventsWithoutAPreMeanAreNotJumps() {
+        val s = step()
+        repeat(10) { s.add(it * 40L, it.toLong(), "HIGH", agg(1000, 20f), repeatedFrame = true) } // hold before any genuine frame: no pre-mean
+        var t = 400L; s.add(t, 99, "HIGH", agg(1000, 20f))
+        repeat(2) { t += 40; s.add(t, 100, "HIGH", agg(1000, 20f), repeatedFrame = true) }        // only 2 held frames
+        t += 40; s.add(t, 101, "HIGH", agg(1100, 25f))
+        val line = assertNotNull(s.finish(2_000))
+        assertTrue("shutterJumps=none" in line, line)
+    }
+    @Test fun jumpListIsCappedButCounted() {
+        val s = step(); var t = 0L
+        repeat(8) {
+            repeat(30) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+            repeat(5) { s.add(t, t, "HIGH", agg(1000, 20f), repeatedFrame = true); t += 40 }
+        }
+        s.add(t, t, "HIGH", agg(1000, 20f))
+        val line = assertNotNull(s.finish(t + 40))
+        assertTrue("shutterJumps(8)=[" in line && "; +2 more]" in line, line)
+    }
     @Test fun comparisonLineShowsDeltasVsFirstStepAndFlagsIncomplete() {
         val r = listOf(
             GainStepResult(1, "High Gain", true, true, 22.10, 1.0),
