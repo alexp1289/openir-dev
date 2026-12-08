@@ -22,9 +22,9 @@ class GainStepStatsTest {
 
     @Test fun completeStepSummarisesWholeStepAndSettledTail() {
         val s = step()
-        // 25 Hz for 30 s: 20 C for the first 25 s, 22 C for the last 5 s
+        // 25 Hz for 30 s: 20 C for the first 24 s, 22 C for the last 6 s
         var t = 0L; var serial = 0L
-        while (t < 30_000) { assertFalse(s.add(t, serial++, "HIGH", if (t < 25_000) agg(1000, 20f) else agg(1100, 22f))); t += 40 }
+        while (t < 30_000) { assertFalse(s.add(t, serial++, "HIGH", if (t < 24_000) agg(1000, 20f) else agg(1100, 22f))); t += 40 }
         assertTrue(s.add(30_000, serial, "HIGH", agg(1100, 22f))) // first frame past 30 s asks for completion
         val line = assertNotNull(s.finish(30_000))
         assertTrue("Gain step #1 High Gain complete (30.0 s) [Subject #1]" in line, line)
