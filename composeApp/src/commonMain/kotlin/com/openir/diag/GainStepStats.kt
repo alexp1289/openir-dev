@@ -15,7 +15,7 @@ internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Dou
 }
 
 /**
- * Read-only per-step statistics for the Diagnostic HUD's gain sequence (High -> Low -> High, 30 s each). Frames recorded with a gain other
+ * Read-only per-step statistics for the Diagnostic HUD's gain sequence (High -> Low -> High -> Low, 120 s each). Frames recorded with a gain other
  * than the step's own (the frames around a switch) are counted but excluded. Holds only a running aggregate plus the last [settleWindowMs]
  * of per-frame means; the one-line [summary] carries no pixel data.
  */
@@ -57,7 +57,7 @@ internal class GainStepStats(
         return false
     }
 
-    /** One log line for the step; null when already closed. [endMs] is when the step ended (30 s, an early gain switch, or subject end). */
+    /** One log line for the step; null when already closed. [endMs] is when the step ended (the full duration, an early gain switch, or subject end). */
     fun finish(endMs: Long): String? {
         if (closed) return null
         closed = true
@@ -83,9 +83,16 @@ internal class GainStepStats(
     private fun f(v: Double, d: Int) = fmtFixed(v, d)
 
     companion object {
-        const val DURATION_MS = 30_000L
+        const val DURATION_MS = GainSequence.STEP_SECONDS * 1000L
         const val SETTLE_WINDOW_MS = 5_000L
     }
+}
+
+/** The per-subject gain test plan, defined once: High -> Low -> High -> Low, [STEP_SECONDS] each (display + statistics both read this). */
+internal object GainSequence {
+    const val STEP_SECONDS = 120
+    /** true = High Gain. Two Low windows to compare against High, to tell drift from switch behaviour. */
+    val PLAN = listOf(true, false, true, false)
 }
 
 /** Fixed-decimal formatting without platform String.format (commonMain). */

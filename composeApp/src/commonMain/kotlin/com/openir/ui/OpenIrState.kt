@@ -349,7 +349,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
         if (subjectActive && !wasActive) {
-            // A new subject always opens with the 30 s High Gain step; switch only when the camera declares gain switching.
+            // A new subject always opens with the 120 s High Gain step; switch only when the camera declares gain switching.
             if (camera.status.value.profile?.capabilities?.gainSwitching == true && !settings.gainHigh) setGain(true)
             gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++; stepResults.clear()
             openStepStats(settings.gainHigh, OpenIrLogger.clock())
@@ -363,7 +363,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         for (v in r) { if (v < lo) lo = v; if (v > hi) hi = v; sum += v }
         return "scene raw min=$lo mean=${sum / r.size} max=$hi"
     }
-    /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 30 s countdown); null when idle / not logging. */
+    /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 120 s countdown); null when idle / not logging. */
     internal val gainSteps = GainStepLog()
     private var stepStats: com.openir.diag.GainStepStats? = null
     private val stepResults = mutableListOf<com.openir.diag.GainStepResult>()

@@ -1,16 +1,16 @@
 package com.openir.ui
 
-/** One 30 s gain-settle step shown on the Diagnostic HUD. */
+/** One 120 s gain step shown on the Diagnostic HUD. */
 internal data class GainStep(val high: Boolean, val startedAtMs: Long) {
     val label: String get() = if (high) "High Gain" else "Low Gain"
 }
 
-/** HUD row for one step: the text and whether its 30 s countdown has completed (checkmark). Pure for unit tests. */
+/** HUD row for one step: the text and whether its 120 s countdown has completed (checkmark). Pure for unit tests. */
 internal data class GainStepRow(val text: String, val done: Boolean)
 
 /**
  * Ordered gain steps (High -> Low -> High ...) of the active subject. Only the newest step counts down; earlier ones are complete
- * once a later step exists or their 30 s elapsed. Display-only bookkeeping: it never sends a camera command itself.
+ * once a later step exists or their 120 s elapsed. Display-only bookkeeping: it never sends a camera command itself.
  */
 internal class GainStepLog {
     var steps: List<GainStep> = emptyList(); private set
@@ -24,5 +24,14 @@ internal class GainStepLog {
     fun rows(nowMs: Long): List<GainStepRow> = steps.map { s ->
         val left = gainCountdownSeconds(s.startedAtMs, nowMs) ?: 0
         if (left > 0) GainStepRow("${s.label} · ${left}s", false) else GainStepRow("${s.label} · 0s ✓", true)
+    }
+
+    /** Guidance under the stacked rows: what the plan (High, Low, High, Low) asks for next, or that it is complete. Null while the current step still counts down. */
+    fun nextHint(nowMs: Long): String? {
+        val last = steps.lastOrNull() ?: return null
+        if ((gainCountdownSeconds(last.startedAtMs, nowMs) ?: 0) > 0) return null
+        val plan = com.openir.diag.GainSequence.PLAN
+        return if (steps.size >= plan.size) "All ${plan.size} steps done · tap Subject to end"
+        else "Next: ${if (plan[steps.size]) "High Gain" else "Low Gain"} (step ${steps.size + 1} of ${plan.size})"
     }
 }

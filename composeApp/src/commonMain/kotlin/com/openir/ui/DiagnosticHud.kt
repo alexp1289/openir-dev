@@ -47,10 +47,10 @@ internal fun diagnosticHudActions(subjectActive: Boolean, subjectNumber: Int, ga
     DiagnosticHudAction("stop", "Stop & Export Log", false, true),
 )
 
-/** Seconds a log taker should wait after a gain switch before switching again / moving to the next subject. */
-internal const val GAIN_SETTLE_SECONDS = 30
+/** Seconds each gain step lasts before the next switch (120 s; see GainSequence). */
+internal const val GAIN_SETTLE_SECONDS = com.openir.diag.GainSequence.STEP_SECONDS
 
-/** Whole seconds left (30 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
+/** Whole seconds left (120 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
 internal fun gainCountdownSeconds(switchedAtMs: Long?, nowMs: Long): Int? {
     if (switchedAtMs == null) return null
     val remainingMs = GAIN_SETTLE_SECONDS * 1000L - (nowMs - switchedAtMs).coerceAtLeast(0)
@@ -86,6 +86,7 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                     Text(r.text, fontWeight = FontWeight.Bold, fontSize = 13.sp,
                         color = if (r.done) green else androidx.compose.material3.MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 }
+                if (state.subjectActive) state.gainSteps.nextHint(now)?.let { Text(it, fontSize = 12.sp, maxLines = 1) }
                 if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = androidx.compose.material3.MaterialTheme.colorScheme.secondary)
             }
         }
