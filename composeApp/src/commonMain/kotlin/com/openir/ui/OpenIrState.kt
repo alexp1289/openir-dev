@@ -268,6 +268,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
         rawFrame = raw
+        feedStepStats(raw, OpenIrLogger.clock())
         val depth = settings.denoise.frames
         val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
@@ -344,12 +345,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun tapSubject() {
         val f = frame
         val wasActive = subjectMarker.active
+        if (wasActive) finishStepStats(OpenIrLogger.clock()) // before the END line so the last step lands inside the subject
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
         if (subjectActive && !wasActive) {
             // A new subject always opens with the 30 s High Gain step; switch only when the camera declares gain switching.
             if (camera.status.value.profile?.capabilities?.gainSwitching == true && !settings.gainHigh) setGain(true)
             gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++
+            openStepStats(settings.gainHigh, OpenIrLogger.clock())
         } else if (!subjectActive && wasActive) { gainSteps.clear(); gainStepsVersion++ }
     }
     /** Raw min / mean / max of the displayed frame (aggregates only, no pixels) so each subject marker carries its scene. */
@@ -362,16 +365,34 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 30 s countdown); null when idle / not logging. */
     internal val gainSteps = GainStepLog()
+    private var stepStats: com.openir.diag.GainStepStats? = null
+    /** Opens statistics for the newest gain step (read-only aggregates, logged when the step ends). */
+    private fun openStepStats(high: Boolean, nowMs: Long) {
+        stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber)
+    }
+    /** Logs the open step's summary line (once) and forgets it. */
+    private fun finishStepStats(nowMs: Long) {
+        val st = stepStats ?: return
+        stepStats = null
+        st.finish(nowMs)?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
+    }
+    private fun feedStepStats(raw: ThermalFrame, nowMs: Long) {
+        val st = stepStats ?: return
+        if (!OpenIrLogger.captureState.value.active) { stepStats = null; return }
+        val agg = com.openir.diag.FrameAggregate.of(raw.raw, raw.celsius) ?: return
+        if (st.add(nowMs, raw.serial, raw.gain.name, agg)) finishStepStats(nowMs)
+    }
     /** Bumped whenever [gainSteps] changes so Compose re-reads it. */
     var gainStepsVersion by mutableStateOf(0); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
-        if (ok) { subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
+        if (ok) { stepStats = null; subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
     fun endLogCapture() {
         val f = frame
+        finishStepStats(OpenIrLogger.clock())
         subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = false
         gainSteps.clear(); gainStepsVersion++
@@ -604,7 +625,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         // Only an actual HIGH <-> LOW toggle on a gain-switching camera while a log is recording (re)starts the countdown.
         // Rows exist only while a subject is active: the green Subject button starts the first one, gain toggles stack the rest.
         if (subjectActive && OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) {
-            gainSteps.switchTo(high, OpenIrLogger.clock()); gainStepsVersion++
+            val now = OpenIrLogger.clock()
+            finishStepStats(now); gainSteps.switchTo(high, now); gainStepsVersion++
+            openStepStats(high, now)
         }
         settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
     }
