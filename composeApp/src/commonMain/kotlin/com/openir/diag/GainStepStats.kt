@@ -1,17 +1,31 @@
 package com.openir.diag
 
 /** Scalar summary of one frame: raw counts and factory deg C. Aggregates only, never pixels. */
-internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Double, val cMin: Float, val cMax: Float, val cMean: Double) {
+internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Double, val cMin: Float, val cMax: Float, val cMean: Double, val checksum: Int = 0) {
+    /** True when every scalar (including the 32-bit content checksum) matches [o]: the camera re-delivered the previous frame. Never stores pixels. */
+    fun sameAs(o: FrameAggregate) = rawMin == o.rawMin && rawMax == o.rawMax && rawMean == o.rawMean && cMean == o.cMean && checksum == o.checksum
+
     companion object {
         fun of(raw: IntArray, celsius: FloatArray): FrameAggregate? {
             if (raw.isEmpty() || celsius.size != raw.size) return null
-            var rLo = Int.MAX_VALUE; var rHi = Int.MIN_VALUE; var rSum = 0L
-            for (v in raw) { if (v < rLo) rLo = v; if (v > rHi) rHi = v; rSum += v }
+            var rLo = Int.MAX_VALUE; var rHi = Int.MIN_VALUE; var rSum = 0L; var h = 17
+            for (v in raw) { if (v < rLo) rLo = v; if (v > rHi) rHi = v; rSum += v; h = h * 31 + v }
             var cLo = Float.POSITIVE_INFINITY; var cHi = Float.NEGATIVE_INFINITY; var cSum = 0.0
             for (v in celsius) { if (v < cLo) cLo = v; if (v > cHi) cHi = v; cSum += v }
-            return FrameAggregate(rLo, rHi, rSum.toDouble() / raw.size, cLo, cHi, cSum / celsius.size)
+            return FrameAggregate(rLo, rHi, rSum.toDouble() / raw.size, cLo, cHi, cSum / celsius.size, h)
         }
     }
+}
+
+/**
+ * Flags frames the camera re-delivered unchanged (the repeats during a shutter cycle or a gain-switch freeze) by comparing each frame's
+ * scalar aggregate with the previous one. Holds one aggregate only; never pixels. Vendor-neutral: no camera model or protocol knowledge.
+ */
+internal class RepeatedFrameDetector {
+    private var previous: FrameAggregate? = null
+    /** True when [agg] is identical to the frame seen just before it. Call once per delivered frame, in order. */
+    fun isRepeat(agg: FrameAggregate): Boolean { val p = previous; previous = agg; return p != null && agg.sameAs(p) }
+    fun reset() { previous = null }
 }
 
 /**
@@ -22,6 +36,7 @@ internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Dou
 internal class GainStepStats(
     val stepNumber: Int, val gainLabel: String, private val gainName: String, val startedAtMs: Long,
     val subjectNumber: Int, private val fps: Int = 0, private val durationMs: Long = DURATION_MS, private val settleWindowMs: Long = SETTLE_WINDOW_MS,
+    private val driftSkipMs: Long = DRIFT_SKIP_MS,
 ) {
     private var frames = 0
     private var otherGain = 0
@@ -39,11 +54,12 @@ internal class GainStepStats(
     var closed = false; private set
 
     /** Adds one frame; returns true when this frame is past the duration and the step should be finished as complete. */
-    fun add(nowMs: Long, serial: Long, frameGain: String, agg: FrameAggregate, nucActive: Boolean = false): Boolean {
+    fun add(nowMs: Long, serial: Long, frameGain: String, agg: FrameAggregate, nucActive: Boolean = false, repeatedFrame: Boolean = false): Boolean {
         if (closed) return false
         if (nowMs - startedAtMs >= durationMs) return true
         if (frameGain != gainName) { otherGain++; return false }
-        if (nucActive) { nucFrames++; return false } // shutter-cycle frames are held / partial: counted, not measured
+        // Shutter-cycle frames are held / partial / re-delivered duplicates: counted, not measured.
+        if (nucActive || repeatedFrame) { nucFrames++; return false }
         frames++; lastSerial = serial
         if (agg.rawMin < rawMin) rawMin = agg.rawMin
         if (agg.rawMax > rawMax) rawMax = agg.rawMax
@@ -51,7 +67,7 @@ internal class GainStepStats(
         if (agg.cMax > cMax) cMax = agg.cMax
         rawMeanSum += agg.rawMean; cMeanSum += agg.cMean
         val d = agg.cMean - welfordMean; welfordMean += d / frames; welfordM2 += d * (agg.cMean - welfordMean)
-        if (nowMs - startedAtMs < settleWindowMs) { headSum += agg.cMean; headN++ }
+        if (nowMs - startedAtMs - driftSkipMs in 0 until settleWindowMs) { headSum += agg.cMean; headN++ }
         tail.addLast(Sample(nowMs, agg.rawMean, agg.cMean))
         while (tail.isNotEmpty() && nowMs - tail.first().t > settleWindowMs) tail.removeFirst()
         return false
@@ -72,7 +88,7 @@ internal class GainStepStats(
         val settledC = if (n == 0) null else tail.sumOf { it.cMean } / n
         result = GainStepResult(stepNumber, gainLabel, complete, !samples.contains("INCOMPLETE"), settledC, if (n == 0) null else tail.sumOf { it.rawMean } / n)
         val noise = if (frames > 1) " frameMeanSD=${f(kotlin.math.sqrt(welfordM2 / (frames - 1)), 3)} C" else ""
-        val drift = if (settledC != null && headN > 0) " drift(settled-first ${secs(settleWindowMs)} s)=${fmtFixed(settledC - headSum / headN, 3, signed = true)} C" else ""
+        val drift = if (settledC != null && headN > 0) " drift(settled-vs ${secs(driftSkipMs)}-${secs(driftSkipMs + settleWindowMs)} s)=${fmtFixed(settledC - headSum / headN, 3, signed = true)} C" else ""
         val settled = if (n == 0) "settled: none"
             else "settled(last ${secs(settleWindowMs)} s, frames=$n) rawMean=${f(tail.sumOf { it.rawMean } / n, 1)} C mean=${f(tail.sumOf { it.cMean } / n, 2)}"
         return "$head: frames=$frames otherGainFrames=$otherGain nucFrames=$nucFrames$samples raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
@@ -85,6 +101,8 @@ internal class GainStepStats(
     companion object {
         const val DURATION_MS = GainSequence.STEP_SECONDS * 1000L
         const val SETTLE_WINDOW_MS = 5_000L
+        /** Seconds ignored after a gain switch before the drift baseline window starts (switch freeze, quiet window and first shutter cycle). */
+        const val DRIFT_SKIP_MS = 6_000L
     }
 }
 

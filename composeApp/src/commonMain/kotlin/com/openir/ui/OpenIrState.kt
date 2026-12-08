@@ -366,6 +366,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** [OpenIrLogger.clock] time of the last gain toggle during an active capture (drives the HUD 90 s countdown); null when idle / not logging. */
     internal val gainSteps = GainStepLog()
     private var stepStats: com.openir.diag.GainStepStats? = null
+    private val repeatDetector = com.openir.diag.RepeatedFrameDetector()
     private val stepResults = mutableListOf<com.openir.diag.GainStepResult>()
     /** Subject-end line comparing the settled means of its gain steps (aggregates only); clears the collected results. */
     private fun logGainComparison(subject: Int) {
@@ -374,6 +375,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     /** Opens statistics for the newest gain step (read-only aggregates, logged when the step ends). */
     private fun openStepStats(high: Boolean, nowMs: Long) = runCatching {
+        repeatDetector.reset()
         stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber, fps = rawFrame?.profile?.nativeFps ?: 0)
     }.let { }
     /** Logs the open step's summary line (once) and forgets it. */
@@ -388,7 +390,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         // Diagnostics must never disturb the live pipeline: any failure here drops the step's statistics and nothing else.
         val done = runCatching {
             val agg = com.openir.diag.FrameAggregate.of(raw.raw, raw.celsius) ?: return
-            st.add(nowMs, raw.serial, raw.gain.name, agg, nucActive = raw.hardware?.nucPhase?.let { it != com.openir.device.NucPhase.IDLE } == true)
+            st.add(nowMs, raw.serial, raw.gain.name, agg, nucActive = raw.hardware?.nucPhase?.let { it != com.openir.device.NucPhase.IDLE } == true, repeatedFrame = repeatDetector.isRepeat(agg))
         }.getOrElse { stepStats = null; false }
         if (done) finishStepStats(nowMs)
     }

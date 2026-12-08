@@ -3,6 +3,7 @@ package com.openir
 import com.openir.diag.FrameAggregate
 import com.openir.diag.GainStepResult
 import com.openir.diag.GainStepStats
+import com.openir.diag.RepeatedFrameDetector
 import com.openir.diag.gainComparisonLine
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -88,10 +89,42 @@ class GainStepStatsTest {
     }
     @Test fun driftAndFrameNoiseAreReported() {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
-        var t = 0L; while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, if (t < 5_000) 20f else if (t >= 84_000) 21f else 20.5f)); t += 40 }
+        var t = 0L; while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, if (t < 6_000) 19f else if (t >= 84_000) 21f else 20f)); t += 40 }
         val line = assertNotNull(s.finish(90_000))
-        assertTrue("drift(settled-first 5.0 s)=+1.000 C" in line, line)
+        // the 19 C re-settling in the first 6 s is skipped: baseline is the 6-11 s window (20 C), so drift is +1.0 not +2.0
+        assertTrue("drift(settled-vs 6.0-11.0 s)=+1.000 C" in line, line)
         assertTrue("frameMeanSD=" in line, line)
+    }
+    @Test fun postSwitchSettlingIsNotCountedAsDrift() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        var t = 0L; while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, if (t < 6_000) 15f else 20f)); t += 40 } // settles after 6 s, then perfectly flat
+        assertTrue("drift(settled-vs 6.0-11.0 s)=+0.000 C" in assertNotNull(s.finish(90_000)))
+    }
+    @Test fun stepShorterThanTheSkipHasNoDriftFigure() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1)
+        var t = 0L; while (t < 5_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        assertFalse("drift(" in assertNotNull(s.finish(5_000)))
+    }
+    @Test fun repeatedFramesAreCountedAsNucNotMeasured() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        s.add(0, 1, "HIGH", agg(1000, 20f)); s.add(40, 2, "HIGH", agg(9000, 99f), repeatedFrame = true); s.add(80, 3, "HIGH", agg(9000, 99f), repeatedFrame = true); s.add(120, 4, "HIGH", agg(1000, 20f))
+        val line = assertNotNull(s.finish(1_000))
+        assertTrue("frames=2 " in line && "nucFrames=2" in line && "max=21.00]" in line, line)
+    }
+    @Test fun repeatedFrameAtOtherGainStaysOtherGain() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1)
+        s.add(0, 1, "LOW", agg(5000, 90f), repeatedFrame = true); s.add(40, 2, "HIGH", agg(1000, 20f))
+        assertTrue("frames=1 otherGainFrames=1 nucFrames=0" in assertNotNull(s.finish(1_000)))
+    }
+    @Test fun detectorFlagsOnlyFramesIdenticalToThePreviousOne() {
+        val d = RepeatedFrameDetector()
+        val a = FrameAggregate.of(intArrayOf(1, 2, 3, 4), floatArrayOf(1f, 2f, 3f, 4f))!!
+        val same = FrameAggregate.of(intArrayOf(1, 2, 3, 4), floatArrayOf(1f, 2f, 3f, 4f))!!
+        val swapped = FrameAggregate.of(intArrayOf(4, 3, 2, 1), floatArrayOf(4f, 3f, 2f, 1f))!! // same min/max/mean, different content
+        val other = FrameAggregate.of(intArrayOf(1, 2, 3, 5), floatArrayOf(1f, 2f, 3f, 5f))!!
+        assertFalse(d.isRepeat(a)); assertTrue(d.isRepeat(same)); assertTrue(d.isRepeat(same))
+        assertFalse(d.isRepeat(swapped)); assertFalse(d.isRepeat(other))
+        d.reset(); assertFalse(d.isRepeat(other))
     }
     @Test fun comparisonLineShowsDeltasVsFirstStepAndFlagsIncomplete() {
         val r = listOf(
