@@ -114,7 +114,8 @@ private fun OpenIrScreen(state: OpenIrState) {
     LaunchedEffect(camStatus) { if (camStatus is com.openir.device.CameraStatus.Idle) state.clearFrame() }
     LaunchedEffect(s.palette, s.invertPalette) { state.render() }
     // Idle timer is paused (and restarted on return) while Settings / Files / Help / other sub-screens are open.
-    LaunchedEffect(s.hudTimeout, state.screen) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(s.hudTimeout.seconds); delay(250) } }
+    val diagCapture by com.openir.diag.OpenIrLogger.captureState.collectAsState()
+    LaunchedEffect(s.hudTimeout, state.screen, diagCapture.active) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(effectiveHudTimeout(s.hudTimeout.seconds, diagCapture.active)); delay(250) } }
     // Log HUD visibility transitions (skip the initial state).
     LaunchedEffect(hud) {
         var last = hud.visible
