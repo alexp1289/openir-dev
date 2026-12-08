@@ -24,17 +24,17 @@ class GainStepStatsTest {
 
     @Test fun completeStepSummarisesWholeStepAndSettledTail() {
         val s = step()
-        // 25 Hz for 120 s: 20 C for the first 114 s, 22 C for the last 6 s
+        // 25 Hz for 90 s: 20 C for the first 84 s, 22 C for the last 6 s
         var t = 0L; var serial = 0L
-        while (t < 120_000) { assertFalse(s.add(t, serial++, "HIGH", if (t < 114_000) agg(1000, 20f) else agg(1100, 22f))); t += 40 }
-        assertTrue(s.add(120_000, serial, "HIGH", agg(1100, 22f))) // first frame past 120 s asks for completion
-        val line = assertNotNull(s.finish(120_000))
-        assertTrue("Gain step #1 High Gain complete (120.0 s) [Subject #1]" in line, line)
-        assertTrue("frames=3000" in line, line)
+        while (t < 90_000) { assertFalse(s.add(t, serial++, "HIGH", if (t < 84_000) agg(1000, 20f) else agg(1100, 22f))); t += 40 }
+        assertTrue(s.add(90_000, serial, "HIGH", agg(1100, 22f))) // first frame past 90 s asks for completion
+        val line = assertNotNull(s.finish(90_000))
+        assertTrue("Gain step #1 High Gain complete (90.0 s) [Subject #1]" in line, line)
+        assertTrue("frames=2250" in line, line)
         assertTrue("C[min=19.00 mean=" in line && "max=23.00]" in line, line)
         assertTrue("settled(last 5.0 s" in line && "C mean=22.00" in line, line)
         assertTrue("aggregates only" in line)
-        assertNull(s.finish(120_000)) // logged once
+        assertNull(s.finish(90_000)) // logged once
     }
     @Test fun earlySwitchIsReportedAsEarlyAndFramesAtOtherGainAreExcluded() {
         val s = step()
@@ -56,9 +56,9 @@ class GainStepStatsTest {
 
     @Test fun completeStepAtNativeRateIsMarkedOk() {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
-        var t = 0L; while (t < 120_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
-        val line = assertNotNull(s.finish(120_000))
-        assertTrue("samples=OK(3000 of ~3000 expected)" in line, line)
+        var t = 0L; while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, 20f)); t += 40 }
+        val line = assertNotNull(s.finish(90_000))
+        assertTrue("samples=OK(2250 of ~2250 expected)" in line, line)
     }
     @Test fun stallsMakeTheStepIncompleteAndEarlyEndIsFlagged() {
         val s = GainStepStats(2, "Low Gain", "LOW", 0, 1, fps = 25)
@@ -69,14 +69,14 @@ class GainStepStatsTest {
     }
     @Test fun noFramesAtAllIsStillReportedIncomplete() {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
-        val line = assertNotNull(s.finish(120_000))
-        assertTrue("no frames at this gain" in line && "INCOMPLETE(0 of ~3000 expected)" in line, line)
+        val line = assertNotNull(s.finish(90_000))
+        assertTrue("no frames at this gain" in line && "INCOMPLETE(0 of ~2250 expected)" in line, line)
     }
 
     /** The Subject END tally counts log lines by prefix; the step summary must never be mistaken for any of those events. */
     @Test fun summaryLineDoesNotCollideWithSubjectTallyPrefixes() {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25); s.add(0, 1, "HIGH", agg(1000, 20f))
-        val line = assertNotNull(s.finish(120_000))
+        val line = assertNotNull(s.finish(90_000))
         listOf("Frame-counter stall", "Gain command:", "Gain transition", "NUC hold started", "Reading outside").forEach { assertFalse(line.startsWith(it), it) }
     }
 
@@ -88,8 +88,8 @@ class GainStepStatsTest {
     }
     @Test fun driftAndFrameNoiseAreReported() {
         val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
-        var t = 0L; while (t < 120_000) { s.add(t, t, "HIGH", agg(1000, if (t < 5_000) 20f else if (t >= 114_000) 21f else 20.5f)); t += 40 }
-        val line = assertNotNull(s.finish(120_000))
+        var t = 0L; while (t < 90_000) { s.add(t, t, "HIGH", agg(1000, if (t < 5_000) 20f else if (t >= 84_000) 21f else 20.5f)); t += 40 }
+        val line = assertNotNull(s.finish(90_000))
         assertTrue("drift(settled-first 5.0 s)=+1.000 C" in line, line)
         assertTrue("frameMeanSD=" in line, line)
     }

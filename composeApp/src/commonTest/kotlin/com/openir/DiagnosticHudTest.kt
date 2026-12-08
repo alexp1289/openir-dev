@@ -24,13 +24,13 @@ class DiagnosticHudTest {
     }
     @Test fun gainCountdownRunsFromTheFullStepToZero() {
         assertNull(gainCountdownSeconds(null, 5_000))
-        assertEquals(120, gainCountdownSeconds(1_000, 1_000))
-        assertEquals(120, gainCountdownSeconds(1_000, 1_500))
+        assertEquals(90, gainCountdownSeconds(1_000, 1_000))
+        assertEquals(90, gainCountdownSeconds(1_000, 1_500))
         assertEquals(119, gainCountdownSeconds(1_000, 2_100))
-        assertEquals(1, gainCountdownSeconds(1_000, 120_500))
+        assertEquals(1, gainCountdownSeconds(1_000, 90_500))
         assertEquals(0, gainCountdownSeconds(1_000, 121_000))
         assertEquals(0, gainCountdownSeconds(1_000, 90_000))
-        assertEquals(120, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds 120
+        assertEquals(90, gainCountdownSeconds(10_000, 5_000)) // clock skew never exceeds 90
     }
 }
 
@@ -49,17 +49,17 @@ class GainStepLogTest {
     @Test fun subjectStartShowsHighGainCountdown() {
         val l = log(); l.begin(true, 1_000)
         val r = l.rows(11_000).single()
-        assertEquals("High Gain · 110s", r.text); assertFalse(r.done)
+        assertEquals("High Gain · 80s", r.text); assertFalse(r.done)
     }
     @Test fun completedStepGetsCheckmark() {
         val l = log(); l.begin(true, 0)
-        val r = l.rows(120_000).single()
+        val r = l.rows(90_000).single()
         assertEquals("High Gain · 0s ✓", r.text); assertTrue(r.done)
     }
     @Test fun stepsStackInOrderHighLowHigh() {
-        val l = log(); l.begin(true, 0); l.switchTo(false, 120_000); l.switchTo(true, 240_000)
-        val rows = l.rows(300_000)
-        assertEquals(listOf("High Gain · 0s ✓", "Low Gain · 0s ✓", "High Gain · 15s"), rows.map { it.text })
+        val l = log(); l.begin(true, 0); l.switchTo(false, 90_000); l.switchTo(true, 180_000)
+        val rows = l.rows(225_000)
+        assertEquals(listOf("High Gain · 0s ✓", "Low Gain · 0s ✓", "High Gain · 45s"), rows.map { it.text })
         assertEquals(listOf(true, true, false), rows.map { it.done })
     }
     @Test fun sameGainDoesNotAddAStepAndClearResets() {
@@ -72,20 +72,20 @@ class GainStepLogTest {
         assertTrue(l.rows(0).single().text.startsWith("Low Gain"))
     }
 
-    @Test fun planIsHighLowHighLowAtOneHundredTwentySeconds() {
+    @Test fun planIsHighLowHighLowAtNinetySeconds() {
         assertEquals(listOf(true, false, true, false), com.openir.diag.GainSequence.PLAN)
-        assertEquals(120, com.openir.diag.GainSequence.STEP_SECONDS)
-        assertEquals(120_000L, com.openir.diag.GainStepStats.DURATION_MS)
+        assertEquals(90, com.openir.diag.GainSequence.STEP_SECONDS)
+        assertEquals(90_000L, com.openir.diag.GainStepStats.DURATION_MS)
     }
     @Test fun fourStepsStackAndHintsFollowThePlan() {
         val l = log(); l.begin(true, 0)
         assertEquals(null, l.nextHint(10_000)) // still counting down
-        assertEquals("Next: Low Gain (step 2 of 4)", l.nextHint(120_000))
-        l.switchTo(false, 120_000); l.switchTo(true, 240_000)
-        assertEquals("Next: Low Gain (step 4 of 4)", l.nextHint(360_000))
-        l.switchTo(false, 360_000)
-        val rows = l.rows(480_000)
+        assertEquals("Next: Low Gain (step 2 of 4)", l.nextHint(90_000))
+        l.switchTo(false, 90_000); l.switchTo(true, 180_000)
+        assertEquals("Next: Low Gain (step 4 of 4)", l.nextHint(270_000))
+        l.switchTo(false, 270_000)
+        val rows = l.rows(360_000)
         assertEquals(listOf("High Gain · 0s ✓", "Low Gain · 0s ✓", "High Gain · 0s ✓", "Low Gain · 0s ✓"), rows.map { it.text })
-        assertEquals("All 4 steps done · tap Subject to end", l.nextHint(480_000))
+        assertEquals("All 4 steps done · tap Subject to end", l.nextHint(360_000))
     }
 }
