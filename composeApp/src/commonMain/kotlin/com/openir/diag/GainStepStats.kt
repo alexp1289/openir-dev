@@ -15,7 +15,7 @@ internal class FrameAggregate(val rawMin: Int, val rawMax: Int, val rawMean: Dou
 }
 
 /**
- * Read-only per-step statistics for the Diagnostic HUD's gain sequence (High -> Low -> High -> Low, 120 s each). Frames recorded with a gain other
+ * Read-only per-step statistics for the Diagnostic HUD's gain sequence (High -> Low -> High -> Low, 90 s each). Frames recorded with a gain other
  * than the step's own (the frames around a switch) are counted but excluded. Holds only a running aggregate plus the last [settleWindowMs]
  * of per-frame means; the one-line [summary] carries no pixel data.
  */
@@ -90,7 +90,7 @@ internal class GainStepStats(
 
 /** The per-subject gain test plan, defined once: High -> Low -> High -> Low, [STEP_SECONDS] each (display + statistics both read this). */
 internal object GainSequence {
-    const val STEP_SECONDS = 120
+    const val STEP_SECONDS = 90
     /** true = High Gain. Two Low windows to compare against High, to tell drift from switch behaviour. */
     val PLAN = listOf(true, false, true, false)
 }

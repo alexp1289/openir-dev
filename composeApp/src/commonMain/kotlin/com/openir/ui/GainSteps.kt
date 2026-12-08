@@ -1,16 +1,16 @@
 package com.openir.ui
 
-/** One 120 s gain step shown on the Diagnostic HUD. */
+/** One 90 s gain step shown on the Diagnostic HUD. */
 internal data class GainStep(val high: Boolean, val startedAtMs: Long) {
     val label: String get() = if (high) "High Gain" else "Low Gain"
 }
 
-/** HUD row for one step: the text and whether its 120 s countdown has completed (checkmark). Pure for unit tests. */
+/** HUD row for one step: the text and whether its 90 s countdown has completed (checkmark). Pure for unit tests. */
 internal data class GainStepRow(val text: String, val done: Boolean)
 
 /**
  * Ordered gain steps (High -> Low -> High ...) of the active subject. Only the newest step counts down; earlier ones are complete
- * once a later step exists or their 120 s elapsed. Display-only bookkeeping: it never sends a camera command itself.
+ * once a later step exists or their 90 s elapsed. Display-only bookkeeping: it never sends a camera command itself.
  */
 internal class GainStepLog {
     var steps: List<GainStep> = emptyList(); private set

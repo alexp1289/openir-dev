@@ -47,10 +47,10 @@ internal fun diagnosticHudActions(subjectActive: Boolean, subjectNumber: Int, ga
     DiagnosticHudAction("stop", "Stop & Export Log", false, true),
 )
 
-/** Seconds each gain step lasts before the next switch (120 s; see GainSequence). */
+/** Seconds each gain step lasts before the next switch (90 s; see GainSequence). */
 internal const val GAIN_SETTLE_SECONDS = com.openir.diag.GainSequence.STEP_SECONDS
 
-/** Whole seconds left (120 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
+/** Whole seconds left (90 → 0, rounded up) of the post-gain-switch window, or null when no switch happened. Pure for unit tests. */
 internal fun gainCountdownSeconds(switchedAtMs: Long?, nowMs: Long): Int? {
     if (switchedAtMs == null) return null
     val remainingMs = GAIN_SETTLE_SECONDS * 1000L - (nowMs - switchedAtMs).coerceAtLeast(0)
