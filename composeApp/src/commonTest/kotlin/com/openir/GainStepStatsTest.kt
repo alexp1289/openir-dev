@@ -155,6 +155,40 @@ class GainStepStatsTest {
         assertNull(gainComparisonLine(1, listOf(GainStepResult(1, "High Gain", true, true, null, null), GainStepResult(2, "Low Gain", true, true, 20.0, 1.0))))
     }
 
+    @Test fun serialSpanAndUnseenCountFramesTheStepNeverReceived() {
+        val s = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        // serials 100..109 numbered by the source; 103 and 106 never arrive, 104 is a NUC frame, 107 is at another gain
+        listOf(100L, 101, 102, 104, 105, 107, 108, 109).forEachIndexed { i, serial ->
+            s.add(i * 40L, serial, if (serial == 107L) "LOW" else "HIGH", agg(1000, 20f), nucActive = serial == 104L)
+        }
+        val line = assertNotNull(s.finish(1_000))
+        assertTrue("frames=6 otherGainFrames=1 nucFrames=1" in line, line)
+        assertTrue(" serialSpan=10 unseen=2 raw[" in line, line) // 10 - (6 + 1 + 1)
+    }
+    @Test fun consecutiveSerialsReportZeroUnseen() {
+        val s = step(); for (i in 0 until 5) s.add(i * 40L, 7L + i, "HIGH", agg(1000, 20f))
+        assertTrue("serialSpan=5 unseen=0" in assertNotNull(s.finish(1_000)))
+    }
+    @Test fun serialAccountingIsOmittedWhenSerialsDoNotIncrease() {
+        val repeated = step(); repeated.add(0, 5, "HIGH", agg(1000, 20f)); repeated.add(40, 5, "HIGH", agg(1000, 20f))
+        val backwards = step(); backwards.add(0, 9, "HIGH", agg(1000, 20f)); backwards.add(40, 3, "HIGH", agg(1000, 20f))
+        listOf(repeated, backwards).forEach { val l = assertNotNull(it.finish(1_000)); assertFalse("serialSpan" in l || "unseen" in l, l) }
+    }
+    @Test fun serialAccountingIsAlsoReportedWhenNoFrameMatchedTheGain() {
+        val s = step(); s.add(0, 1, "LOW", agg(5000, 90f)); s.add(40, 4, "LOW", agg(5000, 90f))
+        val line = assertNotNull(s.finish(1_000))
+        assertTrue("no frames at this gain" in line && "serialSpan=4 unseen=2" in line, line)
+    }
+    @Test fun serialAccountingNeverChangesTheSamplesVerdict() {
+        // 2250 expected, 2100 counted with the rest unseen: still OK (>= 90%), the 90% rule is unchanged and independent of serials
+        val ok = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        for (i in 0 until 2100) ok.add(i * 42L, i * 100L / 99, "HIGH", agg(1000, 20f))
+        assertTrue("samples=OK(2100 of ~2250 expected)" in assertNotNull(ok.finish(90_000)))
+        val bad = GainStepStats(1, "High Gain", "HIGH", 0, 1, fps = 25)
+        for (i in 0 until 2024) bad.add(i * 44L, i.toLong(), "HIGH", agg(1000, 20f))
+        assertTrue("samples=INCOMPLETE(2024 of ~2250 expected) serialSpan=2024 unseen=0" in assertNotNull(bad.finish(90_000)))
+    }
+
     @Test fun fourStepComparisonListsAllStepsWithDeltasVsStepOneAndMarkers() {
         val r = listOf(
             GainStepResult(1, "High Gain", true, true, 30.00, 1.0),
