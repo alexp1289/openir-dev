@@ -14,16 +14,21 @@ internal data class GainStepRow(val text: String, val done: Boolean)
  */
 internal class GainStepLog {
     var steps: List<GainStep> = emptyList(); private set
+    /** Set when the run was stopped early: the rows freeze at that moment and the unfinished step reads "stopped" instead of counting down. */
+    private var stoppedAtMs: Long? = null
 
     /** Starts a fresh sequence with a single step (subject start, or a gain toggle outside a subject). */
-    fun begin(high: Boolean, nowMs: Long) { steps = listOf(GainStep(high, nowMs)) }
+    fun begin(high: Boolean, nowMs: Long) { steps = listOf(GainStep(high, nowMs)); stoppedAtMs = null }
+    /** Marks the run as stopped at [nowMs] (aborted sequence); the finished steps keep their checkmarks. */
+    fun stop(nowMs: Long) { if (steps.isNotEmpty()) stoppedAtMs = nowMs }
     /** Appends the next step when the gain actually changed. */
     fun switchTo(high: Boolean, nowMs: Long) { if (steps.lastOrNull()?.high != high) steps = steps + GainStep(high, nowMs) }
-    fun clear() { steps = emptyList() }
+    fun clear() { steps = emptyList(); stoppedAtMs = null }
 
     fun rows(nowMs: Long): List<GainStepRow> = steps.map { s ->
-        val left = gainCountdownSeconds(s.startedAtMs, nowMs) ?: 0
-        if (left > 0) GainStepRow("${s.label} · ${left}s", false) else GainStepRow("${s.label} · 0s ✓", true)
+        val stopped = stoppedAtMs
+        val left = gainCountdownSeconds(s.startedAtMs, stopped ?: nowMs) ?: 0
+        if (left > 0) GainStepRow(if (stopped != null) "${s.label} · stopped" else "${s.label} · ${left}s", false) else GainStepRow("${s.label} · 0s ✓", true)
     }
 
     /** Guidance under the stacked rows: what the plan (High, Low, High, Low) asks for next, or that it is complete. Null while the current step still counts down. */

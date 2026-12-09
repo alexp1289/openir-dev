@@ -116,6 +116,8 @@ private fun OpenIrScreen(state: OpenIrState) {
     // Idle timer is paused (and restarted on return) while Settings / Files / Help / other sub-screens are open.
     val diagCapture by com.openir.diag.OpenIrLogger.captureState.collectAsState()
     LaunchedEffect(s.hudTimeout, state.screen, diagCapture.active) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(effectiveHudTimeout(s.hudTimeout.seconds, diagCapture.active)); delay(250) } }
+    // Drives the automatic 4-step subject sequence (gain switches, completion, abort); it is independent of whether the HUD is composed.
+    LaunchedEffect(state) { while (true) { state.tickSubjectSequence(); delay(100) } }
     // Log HUD visibility transitions (skip the initial state).
     LaunchedEffect(hud) {
         var last = hud.visible
@@ -130,7 +132,7 @@ private fun OpenIrScreen(state: OpenIrState) {
 
     val multiWindow by state.services.multiWindow.collectAsState()
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
-    val hudShown = hud.visible && !s.cleanView && !multiWindow
+    val hudShown = diagnosticHudShown(hud.visible, s.cleanView, multiWindow, diagCapture.active)
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
 
     Box(
@@ -173,7 +175,7 @@ private fun OpenIrScreen(state: OpenIrState) {
                 })
             }
         }
-        if (s.cleanView && !multiWindow) {
+        if (s.cleanView && !multiWindow && !diagCapture.active) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
         }
         FlashOverlay(state.flashCount)

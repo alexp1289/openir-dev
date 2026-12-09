@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.Density
 import com.openir.device.CameraManager
 import com.openir.diag.DiagnosticLogger
 import com.openir.diag.OpenIrLogger
+import com.openir.device.CameraStatus
 import com.openir.device.GainMode
 import com.openir.device.ThermalFrame
 import com.openir.platform.PlatformServices
@@ -314,6 +315,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             )
         }
         if (recording != null) stopRecording() // an MP4 / .oirs stream has one fixed resolution
+        // A different camera model cannot continue another model's gain plan: keep the partial data, end the subject.
+        if (sequence.running) abortSequence(sequence.abort("camera changed to ${new.displayName}"), frame)
     }
 
     private fun updateAlarm(a: FrameAnalysis, nowMs: Long) {
@@ -342,18 +345,91 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** True while the HUD Start / End Subject control shows its "End" state. */
     var subjectActive by mutableStateOf(false); private set
     var subjectNumber by mutableStateOf(0); private set
+    /**
+     * Start / End Subject. On a camera that declares gain switching, a start runs the whole plan (High, Low, High, Low, 90 s each) on its own
+     * and ends the subject when the last step completes; a tap while it runs needs a second tap to stop it (partial data is kept and logged).
+     * Without gain switching the subject is a single manual step ended by the next tap, as before.
+     */
     fun tapSubject() {
         val f = frame
+        val now = OpenIrLogger.clock()
+        if (sequence.running) {
+            if (sequence.requestAbort(now)) abortSequence(sequence.abort("stopped by user"), f)
+            return
+        }
+        // A tap right after a sequence ended is ignored briefly, so the second tap of a stop request cannot start the next subject by accident.
+        if (sequenceEndedAt?.let { now - it < com.openir.diag.GainSequenceRunner.START_LOCKOUT_MS } == true || subjectMarker.isDebounced()) return
         val wasActive = subjectMarker.active
-        if (wasActive) { finishStepStats(OpenIrLogger.clock()); logGainComparison(subjectNumber) } // before the END line so they land inside the subject
+        if (wasActive) { finishStepStats(now); logGainComparison(subjectNumber) } // before the END line so they land inside the subject
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
         subjectActive = subjectMarker.active; subjectNumber = subjectMarker.number
         if (subjectActive && !wasActive) {
-            // A new subject always opens with the 90 s High Gain step; switch only when the camera declares gain switching.
-            if (camera.status.value.profile?.capabilities?.gainSwitching == true && !settings.gainHigh) setGain(true)
-            gainSteps.begin(settings.gainHigh, OpenIrLogger.clock()); gainStepsVersion++; stepResults.clear()
-            openStepStats(settings.gainHigh, OpenIrLogger.clock())
+            // A new subject always opens with the 90 s High Gain step; command it only when the camera declares gain switching.
+            // commandGain (not setGain) so this opening command does not create / open a throwaway step before begin() below.
+            val canSwitch = camera.status.value.profile?.capabilities?.gainSwitching == true
+            val commanded = canSwitch && !settings.gainHigh
+            if (commanded) commandGain(true)
+            val stepStart = OpenIrLogger.clock()
+            sequence.reset(); sequenceEndedAt = null; gainSteps.begin(settings.gainHigh, stepStart); gainStepsVersion++; stepResults.clear()
+            openStepStats(settings.gainHigh, stepStart)
+            if (canSwitch) { sequence.start(stepStart); if (commanded) gainSwitchTarget = GainMode.HIGH }
         } else if (!subjectActive && wasActive) { gainSteps.clear(); gainStepsVersion++ }
+    }
+
+    /** The automatic 4-step plan for the active subject (display + timing only; the gain command itself goes through [commandGain]). */
+    internal val sequence = com.openir.diag.GainSequenceRunner()
+    /** Gain a pending switch is waiting for; cleared by the first frame that carries it (drives the "Switching gain…" line). */
+    private var gainSwitchTarget: GainMode? = null
+    /** When the last sequence completed or was stopped (start-tap lockout, see [tapSubject]). */
+    private var sequenceEndedAt: Long? = null
+    /** HUD snapshot of the sequence at [nowMs]. */
+    internal fun sequenceHud(nowMs: Long): SequenceHud = SequenceHud(
+        sequence.phase, sequence.stepNumber, sequence.totalSteps, if (sequence.stepHigh) "High Gain" else "Low Gain",
+        sequence.secondsLeft(nowMs), sequence.abortArmed(nowMs), gainSwitchTarget != null && sequence.running,
+    )
+
+    /**
+     * Advances the automatic sequence; call ~10x per second while the app is in the foreground. Switches gain at each 90 s boundary,
+     * ends the subject after the last step, and aborts (keeping the partial data) if the camera stays away. A no-op unless a sequence runs.
+     */
+    fun tickSubjectSequence() {
+        if (!sequence.running) return
+        val now = OpenIrLogger.clock()
+        if (!OpenIrLogger.captureState.value.active) { abortSequence(sequence.abort("log capture ended"), frame); return }
+        when (val e = sequence.tick(now, camera.status.value is CameraStatus.Live)) {
+            com.openir.diag.GainSequenceRunner.Event.None -> {}
+            is com.openir.diag.GainSequenceRunner.Event.Advance -> {
+                finishStepStats(now); gainSteps.switchTo(e.high, now); gainStepsVersion++
+                openStepStats(e.high, now)
+                OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Sequence step ${e.stepNumber}/${sequence.totalSteps}: switching to ${if (e.high) "High Gain" else "Low Gain"} [Subject #$subjectNumber]")
+                commandGain(e.high)
+            }
+            com.openir.diag.GainSequenceRunner.Event.Complete -> completeSequence(now)
+            is com.openir.diag.GainSequenceRunner.Event.Abort -> abortSequence(e, frame)
+        }
+    }
+
+    /** The last step ran its full duration: log its stats and the gain comparison, then end the subject (not auto-closed: it finished its plan). */
+    private fun completeSequence(now: Long) {
+        val f = frame
+        finishStepStats(now); logGainComparison(subjectNumber)
+        subjectMarker.close(f?.serial, f?.gain?.name, autoClosed = false, scene = listOfNotNull(sceneSummary(f), "sequence=complete steps=${sequence.totalSteps}/${sequence.totalSteps}").joinToString(" "))
+        subjectActive = false; gainSwitchTarget = null; sequenceEndedAt = now
+        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Subject #$subjectNumber sequence complete (${sequence.totalSteps}/${sequence.totalSteps}): safe to start Subject #${subjectNumber + 1}", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
+    }
+
+    /**
+     * Stops a running sequence but keeps what was measured: the open step is logged as ended early (marked `*` in the gain comparison)
+     * and the subject is closed with autoClosed=true plus `Sequence aborted at step k/N`.
+     */
+    private fun abortSequence(e: com.openir.diag.GainSequenceRunner.Event.Abort, f: ThermalFrame?) {
+        val now = OpenIrLogger.clock()
+        finishStepStats(now); logGainComparison(subjectNumber)
+        val note = "Sequence aborted at step ${e.stepNumber}/${sequence.totalSteps} (${e.reason})"
+        subjectMarker.close(f?.serial, f?.gain?.name, autoClosed = true, scene = listOfNotNull(sceneSummary(f), note).joinToString(" "))
+        subjectActive = false; gainSwitchTarget = null; sequenceEndedAt = now
+        gainSteps.stop(now); gainStepsVersion++
+        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "$note [Subject #$subjectNumber]: partial data kept", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
     }
     /** Raw min / mean / max of the displayed frame (aggregates only, no pixels) so each subject marker carries its scene. */
     private fun sceneSummary(f: ThermalFrame?): String? {
@@ -385,6 +461,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         runCatching { st.finish(nowMs) }.getOrNull()?.also { st.result?.let { r -> stepResults.add(r) } }?.let { OpenIrLogger.i("GainStep", it, com.openir.diag.LogMeta.of(frameSerial = st.lastSerial, gainMode = if (st.gainLabel == "High Gain") GainMode.HIGH.name else GainMode.LOW.name)) }
     }
     private fun feedStepStats(raw: ThermalFrame, nowMs: Long) {
+        if (gainSwitchTarget == raw.gain) gainSwitchTarget = null
         val st = stepStats ?: return
         if (!OpenIrLogger.captureState.value.active) { stepStats = null; return }
         // Diagnostics must never disturb the live pipeline: any failure here drops the step's statistics and nothing else.
@@ -398,7 +475,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var gainStepsVersion by mutableStateOf(0); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
-        if (ok) { stepStats = null; stepResults.clear(); subjectMarker.reset(); subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
+        if (ok) { stepStats = null; stepResults.clear(); subjectMarker.reset(); sequence.reset(); gainSwitchTarget = null; sequenceEndedAt = null; subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
@@ -406,7 +483,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val f = frame
         finishStepStats(OpenIrLogger.clock())
         if (subjectActive) logGainComparison(subjectNumber)
-        subjectMarker.close(f?.serial, f?.gain?.name, scene = sceneSummary(f))
+        val abortNote = if (sequence.running) "Sequence aborted at step ${sequence.stepNumber}/${sequence.totalSteps} (log ended)" else null
+        subjectMarker.close(f?.serial, f?.gain?.name, scene = listOfNotNull(sceneSummary(f), abortNote).joinToString(" ").ifEmpty { null })
+        if (sequence.running) sequence.abort("log ended")
+        sequence.reset(); gainSwitchTarget = null; sequenceEndedAt = null
         subjectActive = false
         gainSteps.clear(); gainStepsVersion++
         OpenIrLogger.endCapture()
@@ -635,6 +715,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     fun setGain(high: Boolean) {
+        if (sequence.running) return // the automatic plan owns gain until the subject completes or is stopped
         // Only an actual HIGH <-> LOW toggle on a gain-switching camera while a log is recording (re)starts the countdown.
         // Rows exist only while a subject is active: the green Subject button starts the first one, gain toggles stack the rest.
         if (subjectActive && OpenIrLogger.captureState.value.active && high != settings.gainHigh && camera.status.value.profile?.capabilities?.gainSwitching == true) {
@@ -642,7 +723,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             finishStepStats(now); gainSteps.switchTo(high, now); gainStepsVersion++
             openStepStats(high, now)
         }
-        settings.gainHigh = high; scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
+        commandGain(high)
+    }
+    /** The one place a gain command leaves the UI: the existing capability-gated [CameraManager.setGain] (it refuses a camera without gain switching). */
+    private fun commandGain(high: Boolean) {
+        settings.gainHigh = high
+        gainSwitchTarget = if (sequence.running) (if (high) GainMode.HIGH else GainMode.LOW) else null
+        scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
     }
     fun triggerShutter() { scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }

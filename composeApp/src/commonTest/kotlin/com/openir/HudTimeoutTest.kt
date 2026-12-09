@@ -5,7 +5,9 @@ import com.openir.settings.HudTimeout
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import com.openir.ui.HudController
+import com.openir.ui.diagnosticHudShown
 import com.openir.ui.effectiveHudTimeout
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -34,6 +36,14 @@ class HudTimeoutTest {
         assertEquals(5, effectiveHudTimeout(5, false))
         assertEquals(30, effectiveHudTimeout(30, false))
         assertNull(effectiveHudTimeout(null, false))
+    }
+
+    @Test fun diagnosticHudCannotBeHiddenByIdleOrCleanViewWhileCapturing() {
+        assertTrue(diagnosticHudShown(hudVisible = false, cleanView = true, multiWindow = false, diagnosticCaptureActive = true))
+        assertTrue(diagnosticHudShown(true, false, false, false))
+        assertFalse(diagnosticHudShown(false, false, false, false), "idle-hidden without a capture")
+        assertFalse(diagnosticHudShown(true, true, false, false), "clean view without a capture")
+        assertFalse(diagnosticHudShown(true, false, true, true), "split-screen shows the image only")
     }
 
     @Test fun hudStaysVisibleDuringCaptureThenHidesNormally() {
