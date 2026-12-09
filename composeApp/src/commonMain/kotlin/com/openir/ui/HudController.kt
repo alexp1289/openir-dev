@@ -30,3 +30,10 @@ class HudController {
         visible = timeoutSeconds == null || locks > 0 || lastActivity.elapsedNow().inWholeMilliseconds < timeoutSeconds * 1000L
     }
 }
+
+/**
+ * Effective idle timeout for the HUD: while a manual diagnostic log capture is running the Diagnostic HUD never auto-hides
+ * (null = keep visible); otherwise the user's configured timeout applies unchanged. Pure UI policy: no camera commands.
+ */
+fun effectiveHudTimeout(configuredSeconds: Int?, diagnosticCaptureActive: Boolean): Int? =
+    if (diagnosticCaptureActive) null else configuredSeconds
