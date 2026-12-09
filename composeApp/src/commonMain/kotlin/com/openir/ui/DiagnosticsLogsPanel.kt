@@ -63,6 +63,7 @@ internal fun captureHeader(state: OpenIrState): List<String> {
         capabilities = profile?.capabilities?.summary.orEmpty(),
         usbDevices = usb,
         savedSettings = runCatching { state.settings.savedSettingsForActiveCamera() }.getOrDefault(emptyList()),
+        simulated = profile?.isSimulated == true,
     )
 }
 

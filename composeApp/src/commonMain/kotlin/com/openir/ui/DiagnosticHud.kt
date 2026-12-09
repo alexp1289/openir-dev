@@ -120,6 +120,8 @@ fun DiagnosticHud(state: OpenIrState, hud: HudController, onOpenSettings: () -> 
                     Text("LOGGING · ${formatElapsed((now - capture.startedAtMs).coerceAtLeast(0))}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = red, maxLines = 1)
                 }
                 (status as? CameraStatus.Live)?.let { Text(it.profile.displayName, fontSize = 12.sp, maxLines = 1) }
+                // Demo Mode output is simulated: say so on screen for the whole capture (the log lines carry the same tag).
+                if (status.profile?.isSimulated == true) Text("DEMO · simulated data (UI / timing test only)", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = androidx.compose.material3.MaterialTheme.colorScheme.tertiary, maxLines = 1)
                 state.gainStepsVersion // read so the stacked rows recompose when steps change
                 // Step rows stay up after the sequence finishes (all checkmarks) until the next subject starts.
                 (if (state.subjectActive || banner != null) state.gainSteps.rows(now) else emptyList()).forEach { r ->

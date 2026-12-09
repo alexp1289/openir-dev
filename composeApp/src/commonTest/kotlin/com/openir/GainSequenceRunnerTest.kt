@@ -107,6 +107,66 @@ class GainSequenceRunnerTest {
         r.start(5 * stepMs); assertEquals(1, r.stepNumber); assertTrue(r.running)
     }
 
+    // ---- streaming health: Demo (simulated) frames must count exactly like a real camera's (regression: Demo aborted at 15 s) ----
+
+    /** Plays a run the way App.kt does: a tick every 100 ms, a simulated frame every 40 ms (25 Hz) while [framesAt] says frames flow. */
+    private fun play(runner: GainSequenceRunner, untilMs: Long, framesAt: (Long) -> Boolean): List<Pair<Long, Event>> {
+        val events = mutableListOf<Pair<Long, Event>>()
+        var lastFrame: Long? = null
+        var t = 0L
+        while (t <= untilMs) {
+            if (t % 40 == 0L && framesAt(t)) lastFrame = t
+            if (t % 100 == 0L) runner.tick(t, GainSequenceRunner.cameraStreaming(lastFrame, t)).let { if (it != Event.None) events += t to it }
+            t += 20
+        }
+        return events
+    }
+
+    @Test fun cameraStreamingFollowsFrameActivityOnly() {
+        assertFalse(GainSequenceRunner.cameraStreaming(null, 5_000), "no frame yet")
+        assertTrue(GainSequenceRunner.cameraStreaming(1_000, 1_000))
+        assertTrue(GainSequenceRunner.cameraStreaming(1_000, 1_000 + GainSequenceRunner.FRAME_STALE_MS))
+        assertFalse(GainSequenceRunner.cameraStreaming(1_000, 1_001 + GainSequenceRunner.FRAME_STALE_MS))
+    }
+
+    @Test fun demoStreamRunsAllFourStepsWithoutTheNonStreamingAbort() {
+        val r = started()
+        val events = play(r, 4 * stepMs + 500) { true } // simulated frames never stop, as in Demo Mode
+        assertEquals(listOf(Event.Advance(2, false), Event.Advance(3, true), Event.Advance(4, false), Event.Complete), events.map { it.second })
+        assertTrue(events.none { it.second is Event.Abort }, "an active simulated stream is never reported as not streaming")
+        assertEquals(Phase.COMPLETE, r.phase)
+        assertEquals(listOf(stepMs, 2 * stepMs, 3 * stepMs, 4 * stepMs), events.map { it.first }, "exact 90 s steps")
+    }
+
+    @Test fun demoStreamSurvivesPastTheOldFifteenSecondAbort() {
+        val r = started()
+        val events = play(r, GainSequenceRunner.NOT_LIVE_GRACE_MS * 3) { true }
+        assertTrue(events.isEmpty() && r.running, "still on step 1 at 45 s")
+    }
+
+    @Test fun brieflyPausedFramesDoNotAbort() { // NUC hold / gain-switch freeze: frames pause for a few seconds, then resume
+        val r = started()
+        val events = play(r, 4 * stepMs + 500) { t -> t < 50_000 || t >= 58_000 }
+        assertTrue(events.none { it.second is Event.Abort }); assertEquals(Phase.COMPLETE, r.phase)
+    }
+
+    @Test fun aStreamThatReallyStopsStillAbortsAsAPartialSubject() {
+        val r = started()
+        val events = play(r, 120_000) { t -> t < 30_000 } // frames end at 30 s
+        val abort = events.single().second as Event.Abort
+        assertEquals(1, abort.stepNumber); assertTrue(abort.reason.startsWith("camera not streaming"))
+        val at = events.single().first
+        assertTrue(at >= 30_000 + GainSequenceRunner.FRAME_STALE_MS + GainSequenceRunner.NOT_LIVE_GRACE_MS - 200 &&
+            at <= 30_000 + GainSequenceRunner.FRAME_STALE_MS + GainSequenceRunner.NOT_LIVE_GRACE_MS + 400, "aborted at $at ms")
+        assertEquals(Phase.ABORTED, r.phase)
+    }
+
+    @Test fun streamThatResumesAfterAGapKeepsTheRunGoing() {
+        val r = started()
+        val events = play(r, 4 * stepMs + 500) { t -> t < 20_000 || t >= 31_000 } // 11 s gap: under 2 s stale + 15 s grace
+        assertTrue(events.none { it.second is Event.Abort }); assertEquals(Phase.COMPLETE, r.phase)
+    }
+
     @Test fun customPlanIsHonoured() {
         val r = GainSequenceRunner(plan = listOf(true, false), stepMs = 1_000).also { it.start(0) }
         assertEquals(Event.Advance(2, false), r.tick(1_000, true))

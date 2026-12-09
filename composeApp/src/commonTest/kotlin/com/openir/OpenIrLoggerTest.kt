@@ -182,6 +182,13 @@ class OpenIrLoggerTest {
         listOf("OpenIR 1.0", "Driver id: thermalmaster", "Camera model: Thermal Master P3", "manualShutter=yes", "gainSwitching=no", "3474:45A2", "rotation=90").forEach { assertTrue(text.contains(it), it) }
     }
 
+    @Test fun sessionHeaderStatesTheDataSourceSoDemoLogsAreNeverReadAsHardware() {
+        val demo = buildSessionHeader(listOf("OpenIR 1.0"), "Demo", null, "Demo Mode (simulated)", emptyList(), emptyList(), emptyList(), simulated = true).joinToString("\n")
+        assertTrue(demo.contains("Data source: SIMULATED (Demo Mode)") && demo.contains("NOT hardware telemetry"), demo)
+        val real = buildSessionHeader(listOf("OpenIR 1.0"), "Live", "thermalmaster", "Thermal Master P3", emptyList(), emptyList(), emptyList()).joinToString("\n")
+        assertTrue(real.contains("Data source: hardware camera") && !real.contains("SIMULATED"), real)
+    }
+
     @Test fun noHardwareSectionWhenTheActiveDriverContributesNothing() {
         val store = MemStore(); OpenIrLogger.init(store)
         OpenIrLogger.i("USB", "attach")

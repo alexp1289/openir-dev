@@ -8,6 +8,8 @@ package com.openir.diag
 class SubjectMarker(private val nowMs: () -> Long = { OpenIrLogger.clock() }, private val debounceMs: Long = DEBOUNCE_MS) {
     var number = 0; private set
     var active = false; private set
+    /** True while the source is Demo Mode: START / END lines then carry [SimulatedData.TAG]. Set by the caller before each tap / close. */
+    var simulated = false
     private var startedAt = 0L
     private var lastTapAt = Long.MIN_VALUE
 
@@ -33,7 +35,7 @@ class SubjectMarker(private val nowMs: () -> Long = { OpenIrLogger.clock() }, pr
     private fun start(now: Long, frameSerial: Long?, gainMode: String?, tag: String, scene: String?) {
         if (active) end(now, frameSerial, gainMode, tag, autoClosed = true, scene)
         number++; active = true; startedAt = now
-        OpenIrLogger.i(tag, "Subject #$number START at ${Instants.iso(now)} (UTC)${scene?.let { " $it" } ?: ""}", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
+        OpenIrLogger.i(tag, "Subject #$number START at ${Instants.iso(now)} (UTC)${SimulatedData.note(simulated)}${scene?.let { " $it" } ?: ""}", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
     }
 
     /** Ends the open subject (no-op when none). Used when the capture stops or the camera goes away. */
@@ -45,7 +47,7 @@ class SubjectMarker(private val nowMs: () -> Long = { OpenIrLogger.clock() }, pr
     fun reset() { number = 0; active = false; lastTapAt = Long.MIN_VALUE }
 
     private fun end(now: Long, frameSerial: Long?, gainMode: String?, tag: String, autoClosed: Boolean, scene: String?) {
-        OpenIrLogger.i(tag, "Subject #$number END elapsed=${now - startedAt} ms autoClosed=$autoClosed${scene?.let { " $it" } ?: ""}; during it: ${eventCounts(startedAt)}", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
+        OpenIrLogger.i(tag, "Subject #$number END elapsed=${now - startedAt} ms autoClosed=$autoClosed${SimulatedData.note(simulated)}${scene?.let { " $it" } ?: ""}; during it: ${eventCounts(startedAt)}", LogMeta.of(frameSerial = frameSerial, gainMode = gainMode))
         active = false
     }
 

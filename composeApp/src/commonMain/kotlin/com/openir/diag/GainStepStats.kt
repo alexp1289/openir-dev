@@ -37,6 +37,7 @@ internal class GainStepStats(
     val stepNumber: Int, val gainLabel: String, private val gainName: String, val startedAtMs: Long,
     val subjectNumber: Int, private val fps: Int = 0, private val durationMs: Long = DURATION_MS, private val settleWindowMs: Long = SETTLE_WINDOW_MS,
     private val driftSkipMs: Long = DRIFT_SKIP_MS,
+    private val simulated: Boolean = false,
 ) {
     private var frames = 0
     private var otherGain = 0
@@ -79,7 +80,7 @@ internal class GainStepStats(
         closed = true
         val elapsed = (endMs - startedAtMs).coerceIn(0, Long.MAX_VALUE)
         val complete = elapsed >= durationMs
-        val head = "Gain step #$stepNumber $gainLabel " + (if (complete) "complete (${secs(durationMs)} s)" else "ended early after ${secs(elapsed)} s") + " [Subject #$subjectNumber]"
+        val head = "Gain step #$stepNumber $gainLabel " + (if (complete) "complete (${secs(durationMs)} s)" else "ended early after ${secs(elapsed)} s") + " [Subject #$subjectNumber]" + SimulatedData.note(simulated)
         val expected = if (fps > 0) elapsed * fps / 1000 else 0L
         // Samples are INCOMPLETE when under 90% of the native-rate frames expected for the elapsed time arrived at this gain (stalls, NUC holds, switch lag).
         val samples = if (expected <= 0) "" else if (frames < expected * 9 / 10) " samples=INCOMPLETE($frames of ~$expected expected)" else " samples=OK($frames of ~$expected expected)"
@@ -129,12 +130,12 @@ internal class GainStepResult(val stepNumber: Int, val gainLabel: String, val co
  * One line comparing a subject's gain steps against its first step, in factory deg C (settled means). With no reference thermometer this
  * shows how High vs Low agree and how far the repeated High drifted. Steps that ended early or have incomplete samples are marked `*`.
  */
-internal fun gainComparisonLine(subjectNumber: Int, results: List<GainStepResult>): String? {
+internal fun gainComparisonLine(subjectNumber: Int, results: List<GainStepResult>, simulated: Boolean = false): String? {
     val usable = results.filter { it.settledC != null }
     if (usable.size < 2) return null
     val first = usable.first()
     val parts = usable.joinToString(" | ") { r -> "#${r.stepNumber} ${r.gainLabel} ${fmtFixed(r.settledC!!, 2)} C" + if (!r.complete || !r.samplesOk) "*" else "" }
     val deltas = usable.drop(1).joinToString(", ") { r -> "#${r.stepNumber} ${r.gainLabel} ${fmtFixed(r.settledC!! - first.settledC!!, 2, signed = true)} C" }
     val flagged = if (usable.any { !it.complete || !it.samplesOk }) " (* = ended early or incomplete samples)" else ""
-    return "Gain comparison [Subject #$subjectNumber] settled means: $parts; vs step #${first.stepNumber}: $deltas$flagged (factory C, no reference)"
+    return "Gain comparison [Subject #$subjectNumber]${SimulatedData.note(simulated)} settled means: $parts; vs step #${first.stepNumber}: $deltas$flagged (factory C, no reference)"
 }

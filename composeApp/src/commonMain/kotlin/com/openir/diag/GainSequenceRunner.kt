@@ -54,7 +54,7 @@ internal class GainSequenceRunner(
     }
 
     /**
-     * Call periodically while running. [cameraLive] is whether the camera is currently streaming; a camera that is briefly not live
+     * Call periodically while running. [cameraLive] is whether frames are currently arriving ([cameraStreaming]); a camera that is briefly not live
      * (a gain command can re-enumerate the device) is tolerated for [notLiveGraceMs], after which the sequence aborts. A step boundary
      * is never crossed while the camera is not live: the next gain command waits for it.
      */
@@ -95,6 +95,14 @@ internal class GainSequenceRunner(
     fun reset() { phase = Phase.IDLE; stepIndex = 0; stepStartedAt = 0L; notLiveSince = null; armedAt = null }
 
     companion object {
+        /**
+         * Whether frames are arriving: the newest frame was delivered no more than [FRAME_STALE_MS] before [nowMs]. Frame activity is the single
+         * health signal for every source (a real camera or the simulated Demo stream), so no source is mistaken for "not streaming" because of
+         * its status label. Pure; [lastFrameAtMs] is null before the first frame.
+         */
+        fun cameraStreaming(lastFrameAtMs: Long?, nowMs: Long): Boolean = lastFrameAtMs != null && nowMs - lastFrameAtMs <= FRAME_STALE_MS
+        /** No frame for this long counts as "not streaming" (a NUC hold or gain-switch freeze is shorter or is covered by [NOT_LIVE_GRACE_MS]). */
+        const val FRAME_STALE_MS = 2_000L
         /** A not-streaming camera is tolerated this long (device re-enumeration after a gain command) before the sequence is abandoned. */
         const val NOT_LIVE_GRACE_MS = 15_000L
         const val ABORT_ARM_DELAY_MS = 400L
