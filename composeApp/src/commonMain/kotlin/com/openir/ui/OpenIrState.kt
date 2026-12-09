@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.Density
 import com.openir.device.CameraManager
 import com.openir.diag.DiagnosticLogger
 import com.openir.diag.OpenIrLogger
-import com.openir.device.CameraStatus
 import com.openir.device.GainMode
 import com.openir.device.ThermalFrame
 import com.openir.platform.PlatformServices
@@ -269,7 +268,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (nowMs - lastFrameMs > 150 || rawFrame?.gain != raw.gain) denoiser.reset()
         lastFrameMs = nowMs
         rawFrame = raw
-        feedStepStats(raw, OpenIrLogger.clock())
+        val logNow = OpenIrLogger.clock()
+        lastFrameAtMs = logNow // streaming heartbeat for the subject sequence: every source (camera or Demo) delivers frames through here
+        feedStepStats(raw, logNow)
         val depth = settings.denoise.frames
         val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
@@ -382,6 +383,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private var gainSwitchTarget: GainMode? = null
     /** When the last sequence completed or was stopped (start-tap lockout, see [tapSubject]). */
     private var sequenceEndedAt: Long? = null
+    /** [OpenIrLogger.clock] time of the newest delivered frame (null before the first); the sequence's streaming check reads this, not the status label. */
+    private var lastFrameAtMs: Long? = null
     /** HUD snapshot of the sequence at [nowMs]. */
     internal fun sequenceHud(nowMs: Long): SequenceHud = SequenceHud(
         sequence.phase, sequence.stepNumber, sequence.totalSteps, if (sequence.stepHigh) "High Gain" else "Low Gain",
@@ -396,7 +399,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (!sequence.running) return
         val now = OpenIrLogger.clock()
         if (!OpenIrLogger.captureState.value.active) { abortSequence(sequence.abort("log capture ended"), frame); return }
-        when (val e = sequence.tick(now, camera.status.value is CameraStatus.Live)) {
+        when (val e = sequence.tick(now, com.openir.diag.GainSequenceRunner.cameraStreaming(lastFrameAtMs, now))) {
             com.openir.diag.GainSequenceRunner.Event.None -> {}
             is com.openir.diag.GainSequenceRunner.Event.Advance -> {
                 finishStepStats(now); gainSteps.switchTo(e.high, now); gainStepsVersion++
