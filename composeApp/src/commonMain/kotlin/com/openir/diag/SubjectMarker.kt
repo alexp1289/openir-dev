@@ -21,6 +21,9 @@ class SubjectMarker(private val nowMs: () -> Long = { OpenIrLogger.clock() }, pr
         return true
     }
 
+    /** True when a tap right now would be swallowed by the debounce (lets callers skip their own side effects for it). */
+    fun isDebounced(): Boolean = lastTapAt != Long.MIN_VALUE && nowMs() - lastTapAt < debounceMs
+
     /** Starts the next subject; a still-open one is closed first with `autoClosed=true`. */
     fun start(frameSerial: Long?, gainMode: String?, tag: String = TAG, scene: String? = null) {
         val now = nowMs(); lastTapAt = now

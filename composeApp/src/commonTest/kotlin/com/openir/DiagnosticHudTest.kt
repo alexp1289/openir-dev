@@ -1,7 +1,11 @@
 package com.openir
 
+import com.openir.diag.GainSequenceRunner.Phase
+import com.openir.ui.SequenceHud
 import com.openir.ui.diagnosticHudActions
 import com.openir.ui.gainCountdownSeconds
+import com.openir.ui.sequenceBanner
+import com.openir.ui.subjectButtonLabel
 import kotlin.test.assertNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -22,6 +26,43 @@ class DiagnosticHudTest {
         val a = diagnosticHudActions(false, 0, true, false, false)
         assertFalse(a[1].enabled); assertFalse(a[2].enabled); assertTrue(a[3].enabled)
     }
+    private fun running(step: Int = 2, left: Int = 47, armed: Boolean = false, switching: Boolean = false) =
+        SequenceHud(Phase.RUNNING, step, 4, if (step % 2 == 1) "High Gain" else "Low Gain", left, armed, switching)
+
+    @Test fun subjectButtonShowsStepAndCountdownWhileTheSequenceRuns() {
+        val a = diagnosticHudActions(true, 1, false, true, true, running())
+        assertEquals("Subject #1 · Step 2/4 · 47s", a[0].label); assertTrue(a[0].selected && a[0].enabled)
+        assertEquals("Tap again to stop Subject #1", diagnosticHudActions(true, 1, false, true, true, running(armed = true))[0].label)
+    }
+    @Test fun gainButtonIsLockedWhileTheSequenceOwnsGain() {
+        assertFalse(diagnosticHudActions(true, 1, true, true, true, running())[2].enabled)
+        assertTrue(diagnosticHudActions(true, 1, true, true, true)[2].enabled, "manual flow keeps its gain toggle")
+        assertTrue(diagnosticHudActions(true, 1, true, true, true, running())[1].enabled, "NUC stays available")
+        assertEquals(listOf("subject", "nuc", "gain", "stop"), diagnosticHudActions(true, 1, true, true, true, running()).map { it.id })
+    }
+    @Test fun finishedSubjectNamesTheNextOneOnTheStartButton() {
+        val done = SequenceHud(Phase.COMPLETE, 4, 4)
+        val a = diagnosticHudActions(false, 1, false, true, true, done)
+        assertEquals("Start Subject #2", a[0].label); assertFalse(a[0].selected); assertTrue(a[0].enabled)
+        assertEquals("Start Subject", subjectButtonLabel(false, 0, SequenceHud.Idle))
+        assertEquals("End Subject #2", subjectButtonLabel(true, 2, SequenceHud.Idle), "no gain switching: manual end as before")
+    }
+    @Test fun completionBannerIsPersistentAndSaysWhenToStartTheNextSubject() {
+        val b = sequenceBanner(1, SequenceHud(Phase.COMPLETE, 4, 4))!!
+        assertEquals("Subject #1 COMPLETE ✓", b.title); assertTrue(b.ok)
+        assertTrue(b.detail.contains("ready for Subject #2"), b.detail)
+        assertNull(sequenceBanner(1, running())); assertNull(sequenceBanner(0, SequenceHud.Idle))
+    }
+    @Test fun abortedSequenceIsFlaggedAsPartial() {
+        val b = sequenceBanner(2, SequenceHud(Phase.ABORTED, 3, 4))!!
+        assertEquals("Subject #2 STOPPED at step 3/4", b.title); assertFalse(b.ok)
+        assertTrue(b.detail.contains("Partial data logged") && b.detail.contains("Subject #3"), b.detail)
+    }
+    @Test fun sequenceHudReportsRunningOnlyInThatPhase() {
+        assertTrue(running().running)
+        assertFalse(SequenceHud(Phase.COMPLETE, 4, 4).running); assertFalse(SequenceHud.Idle.running)
+    }
+
     @Test fun gainCountdownRunsFromTheFullStepToZero() {
         val full = com.openir.diag.GainSequence.STEP_SECONDS // derive from the single definition so a duration change cannot leave stale numbers
         val fullMs = full * 1000L
@@ -72,6 +113,19 @@ class GainStepLogTest {
     @Test fun noUndeclaredLabels() {
         val l = log(); l.begin(false, 0)
         assertTrue(l.rows(0).single().text.startsWith("Low Gain"))
+    }
+
+    @Test fun stoppedRunFreezesRowsAndKeepsFinishedCheckmarks() {
+        val l = log(); l.begin(true, 0); l.switchTo(false, 90_000)
+        l.stop(130_000)
+        val rows = l.rows(400_000) // later: nothing keeps counting down
+        assertEquals(listOf("High Gain · 0s ✓", "Low Gain · stopped"), rows.map { it.text })
+        assertEquals(listOf(true, false), rows.map { it.done })
+        l.begin(true, 500_000); assertEquals("High Gain · 80s", l.rows(510_000).single().text, "a new subject clears the stop")
+    }
+    @Test fun stopAfterTheLastStepFinishedStillShowsAllChecks() {
+        val l = log(); l.begin(true, 0); l.stop(90_000)
+        assertEquals("High Gain · 0s ✓", l.rows(95_000).single().text)
     }
 
     @Test fun planIsHighLowHighLowAtNinetySeconds() {

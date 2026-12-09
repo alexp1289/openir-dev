@@ -37,3 +37,10 @@ class HudController {
  */
 fun effectiveHudTimeout(configuredSeconds: Int?, diagnosticCaptureActive: Boolean): Int? =
     if (diagnosticCaptureActive) null else configuredSeconds
+
+/**
+ * Whether the edge HUD is drawn. While a manual diagnostic log capture is active the Diagnostic HUD stays up regardless of the idle timer
+ * and Clean View (its Subject / Stop controls and the sequence status must never be hidden mid-run); split-screen still shows the image only.
+ */
+fun diagnosticHudShown(hudVisible: Boolean, cleanView: Boolean, multiWindow: Boolean, diagnosticCaptureActive: Boolean): Boolean =
+    !multiWindow && (diagnosticCaptureActive || (hudVisible && !cleanView))

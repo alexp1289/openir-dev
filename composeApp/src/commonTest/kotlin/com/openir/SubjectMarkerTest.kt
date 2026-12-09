@@ -59,6 +59,34 @@ class SubjectMarkerTest {
         assertTrue(lines().last().message.startsWith("Subject #1 START"))
     }
 
+    @Test fun isDebouncedMatchesWhatTapWouldIgnore() {
+        val m = marker()
+        assertFalse(m.isDebounced(), "first tap is never debounced")
+        m.tap(1, "HIGH"); now += 399
+        assertTrue(m.isDebounced()); assertFalse(m.tap(2, "HIGH"))
+        now += 1
+        assertFalse(m.isDebounced()); assertTrue(m.tap(3, "HIGH"))
+        m.reset(); assertFalse(m.isDebounced())
+    }
+
+    @Test fun completedSequenceEndsTheSubjectWithoutAutoClose() {
+        val m = marker(); m.start(1, "HIGH"); now += 360_000
+        m.close(9, "LOW", autoClosed = false, scene = "sequence=complete steps=4/4")
+        val end = lines().last().message
+        assertTrue(end.startsWith("Subject #1 END elapsed=360000 ms autoClosed=false sequence=complete steps=4/4"), end)
+        assertFalse(m.active)
+    }
+
+    @Test fun abortedSequenceIsAutoClosedAndNamesTheStepAndKeepsTheTally() {
+        val m = marker(); m.start(1, "HIGH"); now += 100_000
+        OpenIrLogger.i("thermalmaster", "Gain command: LOW"); OpenIrLogger.i("thermalmaster", "Gain transition HIGH -> LOW")
+        now += 50_000
+        m.close(9, "LOW", autoClosed = true, scene = "Sequence aborted at step 2/4 (camera not streaming for 15 s)")
+        val end = lines().last().message
+        assertTrue(end.contains("autoClosed=true") && end.contains("Sequence aborted at step 2/4"), end)
+        assertTrue(end.contains("gainCommands=1") && end.contains("gainTransitions=1"), "per-subject tally survives an abort: $end")
+    }
+
     @Test fun markersAreRecordedInsideAManualCapture() {
         OpenIrLogger.startCapture(emptyList())
         val m = marker(); m.start(5, "HIGH"); now += 100; m.close(6, "HIGH")
