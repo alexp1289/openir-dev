@@ -51,6 +51,9 @@ internal class GainStepStats(
     private class Sample(val t: Long, val rawMean: Double, val cMean: Double)
     private val tail = ArrayDeque<Sample>()
     var lastSerial: Long? = null; private set
+    // Serial accounting over every frame offered to this step (before the gain / NUC filters); read-only, never affects the statistics.
+    private var firstOffered: Long? = null; private var lastOffered: Long? = null
+    private var offered = 0; private var serialsIncreasing = true
     /** True once a frame past the step's duration (or [finish] with the full duration elapsed) closed the step. */
     var closed = false; private set
 
@@ -58,6 +61,10 @@ internal class GainStepStats(
     fun add(nowMs: Long, serial: Long, frameGain: String, agg: FrameAggregate, nucActive: Boolean = false, repeatedFrame: Boolean = false): Boolean {
         if (closed) return false
         if (nowMs - startedAtMs >= durationMs) return true
+        offered++
+        if (firstOffered == null) firstOffered = serial
+        else if (serial <= (lastOffered ?: serial)) serialsIncreasing = false
+        lastOffered = serial
         if (frameGain != gainName) { otherGain++; return false }
         // Shutter-cycle frames are held / partial / re-delivered duplicates: counted, not measured.
         if (nucActive || repeatedFrame) { nucFrames++; return false }
@@ -84,7 +91,8 @@ internal class GainStepStats(
         val expected = if (fps > 0) elapsed * fps / 1000 else 0L
         // Samples are INCOMPLETE when under 90% of the native-rate frames expected for the elapsed time arrived at this gain (stalls, NUC holds, switch lag).
         val samples = if (expected <= 0) "" else if (frames < expected * 9 / 10) " samples=INCOMPLETE($frames of ~$expected expected)" else " samples=OK($frames of ~$expected expected)"
-        if (frames == 0) { result = GainStepResult(stepNumber, gainLabel, complete, false, null, null); return "$head: no frames at this gain (otherGainFrames=$otherGain nucFrames=$nucFrames)$samples" }
+        val serialInfo = serialAccounting()
+        if (frames == 0) { result = GainStepResult(stepNumber, gainLabel, complete, false, null, null); return "$head: no frames at this gain (otherGainFrames=$otherGain nucFrames=$nucFrames)$samples$serialInfo" }
         val n = tail.size
         val settledC = if (n == 0) null else tail.sumOf { it.cMean } / n
         result = GainStepResult(stepNumber, gainLabel, complete, !samples.contains("INCOMPLETE"), settledC, if (n == 0) null else tail.sumOf { it.rawMean } / n)
@@ -92,8 +100,21 @@ internal class GainStepStats(
         val drift = if (settledC != null && headN > 0) " drift(settled-vs ${secs(driftSkipMs)}-${secs(driftSkipMs + settleWindowMs)} s)=${fmtFixed(settledC - headSum / headN, 3, signed = true)} C" else ""
         val settled = if (n == 0) "settled: none"
             else "settled(last ${secs(settleWindowMs)} s, frames=$n) rawMean=${f(tail.sumOf { it.rawMean } / n, 1)} C mean=${f(tail.sumOf { it.cMean } / n, 2)}"
-        return "$head: frames=$frames otherGainFrames=$otherGain nucFrames=$nucFrames$samples raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
+        return "$head: frames=$frames otherGainFrames=$otherGain nucFrames=$nucFrames$samples$serialInfo raw[min=$rawMin mean=${f(rawMeanSum / frames, 1)} max=$rawMax] " +
             "C[min=${f(cMin.toDouble(), 2)} mean=${f(cMeanSum / frames, 2)} max=${f(cMax.toDouble(), 2)}] $settled$noise$drift (factory C, aggregates only)"
+    }
+
+    /**
+     * ` serialSpan=N unseen=M`: N = first..last serial offered to this step (inclusive), M = N - (frames + otherGainFrames + nucFrames), i.e. frames
+     * the source numbered but this step never received (UI poll overwrites and/or source-side gaps such as a shutter pause). Empty (omitted) when
+     * serials did not strictly increase, fewer than one frame arrived, or the tally would be negative; diagnostic only, never feeds [samples].
+     */
+    private fun serialAccounting(): String {
+        val first = firstOffered ?: return ""; val last = lastOffered ?: return ""
+        if (!serialsIncreasing || offered == 0) return ""
+        val span = last - first + 1
+        val unseen = span - offered
+        return if (unseen < 0) "" else " serialSpan=$span unseen=$unseen"
     }
 
     private fun secs(ms: Long) = f(ms / 1000.0, 1)
