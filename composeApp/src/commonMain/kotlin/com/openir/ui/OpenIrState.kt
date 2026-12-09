@@ -360,6 +360,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
         // A tap right after a sequence ended is ignored briefly, so the second tap of a stop request cannot start the next subject by accident.
         if (sequenceEndedAt?.let { now - it < com.openir.diag.GainSequenceRunner.START_LOCKOUT_MS } == true || subjectMarker.isDebounced()) return
+        subjectMarker.simulated = simulatedSource
         val wasActive = subjectMarker.active
         if (wasActive) { finishStepStats(now); logGainComparison(subjectNumber) } // before the END line so they land inside the subject
         subjectMarker.tap(f?.serial, f?.gain?.name, scene = sceneSummary(f))
@@ -376,6 +377,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             if (canSwitch) { sequence.start(stepStart); if (commanded) gainSwitchTarget = GainMode.HIGH }
         } else if (!subjectActive && wasActive) { gainSteps.clear(); gainStepsVersion++ }
     }
+
+    /** True while the active source is Demo Mode (a simulated profile): its Subject / GainStep output is tagged so it is never read as hardware data. */
+    private val simulatedSource: Boolean get() = (rawFrame?.profile ?: camera.status.value.profile)?.isSimulated == true
 
     /** The automatic 4-step plan for the active subject (display + timing only; the gain command itself goes through [commandGain]). */
     internal val sequence = com.openir.diag.GainSequenceRunner()
@@ -404,7 +408,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             is com.openir.diag.GainSequenceRunner.Event.Advance -> {
                 finishStepStats(now); gainSteps.switchTo(e.high, now); gainStepsVersion++
                 openStepStats(e.high, now)
-                OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Sequence step ${e.stepNumber}/${sequence.totalSteps}: switching to ${if (e.high) "High Gain" else "Low Gain"} [Subject #$subjectNumber]")
+                OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Sequence step ${e.stepNumber}/${sequence.totalSteps}: switching to ${if (e.high) "High Gain" else "Low Gain"} [Subject #$subjectNumber]${com.openir.diag.SimulatedData.note(simulatedSource)}")
                 commandGain(e.high)
             }
             com.openir.diag.GainSequenceRunner.Event.Complete -> completeSequence(now)
@@ -416,9 +420,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private fun completeSequence(now: Long) {
         val f = frame
         finishStepStats(now); logGainComparison(subjectNumber)
+        subjectMarker.simulated = simulatedSource
         subjectMarker.close(f?.serial, f?.gain?.name, autoClosed = false, scene = listOfNotNull(sceneSummary(f), "sequence=complete steps=${sequence.totalSteps}/${sequence.totalSteps}").joinToString(" "))
         subjectActive = false; gainSwitchTarget = null; sequenceEndedAt = now
-        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Subject #$subjectNumber sequence complete (${sequence.totalSteps}/${sequence.totalSteps}): safe to start Subject #${subjectNumber + 1}", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
+        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "Subject #$subjectNumber sequence complete (${sequence.totalSteps}/${sequence.totalSteps}): safe to start Subject #${subjectNumber + 1}${com.openir.diag.SimulatedData.note(simulatedSource)}", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
     }
 
     /**
@@ -429,10 +434,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val now = OpenIrLogger.clock()
         finishStepStats(now); logGainComparison(subjectNumber)
         val note = "Sequence aborted at step ${e.stepNumber}/${sequence.totalSteps} (${e.reason})"
+        subjectMarker.simulated = simulatedSource
         subjectMarker.close(f?.serial, f?.gain?.name, autoClosed = true, scene = listOfNotNull(sceneSummary(f), note).joinToString(" "))
         subjectActive = false; gainSwitchTarget = null; sequenceEndedAt = now
         gainSteps.stop(now); gainStepsVersion++
-        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "$note [Subject #$subjectNumber]: partial data kept", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
+        OpenIrLogger.i(com.openir.diag.SubjectMarker.TAG, "$note [Subject #$subjectNumber]${com.openir.diag.SimulatedData.note(simulatedSource)}: partial data kept", com.openir.diag.LogMeta.of(frameSerial = f?.serial, gainMode = f?.gain?.name))
     }
     /** Raw min / mean / max of the displayed frame (aggregates only, no pixels) so each subject marker carries its scene. */
     private fun sceneSummary(f: ThermalFrame?): String? {
@@ -450,12 +456,12 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Subject-end line comparing the settled means of its gain steps (aggregates only); clears the collected results. */
     private fun logGainComparison(subject: Int) {
         val results = stepResults.toList(); stepResults.clear()
-        runCatching { com.openir.diag.gainComparisonLine(subject, results) }.getOrNull()?.let { OpenIrLogger.i("GainStep", it) }
+        runCatching { com.openir.diag.gainComparisonLine(subject, results, simulatedSource) }.getOrNull()?.let { OpenIrLogger.i("GainStep", it) }
     }
     /** Opens statistics for the newest gain step (read-only aggregates, logged when the step ends). */
     private fun openStepStats(high: Boolean, nowMs: Long) = runCatching {
         repeatDetector.reset()
-        stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber, fps = rawFrame?.profile?.nativeFps ?: 0)
+        stepStats = com.openir.diag.GainStepStats(gainSteps.steps.size.coerceAtLeast(1), if (high) "High Gain" else "Low Gain", if (high) GainMode.HIGH.name else GainMode.LOW.name, nowMs, subjectNumber, fps = rawFrame?.profile?.nativeFps ?: 0, simulated = simulatedSource)
     }.let { }
     /** Logs the open step's summary line (once) and forgets it. */
     private fun finishStepStats(nowMs: Long) {
@@ -487,6 +493,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         finishStepStats(OpenIrLogger.clock())
         if (subjectActive) logGainComparison(subjectNumber)
         val abortNote = if (sequence.running) "Sequence aborted at step ${sequence.stepNumber}/${sequence.totalSteps} (log ended)" else null
+        subjectMarker.simulated = simulatedSource
         subjectMarker.close(f?.serial, f?.gain?.name, scene = listOfNotNull(sceneSummary(f), abortNote).joinToString(" ").ifEmpty { null })
         if (sequence.running) sequence.abort("log ended")
         sequence.reset(); gainSwitchTarget = null; sequenceEndedAt = null

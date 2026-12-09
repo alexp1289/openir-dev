@@ -221,8 +221,10 @@ fun buildSessionHeader(
     capabilities: List<Pair<String, Boolean>>,
     usbDevices: List<String>,
     savedSettings: List<String>,
+    simulated: Boolean = false,
 ): List<String> = buildList {
     addAll(environment)
+    add(SimulatedData.header(simulated))
     add("Camera status: $cameraStatus")
     add("Driver id: ${driverId ?: "none"}")
     add("Camera model: ${modelName ?: "none"}")

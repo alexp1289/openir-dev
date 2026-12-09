@@ -87,6 +87,17 @@ class SubjectMarkerTest {
         assertTrue(end.contains("gainCommands=1") && end.contains("gainTransitions=1"), "per-subject tally survives an abort: $end")
     }
 
+    @Test fun demoRunsAreTaggedOnStartAndEndButHardwareRunsAreNot() {
+        val tag = com.openir.diag.SimulatedData.TAG
+        val m = marker(); m.simulated = true
+        m.start(1, "HIGH"); now += 1_000; m.close(2, "HIGH", autoClosed = false, scene = "sequence=complete steps=4/4")
+        val l = lines()
+        assertTrue(l[0].message.startsWith("Subject #1 START at ") && l[0].message.contains("(UTC) $tag"), l[0].message)
+        assertTrue(l[1].message.contains("autoClosed=false $tag sequence=complete"), l[1].message)
+        m.simulated = false; now += 1_000; m.start(3, "HIGH"); now += 1_000; m.close(4, "HIGH")
+        assertTrue(lines().drop(2).none { it.message.contains(tag) }, "switching back to hardware drops the tag")
+    }
+
     @Test fun markersAreRecordedInsideAManualCapture() {
         OpenIrLogger.startCapture(emptyList())
         val m = marker(); m.start(5, "HIGH"); now += 100; m.close(6, "HIGH")

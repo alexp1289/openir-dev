@@ -16,6 +16,19 @@ class GainStepStatsTest {
     private fun agg(raw: Int, c: Float) = FrameAggregate.of(intArrayOf(raw - 10, raw, raw + 10), floatArrayOf(c - 1f, c, c + 1f))!!
     private fun step(start: Long = 0) = GainStepStats(1, "High Gain", "HIGH", start, 1)
 
+    @Test fun demoStepAndComparisonLinesAreTaggedAndHardwareLinesAreNot() {
+        val tag = com.openir.diag.SimulatedData.TAG
+        fun finished(sim: Boolean): String {
+            val s = GainStepStats(1, "High Gain", "HIGH", 0, 2, simulated = sim)
+            s.add(1_000, 1, "HIGH", agg(1000, 20f)); return assertNotNull(s.finish(2_000))
+        }
+        assertTrue("[Subject #2] $tag:" in finished(true), finished(true))
+        assertFalse(tag in finished(false), "a real-camera line is unchanged")
+        val r = listOf(GainStepResult(1, "High Gain", true, true, 20.0, 1.0), GainStepResult(2, "Low Gain", true, true, 20.5, 1.0))
+        assertTrue(assertNotNull(gainComparisonLine(1, r, simulated = true)).startsWith("Gain comparison [Subject #1] $tag settled means:"))
+        assertFalse(tag in assertNotNull(gainComparisonLine(1, r)))
+    }
+
     @Test fun aggregateOfFrameHasMinMeanMax() {
         val a = agg(1000, 25f)
         assertEquals(990, a.rawMin); assertEquals(1010, a.rawMax); assertEquals(1000.0, a.rawMean)
