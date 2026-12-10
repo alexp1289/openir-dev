@@ -1,7 +1,15 @@
 package com.openir.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,12 +17,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openir.core.DetailEnhance
 import com.openir.core.Palette
+import com.openir.core.PaletteGroup
 import com.openir.platform.FileKind
 import com.openir.settings.AppSettings
 import com.openir.settings.HudTimeout
@@ -73,10 +83,7 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
 
         Section("Colormap")
-        Palette.entries.chunked(3).forEach { row ->
-            ChoiceRow(row, s.palette, { it.label }) { s.palette = it; state.render() }
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(bottom = 4.dp))
-        }
+        ColormapSetting(state)
         SwitchRow("Invert palette", s.invertPalette) { s.invertPalette = it; state.render() }
 
         Section("Orientation (saved for this camera)")
@@ -174,6 +181,44 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
 const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affecting spot or ROI temperatures"
 
 /** Detail Enhancement (DDE): Off / CPU / GPU selector plus a 0-100 % strength slider in steps of 5 % (enabled while DDE is on). */
+/**
+ * Colormaps grouped by [PaletteGroup], as wrapping swatch chips (no fixed column count, so nothing clips at 250% DPI). The star beside
+ * a chip puts that palette in the `P` hotkey / colour-bar-tap cycle; the last favourite cannot be removed.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColormapSetting(state: OpenIrState) {
+    val s = state.settings
+    val favorites = s.paletteFavorites
+    val rect = RoundedCornerShape(2.dp)
+    Hint("Tap a colormap to use it. ★ adds it to the P hotkey cycle (tap the colour bar to cycle too).")
+    PaletteGroup.entries.forEach { group ->
+        Text(group.label, Modifier.padding(top = 8.dp, bottom = 4.dp), fontSize = 13.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Palette.inGroup(group).forEach { p ->
+                val sel = s.palette == p
+                val brush = remember(p, s.invertPalette) { paletteBrush(p, s.invertPalette) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.heightIn(min = 48.dp)
+                            .background(if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, rect)
+                            .clickable { s.palette = p; state.render() }.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(width = 44.dp, height = 14.dp).background(brush, RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.size(8.dp))
+                        Text(p.label, fontSize = 13.sp, maxLines = 1, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    val fav = p in favorites
+                    Box(Modifier.size(40.dp).clickable { s.togglePaletteFavorite(p) }, contentAlignment = Alignment.Center) {
+                        Text(if (fav) "★" else "☆", fontSize = 18.sp, color = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DetailEnhancementSetting(state: OpenIrState) {
     DetailEnhancementModeSetting(state)

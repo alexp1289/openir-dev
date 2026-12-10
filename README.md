@@ -60,7 +60,7 @@ driver read from the device.
 ## Features
 
 **Phase 1:** driver architecture (`device/thermalmaster/` P3 / P1 model packages, `DemoCameraDriver`, lock-free triple buffer, 2 s auto-reconnect),
-Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge HUD (10 s default), nine palettes + invert,
+Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge HUD (10 s default), thirteen palettes in two groups (Thermal / Scientific: Ironbow, White Hot, Black Hot, Lava, Rainbow, Arctic, Grayscale, Inferno, Viridis, Magma, Plasma, Cividis, Turbo) + invert, with starred favourites for the `P` hotkey,
 °C/°F/K, spot / min / max markers, PNG snapshots (+ optional `.oir` raw sidecar), persisted settings, folder pickers.
 
 **Phase 2:**
@@ -85,7 +85,7 @@ Material 3 UI (system dark/light, Material You on Android 12+), auto-hiding edge
 | Key | Action | | Key | Action |
 |---|---|---|---|---|
 | `Space` | Snap photo | | `L` | Lock / unlock span |
-| `R` | Start / stop recording | | `P` | Next palette |
+| `R` | Start / stop recording | | `P` | Next favourite palette (★ in Settings) |
 | `N` | NUC shutter | | `H` | Hide / show HUD |
 | `3` | 2D / 3D view | | `Esc` | Back to live view |
 
