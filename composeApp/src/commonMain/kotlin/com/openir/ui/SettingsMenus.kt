@@ -110,6 +110,11 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         Section("Readouts")
         SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
         SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
+        SwitchRow("Live histogram", s.showHistogram) { s.showHistogram = it }
+        if (s.showHistogram) {
+            SwitchRow("Histogram: logarithmic counts", s.histogramLog) { s.histogramLog = it }
+            Hint("Distribution of the sensor's raw values, in the active unit. Tap the histogram to switch linear / log. Shown with the HUD; Clean View hides it.")
+        }
         SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
         SwitchRow("Auto hot spot", s.showHotSpot) { s.showHotSpot = it }
         SwitchRow("Auto cold spot", s.showColdSpot) { s.showColdSpot = it }

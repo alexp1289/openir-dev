@@ -170,6 +170,10 @@ class AppSettings(private val store: Settings = Settings()) {
     /** Master switch for the auto hot / cold spot markers (the HUD "Spots" button). */
     var showSpots by boolPref("showSpots", true)
     var showScaleBar by boolPref("showScaleBar", true)
+    /** Live raw histogram docked in the HUD (off by default so the HUD stays uncluttered). */
+    var showHistogram by boolPref("showHistogram", false)
+    /** Histogram bar heights: linear (false) or logarithmic (true). */
+    var histogramLog by boolPref("histogramLog", false)
     var showAverage by boolPref("showAverage", false)
     var preciseDecimals by boolPref("preciseDecimals", true)
     /** Burn crosshair, spots / ROI and the colour scale into saved photos and videos (false = clean thermal frames). Sidecars are unaffected. */
