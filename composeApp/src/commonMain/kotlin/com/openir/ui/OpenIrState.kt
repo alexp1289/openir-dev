@@ -160,6 +160,17 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val l = line ?: return null; val f = analysis?.frame ?: return null
         return lineCache.get(f.raw, f.profile.width, f.profile.height, l, radiometryKeyMemo(f), ::celsius)
     }
+    /**
+     * Mouse-hover cursor: snaps [fraction] to the nearest sample of the cached [lineProfile] and writes [lineCursor] only when that
+     * sample changes, so a hover over the same pixel costs no state write and no allocation (no re-sample, no boxing).
+     */
+    fun hoverLineCursor(fraction: Float) {
+        val p = lineProfile() ?: return
+        val i = p.indexAt(fraction)
+        val cur = lineCursor
+        if (cur != null && p.indexAt(cur) == i) return
+        lineCursor = p.fractionOf(i)
+    }
     fun clearLine() { line = null; lineCursor = null; lineCache.clear() }
     val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || line != null || customSpot != null || customSpot2 != null
     /** Removes every spot meter, the ROI box and the line probe. */

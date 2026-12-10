@@ -85,6 +85,9 @@ class LineProfile {
     /** Sample index nearest to [fraction] (0..1) of the way along the line. */
     fun indexAt(fraction: Float): Int = if (count <= 1) 0 else (fraction.coerceIn(0f, 1f) * (count - 1) + 0.5f).toInt()
 
+    /** Exact 0..1 position of sample [i]; the inverse of [indexAt], so a snapped cursor compares equal and never re-writes state. */
+    fun fractionOf(i: Int): Float = if (count <= 1) 0f else i.coerceIn(0, count - 1).toFloat() / (count - 1)
+
     fun minText(unit: TempUnit, decimals: Int) = unit.format(minC, decimals)
     fun maxText(unit: TempUnit, decimals: Int) = unit.format(maxC, decimals)
     fun deltaText(unit: TempUnit, decimals: Int) = SpotDelta.format(unit, deltaC, decimals)

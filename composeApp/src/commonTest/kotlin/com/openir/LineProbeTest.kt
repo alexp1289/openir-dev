@@ -135,4 +135,13 @@ class LineProbeTest {
         assertEquals(70f, assertNotNull(LinePlotDock.plan(1400f, 500f, false, true, 62f, 92f, 96f)).bottomPadDp) // side by side
         assertEquals(null, LinePlotDock.plan(900f, 200f, false, true, 62f, 92f, null))
     }
+
+    @Test fun hoverCursorSnapsToSamplesAndRoundTrips() {
+        val p = sample(matrix(), LineProbe(at(0, 3), at(9, 3)))
+        for (i in 0 until p.count) assertEquals(i, p.indexAt(p.fractionOf(i))) // snapped cursor is stable: re-hovering the same sample writes nothing
+        assertEquals(0f, p.fractionOf(-5)); assertEquals(1f, p.fractionOf(99))
+        // Any hover fraction lands on the nearest sample, and snapping it is idempotent.
+        for (f in listOf(0f, 0.04f, 0.5f, 0.97f, 1f)) { val i = p.indexAt(f); assertEquals(i, p.indexAt(p.fractionOf(i))) }
+        assertEquals(0f, sample(matrix(), LineProbe(at(4, 4), at(4, 4))).fractionOf(0)) // single-sample line
+    }
 }

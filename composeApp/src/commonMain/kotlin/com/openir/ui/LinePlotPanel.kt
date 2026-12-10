@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -46,6 +48,19 @@ fun LinePlotPanel(state: OpenIrState, hud: HudController, plan: LinePlotDock.Pla
         Canvas(
             Modifier.fillMaxSize().padding(6.dp)
                 .semantics { contentDescription = "Line profile plot. Drag to move the cursor along the line; tap the top line to switch between pixels and percent." }
+                .pointerInput("hover") {
+                    // Desktop mouse hover over the plot (below the header) moves the shared cursor without a button press.
+                    val headerPx = 16.dp.toPx()
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.type != PointerEventType.Move) continue
+                            val c = ev.changes[0]
+                            if (c.type != PointerType.Mouse || c.pressed || c.position.y <= headerPx) continue
+                            state.hoverLineCursor((c.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)

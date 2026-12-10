@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.isPrimaryPressed
@@ -77,7 +78,23 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
     val planNow by rememberUpdatedState(plan)
     val multiWindowNow by rememberUpdatedState(multiWindow)
     Canvas(
-        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput(Unit) {
+        modifier.fillMaxSize().onSizeChanged { viewSize = it }.pointerInput("lineHover") {
+            // Desktop mouse hover only (touch never produces a hover): with a line active, the cursor follows the pointer's projection
+            // onto the line while no button is down. Presses / drags stay with the gesture handler below; nothing is consumed.
+            awaitPointerEventScope {
+                while (true) {
+                    val ev = awaitPointerEvent()
+                    if (ev.type != PointerEventType.Move) continue
+                    val c = ev.changes[0]
+                    if (c.type != PointerType.Mouse || c.pressed || multiWindowNow) continue
+                    val l = state.line ?: continue
+                    val d = planNow?.dst ?: continue
+                    if (!com.openir.core.LineProbe.visible(l, settings.showSpots, settings.spot2Enabled) || !d.contains(c.position)) continue
+                    state.hoverLineCursor(com.openir.core.LineGeometry.project(
+                        c.position.x, c.position.y, d.left + l.a.x * d.width, d.top + l.a.y * d.height, d.left + l.b.x * d.width, d.top + l.b.y * d.height))
+                }
+            }
+        }.pointerInput(Unit) {
             // Keyed on Unit: keying on the per-frame state restarted this block every ~40 ms and cancelled taps mid-gesture.
             // Never consumes events; only a clean click or tap acts (and never the press that woke the HUD).
             awaitEachGesture {
