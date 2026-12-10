@@ -183,7 +183,7 @@ const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affec
 /** Detail Enhancement (DDE): Off / CPU / GPU selector plus a 0-100 % strength slider in steps of 5 % (enabled while DDE is on). */
 /**
  * Colormaps grouped by [PaletteGroup], as wrapping swatch chips (no fixed column count, so nothing clips at 250% DPI). The star beside
- * a chip puts that palette in the `P` hotkey / colour-bar-tap cycle; the last favourite cannot be removed.
+ * a chip puts that palette in the palette-cycle hotkey (`P`) / colour-bar-tap cycle; the last favourite cannot be removed.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -191,7 +191,7 @@ private fun ColormapSetting(state: OpenIrState) {
     val s = state.settings
     val favorites = s.paletteFavorites
     val rect = RoundedCornerShape(2.dp)
-    Hint("Tap a colormap to use it. ★ adds it to the P hotkey cycle (tap the colour bar to cycle too).")
+    Hint("Tap a colormap to use it. ★ adds it to the palette cycle: press the P key on a keyboard, or tap the colour bar on any device.")
     PaletteGroup.entries.forEach { group ->
         Text(group.label, Modifier.padding(top = 8.dp, bottom = 4.dp), fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

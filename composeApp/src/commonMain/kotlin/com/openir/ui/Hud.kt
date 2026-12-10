@@ -264,7 +264,7 @@ private fun PaletteMenu(state: OpenIrState, hud: HudController) {
             Text(s.palette.label, fontSize = 14.sp, maxLines = 1)
         }
         // Grouped (Thermal / Scientific), capped in height so it scrolls on short landscape phone screens. A star marks the palettes
-        // the P hotkey cycles through; stars are edited in Settings, so the HUD stays uncluttered.
+        // the palette-cycle hotkey (P) steps through; stars are edited in Settings, so the HUD stays uncluttered.
         DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
             val favorites = s.paletteFavorites
             PaletteGroup.entries.forEach { group ->

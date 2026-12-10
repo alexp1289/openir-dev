@@ -127,7 +127,7 @@ class AppSettings(private val store: Settings = Settings()) {
     var invertPalette by boolPref("invertPalette", false)
     /** Raw stored favourite palettes (comma-separated enum names); null = the default (original nine). Read through [paletteFavorites]. */
     private var paletteFavoritesCsv by strPref("paletteFavorites")
-    /** Palettes the `P` hotkey cycles through, in enum order. */
+    /** Palettes the palette-cycle hotkey (`P`) steps through, in enum order. */
     val paletteFavorites: List<Palette> get() = com.openir.core.PaletteCycle.parse(paletteFavoritesCsv)
     fun togglePaletteFavorite(p: Palette) {
         paletteFavoritesCsv = com.openir.core.PaletteCycle.encode(com.openir.core.PaletteCycle.toggle(paletteFavorites, p))

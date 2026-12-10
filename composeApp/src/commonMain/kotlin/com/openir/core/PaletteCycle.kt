@@ -1,7 +1,7 @@
 package com.openir.core
 
 /**
- * Favourite palettes: the subset the `P` hotkey and the colour-bar tap cycle through. The full list stays one menu tap away, so a
+ * Favourite palettes: the subset the palette-cycle hotkey (`P`) and the colour-bar tap cycle through. The full list stays one menu tap away, so a
  * growing palette list never makes cycling tedious. Stored as a comma-separated list of enum names; unknown names (for example from
  * a newer profile) are ignored.
  */
@@ -30,7 +30,7 @@ object PaletteCycle {
     }
 
     /**
-     * The palette `P` selects after [current]: the next favourite in enum order, wrapping around. If [current] is not a favourite
+     * The palette the palette-cycle hotkey (`P`) selects after [current]: the next favourite in enum order, wrapping around. If [current] is not a favourite
      * (picked from the full menu), this is the next favourite after it. An empty list falls back to [DEFAULT_FAVORITES].
      */
     fun next(current: Palette, favorites: List<Palette>): Palette {
