@@ -86,6 +86,22 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (frame != null) render() else superResImage = null
         return true
     }
+    /** Live histogram worker (bins off the UI thread); [histogramVersion] changes whenever a new result is published. */
+    var histogramVersion by mutableStateOf(0); private set
+    val histogram = com.openir.core.HistogramEngine(scope) { histogramVersion++ }
+    private val isoCutMemo = com.openir.core.CutRawMemo()
+    private val alarmHighCutMemo = com.openir.core.CutRawMemo()
+    private val alarmLowCutMemo = com.openir.core.CutRawMemo()
+    /** Raw boundaries for the histogram markers (span, isotherm, high / low alarm); each search re-runs only when its threshold or the radiometry changes. */
+    fun histogramCuts(): com.openir.core.HistogramCuts {
+        val key = radiometryKey(); val s = settings
+        return com.openir.core.HistogramCuts(
+            spanLo, spanHi,
+            if (s.isothermEnabled) isoCutMemo.get(s.isothermMode, s.isothermThresholdC, key, ::celsius) else null,
+            if (s.alarmHighEnabled) alarmHighCutMemo.get(com.openir.core.IsothermMode.ABOVE, s.alarmHighC, key, ::celsius) else null, // alarm: pixel >= limit
+            if (s.alarmLowEnabled) alarmLowCutMemo.get(com.openir.core.IsothermMode.BELOW, s.alarmLowC, key, ::celsius) else null,    // alarm: pixel <= limit
+        )
+    }
     var spanLo by mutableStateOf(0); private set
     var spanHi by mutableStateOf(1); private set
     var toast by mutableStateOf<String?>(null)
@@ -293,6 +309,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             spanLo = lo; spanHi = hi
         }
         frame = f; analysis = a
+        if (settings.showHistogram) histogram.submit(f.raw, f.profile.id, f.gain, f.serial, depth, a.min.raw, a.max.raw, spanLo, spanHi)
         updateAlarm(a, nowMs)
         feedCsv(a, nowMs)
         render()
@@ -306,7 +323,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      */
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
         DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}")
-        denoiser.reset(); spanInit = false; nucActive = false
+        denoiser.reset(); spanInit = false; nucActive = false; histogram.reset()
         spots = com.openir.core.SpotSet(); roi = null // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.

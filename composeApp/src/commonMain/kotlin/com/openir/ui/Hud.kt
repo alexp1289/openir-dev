@@ -199,6 +199,14 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
         else ShutterCluster(state, hud, false, onSnap, onRecord, Modifier.align(Alignment.CenterEnd))
 
+        // Optional live histogram (Settings > HUD & Overlays): centred above the bottom bar, above the shutter row in portrait.
+        // It lives inside the HUD, so idle auto-hide, Clean View and the diagnostic HUD all hide it with everything else.
+        if (s.showHistogram) {
+            com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value)?.let { plan ->
+                HistogramPanel(state, hud, plan, Modifier.align(Alignment.BottomCenter).padding(bottom = plan.bottomPadDp.dp, end = plan.endPadDp.dp))
+            }
+        }
+
         // Right edge: temperature scale bar (clear of the stacked top containers, and of the shutter rail in landscape)
         if (s.showScaleBar) {
             HudPill(hud, Modifier.align(Alignment.CenterEnd)
