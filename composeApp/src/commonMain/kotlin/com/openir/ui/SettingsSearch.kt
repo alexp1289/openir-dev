@@ -160,35 +160,47 @@ internal object SettingsSearch {
 
     fun tokens(query: String): List<String> = normalize(query).split(' ').filter { it.isNotEmpty() }
 
+    /** An entry with its strings normalised once, so a keystroke only does cheap `contains` / `startsWith` checks and no allocation per entry. */
+    private class Indexed(val entry: SettingEntry) {
+        val title = normalize(entry.title)
+        val titleWords = title.split(' ')
+        val keyWords: List<String> = entry.keywords.map(::normalize)
+        val keyTokens: List<String> = keyWords.flatMap { it.split(' ') }
+        val rest = normalize((entry.section ?: "") + " " + entry.summary + " " + SettingsCatalog.breadcrumb(entry))
+        val restWords = rest.split(' ')
+    }
+
+    private val catalogIndex: List<Indexed> by lazy { SettingsCatalog.all.map(::Indexed) }
+
     /**
-     * Every query token must match somewhere (AND). Score: title word-prefix 100, title substring 60, keyword 40, section / summary 20,
+     * Live filter-as-you-type. Every query token must match somewhere (AND), so each extra letter or word can only remove results.
+     * Tokens match as substrings at any length, which makes
+     * filtering strictly monotonic (a longer query never adds a result); word-start matches simply rank first. Score: title word-prefix 100, title substring 60, alias 40, section / summary 20,
      * plus a bonus when the title starts with the first token. Equal scores keep catalog order. Blank queries return nothing.
      */
     fun search(query: String, availability: SettingsAvailability, entries: List<SettingEntry> = SettingsCatalog.all): List<SearchResult> {
         val toks = tokens(query)
         if (toks.isEmpty()) return emptyList()
+        val index = if (entries === SettingsCatalog.all) catalogIndex else entries.map(::Indexed)
         val out = ArrayList<SearchResult>()
-        for (e in entries) {
+        for (ix in index) {
+            val e = ix.entry
             if (!e.available(availability)) continue
-            val title = normalize(e.title)
-            val titleWords = title.split(' ')
-            val keys = e.keywords.map(::normalize)
-            val rest = normalize((e.section ?: "") + " " + e.summary + " " + (SettingsCatalog.breadcrumb(e)))
             var total = 0
             var ok = true
             for (t in toks) {
                 val s = when {
-                    titleWords.any { it.startsWith(t) } -> 100
-                    title.contains(t) -> 60
-                    keys.any { k -> k.split(' ').any { it.startsWith(t) } || k.contains(t) } -> 40
-                    rest.contains(t) -> 20
+                    ix.titleWords.any { it.startsWith(t) } -> 100
+                    ix.title.contains(t) -> 60
+                    ix.keyTokens.any { it.startsWith(t) } || ix.keyWords.any { it.contains(t) } -> 40
+                    ix.rest.contains(t) -> 20
                     else -> 0
                 }
                 if (s == 0) { ok = false; break }
                 total += s
             }
             if (!ok) continue
-            if (title.startsWith(toks[0])) total += 25
+            if (ix.title.startsWith(toks[0])) total += 25
             out += SearchResult(e, total, SettingsCatalog.breadcrumb(e))
         }
         return out.sortedByDescending { it.score } // stable: ties keep catalog order

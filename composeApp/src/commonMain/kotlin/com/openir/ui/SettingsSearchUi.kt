@@ -27,6 +27,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -139,7 +140,7 @@ internal fun SettingsSearchResults(state: OpenIrState, search: SettingsSearchSta
         Text("Try a shorter word, or a synonym such as “palette”, “alarm” or “folder”.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    results.forEach { r ->
+    results.forEach { r -> key(r.entry.id) {
         Surface(
             Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { focusManager.clearFocus(); search.jump(state, SettingsCatalog.jump(r.entry)) },
             shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -153,5 +154,5 @@ internal fun SettingsSearchResults(state: OpenIrState, search: SettingsSearchSta
                 Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-    }
+    } }
 }

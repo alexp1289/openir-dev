@@ -98,5 +98,35 @@ class SettingsSearchTest {
         assertEquals("Settings", SettingsCatalog.breadcrumb(SettingsCatalog.REFLECTED))
     }
 
+    @Test fun oneLetterMatchesImmediatelyAndWordStartsRankFirst() {
+        val r = ids("h")
+        assertTrue(r.isNotEmpty() && "hud_timeout" in r && "histogram" in r)
+        val firstMidWord = r.indexOfFirst { id -> SettingsCatalog.all.first { it.id == id }.title.lowercase().split(' ', '-', '/', '(').none { w -> w.startsWith("h") } }
+        val lastWordStart = r.indexOfLast { id -> SettingsCatalog.all.first { it.id == id }.title.lowercase().split(' ', '-', '/', '(').any { w -> w.startsWith("h") } }
+        assertTrue(firstMidWord == -1 || lastWordStart < firstMidWord, "title word-starts must rank before other matches")
+    }
+
+    @Test fun eachExtraLetterOnlyNarrowsTheResults() {
+        for (word in listOf("histogram", "colormap", "alarm", "mirror horizontally", "save folder")) {
+            var prev = SettingsCatalog.all.map { it.id }.toSet()
+            for (n in 1..word.length) {
+                val cur = ids(word.take(n)).toSet()
+                assertTrue(prev.containsAll(cur), "'${word.take(n)}' added results not present for '${word.take(n - 1)}'")
+                prev = cur
+            }
+            assertTrue(prev.isNotEmpty(), word)
+        }
+    }
+
+    @Test fun trailingSpaceDoesNotChangeResults() = assertEquals(ids("alarm"), ids("alarm  "))
+
+    @Test fun keystrokeFilteringIsCheap() {
+        val big = (1..2000).map { i -> com.openir.ui.SettingEntry("e$i", Screen.SETTINGS_HUD, "Setting number $i", "Readouts", "summary $i", listOf("alias$i")) }
+        SettingsSearch.search("s", all, big) // warm up
+        val t0 = kotlin.time.TimeSource.Monotonic.markNow()
+        repeat(20) { SettingsSearch.search("setting 19", all) }
+        assertTrue(t0.elapsedNow().inWholeMilliseconds < 500, "catalog search must stay far below a frame budget")
+    }
+
     @Test fun veryLongQueryIsHandled() = assertTrue(ids("x".repeat(500)).isEmpty())
 }
