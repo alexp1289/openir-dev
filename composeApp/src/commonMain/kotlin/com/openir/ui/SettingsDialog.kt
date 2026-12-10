@@ -68,8 +68,12 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
 
 /** Row whose label comes from the search catalog, so the index and the UI share one string and the row is a jump target. */
 @Composable
-internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean) -> Unit) =
+internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean) -> Unit) {
     SwitchRow(entry.title, checked, onChange, Modifier.settingAnchor(entry.id))
+    // A search result for a row that only exists while this toggle is on lands here; say why, until the toggle is on.
+    val note = LocalSettingsSearch.current?.note
+    if (!checked && note != null && note.first == entry.id) Text(note.second, Modifier.padding(bottom = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+}
 
 @Composable
 internal fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
@@ -116,7 +120,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 SettingsSearchBar(search)
                 if (search.query.isNotBlank()) {
-                    SettingsSearchResults(state, search, availability)
+                    SettingsSearchResults(state, search, availability, enabledParents = buildSet { if (s.showHistogram) add(SettingsCatalog.HISTOGRAM.id) })
                     return@Column
                 }
                 ConnectedCameraCard(state)

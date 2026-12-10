@@ -34,8 +34,8 @@ internal object SettingsSections {
  * @property title the label shown on the control and in the result list.
  * @property summary short description matched by the search but shown only as the result subtitle.
  * @property keywords aliases and synonyms (never shown), e.g. "fahrenheit" for the temperature unit.
- * @property anchorId the control that is scrolled to; defaults to [id]. Rows that only appear conditionally (e.g. the histogram
- *   log toggle) point at their always-visible parent instead.
+ * @property parentId for rows that only exist while another toggle is on (e.g. the histogram log option): the id of that toggle.
+ *   While the parent is off the jump lands on the parent and says why; while it is on the jump lands on the row itself.
  * @property available hides the entry on platforms / states where the control is not rendered.
  */
 internal class SettingEntry(
@@ -45,7 +45,7 @@ internal class SettingEntry(
     val section: String? = null,
     val summary: String = "",
     val keywords: List<String> = emptyList(),
-    val anchorId: String = id,
+    val parentId: String? = null,
     val available: (SettingsAvailability) -> Boolean = { true },
 )
 
@@ -62,8 +62,8 @@ internal data class SettingsAvailability(
 /** A [SettingEntry] that matched, with its score and the breadcrumb shown under the title. */
 internal class SearchResult(val entry: SettingEntry, val score: Int, val breadcrumb: String)
 
-/** Where a result click goes: open [screen] and bring [anchorId] into view. */
-internal class SettingsJump(val screen: Screen, val anchorId: String)
+/** Where a result click goes: open [screen], bring [anchorId] into view and pulse it. [note] explains a redirect to a parent toggle. */
+internal class SettingsJump(val screen: Screen, val anchorId: String, val note: String? = null)
 
 internal object SettingsCatalog {
     // ---- Root cards ----
@@ -97,7 +97,7 @@ internal object SettingsCatalog {
     val PRECISE = SettingEntry("precise_decimals", Screen.SETTINGS_HUD, "Precise temperature (0.1°)", SettingsSections.HUD_READOUTS, keywords = listOf("decimal", "precision", "digits", "0.1"))
     val SCALE_BAR = SettingEntry("scale_bar", Screen.SETTINGS_HUD, "Temperature scale bar", SettingsSections.HUD_READOUTS, keywords = listOf("colour bar", "color bar", "legend", "gradient"))
     val HISTOGRAM = SettingEntry("histogram", Screen.SETTINGS_HUD, "Live histogram", SettingsSections.HUD_READOUTS, "Distribution of the sensor's raw values", listOf("distribution", "graph", "chart"))
-    val HISTOGRAM_LOG = SettingEntry("histogram_log", Screen.SETTINGS_HUD, "Histogram: logarithmic counts", SettingsSections.HUD_READOUTS, "Shown while the live histogram is on", listOf("log", "linear", "scale"), anchorId = "histogram")
+    val HISTOGRAM_LOG = SettingEntry("histogram_log", Screen.SETTINGS_HUD, "Histogram: logarithmic counts", SettingsSections.HUD_READOUTS, "Shown while the live histogram is on", listOf("log", "linear", "scale"), parentId = "histogram")
     val CENTER_SPOT = SettingEntry("center_spot", Screen.SETTINGS_HUD, "Center spot", SettingsSections.HUD_READOUTS, keywords = listOf("crosshair", "middle", "spot meter"))
     val HOT_SPOT = SettingEntry("hot_spot", Screen.SETTINGS_HUD, "Auto hot spot", SettingsSections.HUD_READOUTS, keywords = listOf("max", "maximum", "hottest", "warmest"))
     val COLD_SPOT = SettingEntry("cold_spot", Screen.SETTINGS_HUD, "Auto cold spot", SettingsSections.HUD_READOUTS, keywords = listOf("min", "minimum", "coldest", "coolest"))
@@ -144,7 +144,13 @@ internal object SettingsCatalog {
         }
     }
 
-    fun jump(e: SettingEntry) = SettingsJump(e.screen, e.anchorId)
+    /** [enabledParents] = ids of parent toggles that are currently on. */
+    fun jump(e: SettingEntry, enabledParents: Set<String> = emptySet()): SettingsJump {
+        val parent = e.parentId
+        if (parent == null || parent in enabledParents) return SettingsJump(e.screen, e.id)
+        val parentTitle = all.first { it.id == parent }.title
+        return SettingsJump(e.screen, parent, "“${e.title}” appears below once “$parentTitle” is turned on.")
+    }
 }
 
 /** Pure, allocation-light matcher. ~50 entries, so it is cheap enough to run on every keystroke without debouncing. */

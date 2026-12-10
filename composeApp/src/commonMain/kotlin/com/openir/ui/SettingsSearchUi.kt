@@ -1,6 +1,6 @@
 package com.openir.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
@@ -27,6 +27,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
@@ -53,14 +55,20 @@ class SettingsSearchState {
     var query by mutableStateOf("")
     /** Anchor id of the row to scroll to / flash, or null. Cleared by the row itself once the flash ends (and by a safety timeout in `App`). */
     var anchor by mutableStateOf<String?>(null)
+    /** Explanation shown under the redirected-to parent row (cleared with the query, or once the parent is on and the note is moot). */
+    var note by mutableStateOf<Pair<String, String>?>(null)
     /** True while the search field has focus: the global bench hotkeys (Space, R, P, H, N, L, 3) must not eat typing. */
     var inputFocused by mutableStateOf(false)
 
     /** Opens the target page and asks its row to scroll into view. The query is kept so Back returns to the same results. */
-    internal fun jump(state: OpenIrState, target: SettingsJump) { anchor = target.anchorId; state.screen = target.screen }
+    internal fun jump(state: OpenIrState, target: SettingsJump) {
+        note = target.note?.let { target.anchorId to it }
+        anchor = target.anchorId
+        state.screen = target.screen
+    }
 
     /** Forgets the query and any pending highlight (leaving Settings, or the clear button). */
-    fun reset() { query = ""; anchor = null }
+    fun reset() { query = ""; anchor = null; note = null }
 
     /** Escape / Back: first clears an active query, otherwise lets the caller navigate. Returns true when it consumed the event. */
     fun consumeBack(): Boolean = if (query.isNotEmpty()) { query = ""; true } else false
@@ -69,26 +77,34 @@ class SettingsSearchState {
 internal val LocalSettingsSearch = compositionLocalOf<SettingsSearchState?> { null }
 
 /**
- * Marks the composable as a jump target: when [id] becomes the active anchor it is scrolled into view (works in any scrolling parent)
- * and washed with the primary colour for ~1.6 s. Outside Settings (no provider) it is a no-op.
+ * Marks the composable as a jump target. Once [id] is the active anchor AND the row has actually been laid out on the (freshly opened)
+ * page, it is scrolled into view and pulsed twice with the primary colour (~1.5 s); only then is the anchor released. The pulse is an
+ * explicit animation from 0, so it is visible even when the row appears with the page. Outside Settings (no provider) it is a no-op.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.settingAnchor(id: String): Modifier {
     val search = LocalSettingsSearch.current ?: return this
     val requester = remember { BringIntoViewRequester() }
+    val pulse = remember { Animatable(0f) }
+    var laidOut by remember { mutableStateOf(false) }
     val active = search.anchor == id
-    val wash by animateFloatAsState(if (active) 0.22f else 0f, tween(if (active) 200 else 600), label = "settingFlash")
     val color = MaterialTheme.colorScheme.primary
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
-        androidx.compose.runtime.withFrameNanos { } // let the freshly opened page measure so the scroll range is known
-        androidx.compose.runtime.withFrameNanos { }
+    LaunchedEffect(active, laidOut) {
+        if (!active || !laidOut) return@LaunchedEffect
+        withFrameNanos { } // one more frame so the scroll container knows its range
         requester.bringIntoView()
-        delay(1600)
+        delay(150)         // let the scroll settle before the pulse starts
+        repeat(2) {
+            pulse.animateTo(0.45f, tween(260))
+            pulse.animateTo(0.08f, tween(360))
+        }
+        pulse.animateTo(0f, tween(400))
         if (search.anchor == id) search.anchor = null
     }
-    return this.bringIntoViewRequester(requester).drawBehind { if (wash > 0f) drawRect(color.copy(alpha = wash)) }
+    return this.bringIntoViewRequester(requester)
+        .onGloballyPositioned { laidOut = true }
+        .drawBehind { if (pulse.value > 0f) drawRect(color.copy(alpha = pulse.value)) }
 }
 
 /** Wraps non-row content (choice groups, pickers, nav cards) as a jump target for [entry]. */
@@ -132,7 +148,7 @@ internal fun SettingsSearchBar(search: SettingsSearchState) {
 
 /** Result list (or the empty-state message) shown in place of the normal Settings cards while a query is active. */
 @Composable
-internal fun SettingsSearchResults(state: OpenIrState, search: SettingsSearchState, availability: SettingsAvailability) {
+internal fun SettingsSearchResults(state: OpenIrState, search: SettingsSearchState, availability: SettingsAvailability, enabledParents: Set<String>) {
     val results by remember(availability) { derivedStateOf { SettingsSearch.search(search.query, availability) } }
     val focusManager = LocalFocusManager.current
     if (results.isEmpty()) {
@@ -142,7 +158,7 @@ internal fun SettingsSearchResults(state: OpenIrState, search: SettingsSearchSta
     }
     results.forEach { r -> key(r.entry.id) {
         Surface(
-            Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { focusManager.clearFocus(); search.jump(state, SettingsCatalog.jump(r.entry)) },
+            Modifier.fillMaxWidth().padding(vertical = 3.dp).clickable { focusManager.clearFocus(); search.jump(state, SettingsCatalog.jump(r.entry, enabledParents)) },
             shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -19,7 +19,7 @@ class SettingsSearchTest {
     @Test fun idsAreUniqueAndAnchorParentsExist() {
         val ids = SettingsCatalog.all.map { it.id }
         assertEquals(ids.size, ids.toSet().size, "duplicate ids")
-        for (e in SettingsCatalog.all) assertTrue(e.anchorId in ids, "${e.id} anchors to unknown ${e.anchorId}")
+        for (e in SettingsCatalog.all) assertTrue(e.parentId == null || e.parentId in ids, "${e.id} has unknown parent ${e.parentId}")
     }
 
     @Test fun everyEntryHasTitleAndRoutesToARealSettingsPage() {
@@ -83,10 +83,28 @@ class SettingsSearchTest {
         assertTrue("all_files" !in ids("all files", none))
     }
 
-    @Test fun resultsRouteToTheOwningPageAndConditionalRowsAnchorToTheirParent() {
-        val log = SettingsCatalog.jump(SettingsCatalog.HISTOGRAM_LOG)
-        assertEquals(Screen.SETTINGS_HUD, log.screen)
-        assertEquals(SettingsCatalog.HISTOGRAM.id, log.anchorId) // the log toggle only exists while the histogram is on
+    @Test fun conditionalRowJumpsToItsParentWithAnExplanationWhileTheParentIsOff() {
+        val j = SettingsCatalog.jump(SettingsCatalog.HISTOGRAM_LOG)
+        assertEquals(Screen.SETTINGS_HUD, j.screen)
+        assertEquals(SettingsCatalog.HISTOGRAM.id, j.anchorId)
+        val note = assertNotNull(j.note)
+        assertTrue("Histogram: logarithmic counts" in note && "Live histogram" in note && "turned on" in note, note)
+    }
+
+    @Test fun conditionalRowJumpsToItselfOnceTheParentIsOn() {
+        val j = SettingsCatalog.jump(SettingsCatalog.HISTOGRAM_LOG, setOf(SettingsCatalog.HISTOGRAM.id))
+        assertEquals(SettingsCatalog.HISTOGRAM_LOG.id, j.anchorId)
+        assertEquals(null, j.note)
+    }
+
+    @Test fun ordinaryEntriesAnchorToThemselvesWithNoNote() {
+        for (e in SettingsCatalog.all.filter { it.parentId == null }) {
+            val j = SettingsCatalog.jump(e)
+            assertEquals(e.id, j.anchorId, e.id); assertEquals(null, j.note, e.id)
+        }
+    }
+
+    @Test fun resultsRouteToTheOwningPage() {
         assertEquals(Screen.SETTINGS_DISPLAY, SettingsCatalog.jump(SettingsCatalog.COLORMAP).screen)
         assertEquals(Screen.SETTINGS_CAPTURE, SettingsCatalog.jump(SettingsCatalog.CSV_RATE).screen)
         assertEquals(Screen.DEBUG_LOGS, SettingsCatalog.jump(SettingsCatalog.DEBUG_LOGS).screen) // nested two levels deep
