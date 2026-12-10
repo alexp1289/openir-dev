@@ -8,6 +8,7 @@ import com.openir.core.decodeBakedTable
 import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -189,5 +190,27 @@ class PaletteTest {
         assertEquals(listOf(Palette.IRONBOW, Palette.MAGMA), added)
         assertEquals(listOf(Palette.IRONBOW), PaletteCycle.toggle(added, Palette.MAGMA))
         assertEquals(listOf(Palette.IRONBOW), PaletteCycle.toggle(listOf(Palette.IRONBOW), Palette.IRONBOW)) // last favourite stays
+    }
+
+    @Test fun favouritesReportCountsWithoutEchoingText() {
+        assertFalse(PaletteCycle.report(null).hadFallback); assertFalse(PaletteCycle.report("  ").hadFallback) // nothing stored: nothing to report
+        assertFalse(PaletteCycle.report("IRONBOW,TURBO").hadFallback)
+        val partial = PaletteCycle.report("IRONBOW,FUTURE_ONE,TURBO,,")
+        assertEquals(3, partial.stored); assertEquals(2, partial.kept); assertEquals(1, partial.dropped); assertTrue(partial.hadFallback); assertFalse(partial.usedDefaults)
+        val none = PaletteCycle.report("NOPE,ALSO_NOPE")
+        assertTrue(none.usedDefaults && none.hadFallback); assertEquals(PaletteCycle.DEFAULT_FAVORITES.size, none.kept)
+        assertEquals(PaletteCycle.parse("IRONBOW,FUTURE_ONE,TURBO").size, PaletteCycle.report("IRONBOW,FUTURE_ONE,TURBO").kept) // report agrees with parse
+    }
+
+    @Test fun settingsNotesNameTheFallbackButNeverTheStoredText() {
+        val store = com.russhwolf.settings.MapSettings()
+        assertTrue(com.openir.settings.AppSettings(store).paletteFallbackNotes().isEmpty())
+        store.putString("palette", "SECRET_FUTURE_PALETTE"); store.putString("paletteFavorites", "IRONBOW,SECRET_FUTURE_PALETTE")
+        val notes = com.openir.settings.AppSettings(store).paletteFallbackNotes()
+        assertEquals(2, notes.size)
+        assertTrue(notes.none { "SECRET" in it }, notes.toString())
+        assertTrue(notes[0].contains("Ironbow") && notes[1].contains("2 stored, 1 kept"), notes.toString())
+        store.putString("palette", "TURBO"); store.putString("paletteFavorites", "IRONBOW,TURBO")
+        assertTrue(com.openir.settings.AppSettings(store).paletteFallbackNotes().isEmpty())
     }
 }

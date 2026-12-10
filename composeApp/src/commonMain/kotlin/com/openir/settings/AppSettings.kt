@@ -129,6 +129,15 @@ class AppSettings(private val store: Settings = Settings()) {
     private var paletteFavoritesCsv by strPref("paletteFavorites")
     /** Palettes the `P` hotkey cycles through, in enum order. */
     val paletteFavorites: List<Palette> get() = com.openir.core.PaletteCycle.parse(paletteFavoritesCsv)
+    /**
+     * Human-readable notes (no stored text echoed) for palette values that were not used as saved: an unknown palette name or favourites
+     * that were partly / fully unrecognised, e.g. from a newer profile. Empty when everything loaded as written.
+     */
+    fun paletteFallbackNotes(): List<String> = buildList {
+        store.getStringOrNull("palette")?.let { if (it.isNotEmpty() && !Palette.isKnownName(it)) add("Saved palette not recognised; using Ironbow") }
+        val r = com.openir.core.PaletteCycle.report(paletteFavoritesCsv)
+        if (r.hadFallback) add("Saved palette favourites: ${r.stored} stored, ${r.kept} kept" + if (r.usedDefaults) ", using defaults" else "")
+    }
     fun togglePaletteFavorite(p: Palette) {
         paletteFavoritesCsv = com.openir.core.PaletteCycle.encode(com.openir.core.PaletteCycle.toggle(paletteFavorites, p))
     }

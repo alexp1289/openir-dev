@@ -69,6 +69,7 @@ enum class Palette(
     }
 
     companion object {
+        fun isKnownName(name: String?) = entries.any { it.name == name }
         fun fromName(name: String?) = entries.firstOrNull { it.name == name } ?: IRONBOW
 
         /** Menu order: by group, then declaration order (stable, independent of where an entry was appended). */

@@ -134,8 +134,11 @@ class LineProfileCache {
     private var key: Any? = null
     /** Number of real re-samples performed (for tests and diagnostics). */
     var samples = 0; private set
+    /** Number of [get] calls; `lookups - samples` is how many were served from the memo. */
+    var lookups = 0; private set
 
     fun get(raw: IntArray, width: Int, height: Int, probe: LineProbe, radiometryKey: Any?, celsius: (Int) -> Double): LineProfile {
+        lookups++
         val ax = probe.ax(width); val ay = probe.ay(height); val bx = probe.bx(width); val by = probe.by(height)
         if (valid && raw === this.raw && width == this.width && height == this.height &&
             ax == x0 && ay == y0 && bx == x1 && by == y1 && radiometryKey == key) return profile

@@ -83,7 +83,7 @@ fun ProfileSettingsScreen(state: OpenIrState, hud: HudController) {
                 OutlinedButton({
                     state.scope.launch {
                         val text = picker.pickText("Import settings profile") ?: return@launch
-                        state.toast = runCatching { "Imported ${s.importJson(text)} settings" }.getOrElse { "Import failed: ${it.message}" }
+                        state.toast = runCatching { "Imported ${s.importJson(text).also { state.logSettingsFallbacks("import") }} settings" }.getOrElse { "Import failed: ${it.message}" }
                     }
                 }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
             }

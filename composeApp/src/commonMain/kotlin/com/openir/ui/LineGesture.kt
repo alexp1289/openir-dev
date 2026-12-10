@@ -51,7 +51,7 @@ internal suspend fun AwaitPointerEventScope.lineGesture(down: PointerInputChange
             if (ev.changes.size > 1) return
             if (!c.pressed) {
                 if (!dst.contains(down.position)) return
-                if (cur != null) state.clearLine() else state.toast = "Drag across the image to draw a line"
+                if (cur != null) state.clearLine("tapped away") else state.toast = "Drag across the image to draw a line"
                 return
             }
             if ((c.position - down.position).getDistance() > slop) break
@@ -79,7 +79,11 @@ internal suspend fun AwaitPointerEventScope.lineGesture(down: PointerInputChange
         if (!c.pressed) {
             val l = state.line
             // A segment shorter than a few pixels is an accident, not a measurement.
-            if (handle < 0 && l != null && Offset((l.b.x - l.a.x) * dst.width, (l.b.y - l.a.y) * dst.height).getDistance() < 6f * density) state.clearLine()
+            if (handle < 0 && l != null) {
+                if (Offset((l.b.x - l.a.x) * dst.width, (l.b.y - l.a.y) * dst.height).getDistance() < 6f * density) {
+                    state.clearLine(reason = null); com.openir.diag.FeatureDiagnostics.lineTooShort()
+                } else state.noteLineDrawn()
+            }
             return
         }
     }

@@ -88,7 +88,21 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     /** Live histogram worker (bins off the UI thread); [histogramVersion] changes whenever a new result is published. */
     var histogramVersion by mutableStateOf(0); private set
-    val histogram = com.openir.core.HistogramEngine(scope) { histogramVersion++ }
+    val histogram = com.openir.core.HistogramEngine(scope, onError = { com.openir.diag.FeatureDiagnostics.histogramError(it) }) { histogramVersion++ }
+    private val summaryGate = com.openir.diag.FeatureDiagnostics.PeriodicGate()
+    /** Logs palette values that were not used as saved (counts only, never the stored text). */
+    fun logSettingsFallbacks(source: String) = com.openir.diag.FeatureDiagnostics.settingsFallbacks(settings.paletteFallbackNotes(), source)
+    /** Session-header `Display:` line for a manual capture. */
+    fun displayDiagnosticLine(): String {
+        val tool = when { line != null -> "active"; settings.showSpots && measureTool == com.openir.core.MeasureTool.LINE -> "armed"; else -> "off" }
+        return com.openir.diag.FeatureDiagnostics.displayLine(settings.palette.name, settings.invertPalette, settings.paletteFavorites.size, settings.showHistogram, tool)
+    }
+    /** Capture-only (DEBUG) totals for the histogram and line tool, at most every 30 s and only while they are in use. */
+    private fun logFeatureSummaries(nowMs: Long) {
+        if (!summaryGate.due(nowMs) || !OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) return
+        if (settings.showHistogram) com.openir.diag.FeatureDiagnostics.histogramSummary(histogram.stats())
+        if (line != null) lineProfile()?.let { com.openir.diag.FeatureDiagnostics.lineSummary(lineCache.lookups, lineCache.samples, it.count, it.lengthPx) }
+    }
     private val isoCutMemo = com.openir.core.CutRawMemo()
     private val alarmHighCutMemo = com.openir.core.CutRawMemo()
     private val alarmLowCutMemo = com.openir.core.CutRawMemo()
@@ -171,7 +185,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (cur != null && p.indexAt(cur) == i) return
         lineCursor = p.fractionOf(i)
     }
-    fun clearLine() { line = null; lineCursor = null; lineCache.clear() }
+    /** Removes the line; [reason] is logged once when there was one (camera swaps log through their own line instead). */
+    fun clearLine(reason: String? = "cleared") {
+        if (line != null && reason != null) com.openir.diag.FeatureDiagnostics.lineRemoved(reason)
+        line = null; lineCursor = null; lineCache.clear()
+    }
+    /** Called once when a new line gesture ends with a kept line. */
+    fun noteLineDrawn() { lineProfile()?.let { val f = frame ?: return; com.openir.diag.FeatureDiagnostics.lineDrawn(it.lengthPx, f.profile.width, f.profile.height) } }
     val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || line != null || customSpot != null || customSpot2 != null
     /** Removes every spot meter, the ROI box and the line probe. */
     fun clearAllMeasurements() { spots = com.openir.core.SpotSet(); roi = null; clearLine(); dismissCustomSpot(); dismissSpot2() }
@@ -248,6 +268,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun clearFrame() {
         frame = null; analysis = null; image = null; displayImage = null; superResImage = null; rawFrame = null; spanInit = false
     }
+
+    init { logSettingsFallbacks("startup") }
 
     init {
         // The camera kept (or booted into) another gain than the stored one, e.g. after it reset on a gain change: show the truth.
@@ -348,6 +370,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         frame = f; analysis = a
         if (settings.showHistogram) histogram.submit(f.raw, f.profile.id, f.gain, f.serial, depth, a.min.raw, a.max.raw, spanLo, spanHi)
         updateAlarm(a, nowMs)
+        logFeatureSummaries(nowMs)
         feedCsv(a, nowMs)
         render()
         recording?.let { feedRecording(it, raw, a, nowMs) }
@@ -359,9 +382,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      * on the next [render] because they are sized from the new profile.
      */
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
-        DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}")
+        DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}" + if (line != null) " (line probe cleared)" else "")
         denoiser.reset(); spanInit = false; nucActive = false; histogram.reset()
-        spots = com.openir.core.SpotSet(); roi = null; clearLine() // camera-bound: coordinates belong to the old sensor
+        spots = com.openir.core.SpotSet(); roi = null; clearLine(reason = null) // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
             if (settings.userSpotX >= 0) setUserSpot(
@@ -674,6 +697,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val p = rawFrame?.profile
         fun remap(o: androidx.compose.ui.geometry.Offset?) = o?.let { old.remapNormalized(it.x, it.y, new).let { (x, y) -> androidx.compose.ui.geometry.Offset(x, y) } }
         customSpot = remap(customSpot); customSpot2 = remap(customSpot2)
+        if (line != null) com.openir.diag.FeatureDiagnostics.lineRemapped()
         line = line?.remapped(old, new) // both endpoints follow the same physical line; the cursor fraction is orientation-independent
         if (p != null && settings.userSpotX >= 0) {
             val (nw, nh) = if (old.swapsAxes) p.height to p.width else p.width to p.height

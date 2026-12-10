@@ -144,4 +144,12 @@ class LineProbeTest {
         for (f in listOf(0f, 0.04f, 0.5f, 0.97f, 1f)) { val i = p.indexAt(f); assertEquals(i, p.indexAt(p.fractionOf(i))) }
         assertEquals(0f, sample(matrix(), LineProbe(at(4, 4), at(4, 4))).fractionOf(0)) // single-sample line
     }
+
+    @Test fun lookupsCountEveryCallSoHitsAreLookupsMinusResamples() {
+        val cache = LineProfileCache(); val raw = matrix(); val line = LineProbe(at(0, 3), at(9, 3))
+        repeat(5) { cache.get(raw, w, h, line, "k", c) }
+        assertEquals(5, cache.lookups); assertEquals(1, cache.samples)
+        cache.clear(); cache.get(raw, w, h, line, "k", c)
+        assertEquals(6, cache.lookups); assertEquals(2, cache.samples)
+    }
 }

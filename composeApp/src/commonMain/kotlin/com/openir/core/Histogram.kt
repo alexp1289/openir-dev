@@ -78,14 +78,14 @@ object HistogramRange {
  * the work goes into the buffer that is *not* published, then [current] flips to it, so a reader never sees a half-filled result.
  * Zero allocation per update.
  */
-class HistogramCache {
+open class HistogramCache {
     private val a = HistogramBuffer()
     private val b = HistogramBuffer()
     @Volatile var current: HistogramBuffer = a; private set
     /** How many times binning actually ran (tests / diagnostics). */
     @Volatile var computations = 0; private set
 
-    fun update(raw: IntArray, cameraId: String, gain: GainMode, serial: Long, denoiseFrames: Int, bins: Int, lo: Int, hi: Int): HistogramBuffer {
+    open fun update(raw: IntArray, cameraId: String, gain: GainMode, serial: Long, denoiseFrames: Int, bins: Int, lo: Int, hi: Int): HistogramBuffer {
         require(bins in HistogramConfig.MIN_BINS..HistogramConfig.MAX_BINS) { "bins=$bins" }
         require(hi > lo) { "empty domain $lo..$hi" }
         val cur = current
