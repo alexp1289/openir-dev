@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openir.core.Palette
+import com.openir.core.PaletteGroup
 import com.openir.core.TempUnit
 import com.openir.device.CameraStatus
 
@@ -262,17 +263,25 @@ private fun PaletteMenu(state: OpenIrState, hud: HudController) {
             Spacer(Modifier.size(8.dp))
             Text(s.palette.label, fontSize = 14.sp, maxLines = 1)
         }
-        DropdownMenu(open, { open = false }) {
-            Palette.entries.forEach { p ->
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(width = 64.dp, height = 14.dp).background(paletteBrush(p, s.invertPalette), RoundedCornerShape(2.dp)))
-                            Spacer(Modifier.size(10.dp)); Text(p.label)
-                        }
-                    },
-                    onClick = { s.palette = p; state.render(); open = false },
-                )
+        // Grouped (Thermal / Scientific), capped in height so it scrolls on short landscape phone screens. A star marks the palettes
+        // the P hotkey cycles through; stars are edited in Settings, so the HUD stays uncluttered.
+        DropdownMenu(open, { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            val favorites = s.paletteFavorites
+            PaletteGroup.entries.forEach { group ->
+                Text(group.label.uppercase(), Modifier.padding(start = 12.dp, top = 8.dp, bottom = 2.dp), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Palette.inGroup(group).forEach { p ->
+                    val brush = remember(p, s.invertPalette) { paletteBrush(p, s.invertPalette) }
+                    DropdownMenuItem(
+                        text = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(width = 64.dp, height = 14.dp).background(brush, RoundedCornerShape(2.dp)))
+                                Spacer(Modifier.size(10.dp)); Text(p.label)
+                                if (p in favorites) { Spacer(Modifier.size(8.dp)); Text("★", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary) }
+                            }
+                        },
+                        onClick = { s.palette = p; state.render(); open = false },
+                    )
+                }
             }
         }
     }

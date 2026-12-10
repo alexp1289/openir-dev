@@ -125,6 +125,13 @@ class AppSettings(private val store: Settings = Settings()) {
     var brightnessBoost by boolPref("brightnessBoost", false)
     var palette by enumPref("palette", Palette.IRONBOW)
     var invertPalette by boolPref("invertPalette", false)
+    /** Raw stored favourite palettes (comma-separated enum names); null = the default (original nine). Read through [paletteFavorites]. */
+    private var paletteFavoritesCsv by strPref("paletteFavorites")
+    /** Palettes the `P` hotkey cycles through, in enum order. */
+    val paletteFavorites: List<Palette> get() = com.openir.core.PaletteCycle.parse(paletteFavoritesCsv)
+    fun togglePaletteFavorite(p: Palette) {
+        paletteFavoritesCsv = com.openir.core.PaletteCycle.encode(com.openir.core.PaletteCycle.toggle(paletteFavorites, p))
+    }
     var unit by enumPref("unit", TempUnit.CELSIUS)
     var hudTimeout by enumPref("hudTimeout", HudTimeout.S5)
     var scalingMode by enumPref("scalingMode", ScalingMode.AUTO)

@@ -746,8 +746,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
-        val all = com.openir.core.Palette.entries
-        settings.palette = all[(settings.palette.ordinal + 1) % all.size]; render()
+        settings.palette = com.openir.core.PaletteCycle.next(settings.palette, settings.paletteFavorites); render()
     }
 }
 
