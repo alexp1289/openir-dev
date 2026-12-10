@@ -171,6 +171,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
     var screen by mutableStateOf(Screen.LIVE)
+    /** Settings search query, jump highlight and focus flag (see [SettingsSearchState]). */
+    val settingsSearch = SettingsSearchState()
     /** Manufacturer whose models [Screen.SUPPORTED_MODELS] lists. */
     var supportedManufacturer by mutableStateOf<String?>(null)
     /** True once the user granted All Files Access (Android). Refreshed while the prompt / Settings are visible. */

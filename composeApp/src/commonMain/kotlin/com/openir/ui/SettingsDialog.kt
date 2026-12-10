@@ -59,12 +59,17 @@ internal fun Section(title: String) {
 }
 
 @Composable
-internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), fontSize = 15.sp)
         Switch(checked, onChange)
     }
 }
+
+/** Row whose label comes from the search catalog, so the index and the UI share one string and the row is a jump target. */
+@Composable
+internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean) -> Unit) =
+    SwitchRow(entry.title, checked, onChange, Modifier.settingAnchor(entry.id))
 
 @Composable
 internal fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
@@ -93,17 +98,27 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
     val s = state.settings
     val caps = state.services.capabilities
     val storage = state.services.storage
+    val search = state.settingsSearch
+    val availability = SettingsAvailability(
+        hasUsbSetup = hasUsbSetup(state), hasBrightnessBoost = caps.brightnessBoost, hasMicrophone = state.services.microphone != null,
+        hasAllFilesAccess = state.services.allFilesAccess != null, hasVisibleCamera = state.visible.available,
+    )
     Box(Modifier.fillMaxSize()) {
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) { // header paints edge-to-edge; content below applies its own insets
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Settings", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge)
                 // Android relies on the system Back button/gesture; desktop keeps one close button (Esc also works).
-                if (!caps.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
+                if (!caps.systemBack) TextButton({ s.flush(); search.reset(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
             Column(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)).verticalScroll(rememberScrollState())) { // full-width scroll surface: margins scroll too
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                SettingsSearchBar(search)
+                if (search.query.isNotBlank()) {
+                    SettingsSearchResults(state, search, availability)
+                    return@Column
+                }
                 ConnectedCameraCard(state)
                 val registry = com.openir.device.CameraDriverRegistry.Default
                 val brands = registry.manufacturers.size; val models = registry.manufacturers.sumOf { registry.modelsOf(it).size }
@@ -249,7 +264,7 @@ internal fun GpuModePicker(title: String, summary: String, options: List<ModeOpt
 internal fun SuperResolutionSetting(state: OpenIrState) {
     val gpu = state.supportsGpuShaders
     GpuModePicker(
-        "Super Resolution", superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height),
+        SettingsCatalog.SUPER_RES.title, superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height),
         SuperResMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.superRes == m) { state.setSuperRes(m) } },
         "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
     )
@@ -260,7 +275,7 @@ internal fun SuperResolutionSetting(state: OpenIrState) {
 internal fun DetailEnhancementModeSetting(state: OpenIrState) {
     val gpu = state.supportsGpuShaders
     GpuModePicker(
-        "Detail Enhancement (DDE)", ddeSummary(state.ddeMode, state.settings.ddeStrengthPercent),
+        SettingsCatalog.DDE.title, ddeSummary(state.ddeMode, state.settings.ddeStrengthPercent),
         DdeMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.ddeMode == m) { state.setDdeMode(m) } },
         "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
     )
