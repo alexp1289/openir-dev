@@ -65,35 +65,35 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
     val caps = state.services.capabilities
     SubPage(state, hud, "Display & GPU", { state.screen = Screen.SETTINGS }) {
         // Pipeline order: temporal denoiser (CPU) -> detail enhancement -> super resolution -> fit to screen.
-        Section("1 · Temporal denoiser (CPU)")
-        Text("Minimum Auto-Span", fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+        Section(SettingsSections.DISPLAY_DENOISE)
+        Text(SettingsCatalog.MIN_SPAN.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MIN_SPAN.id))
         Text("Keeps the colour bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
         Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it }
+        SettingAnchor(SettingsCatalog.DENOISE) { ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it } }
 
-        Section("2 · Image processing")
-        DetailEnhancementSetting(state)
+        Section(SettingsSections.DISPLAY_IMAGE)
+        SettingAnchor(SettingsCatalog.DDE) { DetailEnhancementSetting(state) }
 
-        Section("3 · Super resolution")
-        SuperResolutionSetting(state)
+        Section(SettingsSections.DISPLAY_SUPER_RES)
+        SettingAnchor(SettingsCatalog.SUPER_RES) { SuperResolutionSetting(state) }
 
-        Section("Scaling to screen")
-        ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it }
-        if (caps.brightnessBoost) SwitchRow("Boost brightness while live", s.brightnessBoost) { s.brightnessBoost = it }
+        Section(SettingsSections.DISPLAY_SCALING)
+        SettingAnchor(SettingsCatalog.SCALING) { ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it } }
+        if (caps.brightnessBoost) SwitchRow(SettingsCatalog.BRIGHTNESS, s.brightnessBoost) { s.brightnessBoost = it }
 
-        Section("Colormap")
-        ColormapSetting(state)
-        SwitchRow("Invert palette", s.invertPalette) { s.invertPalette = it; state.render() }
+        Section(SettingsSections.DISPLAY_COLORMAP)
+        SettingAnchor(SettingsCatalog.COLORMAP) { ColormapSetting(state) }
+        SwitchRow(SettingsCatalog.INVERT, s.invertPalette) { s.invertPalette = it; state.render() }
 
-        Section("Orientation (saved for this camera)")
+        Section(SettingsSections.DISPLAY_ORIENTATION)
         Text("Rotate or mirror the image for right-angle USB-C adapters or an upside-down mount. Spots and taps follow the image.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceRow(com.openir.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) }
-        SwitchRow("Mirror horizontally", s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
-        SwitchRow("Mirror vertically", s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
+        SettingAnchor(SettingsCatalog.ROTATION) { ChoiceRow(com.openir.core.Rotation.entries, s.orientation.rotation, { "${it.degrees}°" }) { state.setOrientation(s.orientation.copy(rotation = it)) } }
+        SwitchRow(SettingsCatalog.MIRROR_H, s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
+        SwitchRow(SettingsCatalog.MIRROR_V, s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
 
-        Section("Appearance")
-        ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it }
+        Section(SettingsSections.DISPLAY_APPEARANCE)
+        SettingAnchor(SettingsCatalog.THEME) { ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it } }
     }
 }
 
@@ -103,26 +103,26 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
 fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
     SubPage(state, hud, "HUD & Overlays", { state.screen = Screen.SETTINGS }) {
-        Section("Controls")
-        Text("Auto-hide controls after", fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
+        Section(SettingsSections.HUD_CONTROLS)
+        Text(SettingsCatalog.HUD_TIMEOUT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp).settingAnchor(SettingsCatalog.HUD_TIMEOUT.id))
         ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
 
-        Section("Readouts")
-        SwitchRow("Precise temperature (0.1°)", s.preciseDecimals) { s.preciseDecimals = it }
-        SwitchRow("Temperature scale bar", s.showScaleBar) { s.showScaleBar = it }
-        SwitchRow("Live histogram", s.showHistogram) { s.showHistogram = it }
+        Section(SettingsSections.HUD_READOUTS)
+        SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
+        SwitchRow(SettingsCatalog.SCALE_BAR, s.showScaleBar) { s.showScaleBar = it }
+        SwitchRow(SettingsCatalog.HISTOGRAM, s.showHistogram) { s.showHistogram = it }
         if (s.showHistogram) {
-            SwitchRow("Histogram: logarithmic counts", s.histogramLog) { s.histogramLog = it }
+            SwitchRow(SettingsCatalog.HISTOGRAM_LOG, s.histogramLog) { s.histogramLog = it }
             Hint("Distribution of the sensor's raw values, in the active unit. Tap the histogram to switch linear / log. Shown with the HUD; Clean View hides it.")
         }
-        SwitchRow("Center spot", s.showCenterSpot) { s.showCenterSpot = it }
-        SwitchRow("Auto hot spot", s.showHotSpot) { s.showHotSpot = it }
-        SwitchRow("Auto cold spot", s.showColdSpot) { s.showColdSpot = it }
-        SwitchRow("Second spot S2 with ΔT readout", s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
+        SwitchRow(SettingsCatalog.CENTER_SPOT, s.showCenterSpot) { s.showCenterSpot = it }
+        SwitchRow(SettingsCatalog.HOT_SPOT, s.showHotSpot) { s.showHotSpot = it }
+        SwitchRow(SettingsCatalog.COLD_SPOT, s.showColdSpot) { s.showColdSpot = it }
+        SwitchRow(SettingsCatalog.SPOT2, s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
         Hint("Tap the image to place spot S1 (then S2 when enabled); tap a marker or long-press to remove it. ΔT = |S1 − S2|.")
 
-        Section("Isotherm / Threshold Alarm")
-        SwitchRow("Highlight pixels crossing a temperature", s.isothermEnabled) { s.isothermEnabled = it }
+        Section(SettingsSections.HUD_ISOTHERM)
+        SwitchRow(SettingsCatalog.ISOTHERM, s.isothermEnabled) { s.isothermEnabled = it }
         if (s.isothermEnabled) {
             ChoiceRow(com.openir.core.IsothermMode.entries, s.isothermMode, { it.label }) { s.isothermMode = it }
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -134,16 +134,16 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
             ChoiceRow(com.openir.core.IsothermColor.entries, s.isothermColor, { it.label }) { s.isothermColor = it }
         }
 
-        Section("Temperature alarms")
-        SwitchRow("High temperature alarm", s.alarmHighEnabled) { s.alarmHighEnabled = it }
+        Section(SettingsSections.HUD_ALARMS)
+        SwitchRow(SettingsCatalog.ALARM_HIGH, s.alarmHighEnabled) { s.alarmHighEnabled = it }
         if (s.alarmHighEnabled) ThresholdRow("Alert above", s.alarmHighC, s.unit) { s.alarmHighC = it }
-        SwitchRow("Low temperature alarm", s.alarmLowEnabled) { s.alarmLowEnabled = it }
+        SwitchRow(SettingsCatalog.ALARM_LOW, s.alarmLowEnabled) { s.alarmLowEnabled = it }
         if (s.alarmLowEnabled) ThresholdRow("Alert below", s.alarmLowC, s.unit) { s.alarmLowC = it }
-        SwitchRow("Audible alert (beep)", s.alarmSound) { s.alarmSound = it }
+        SwitchRow(SettingsCatalog.ALARM_SOUND, s.alarmSound) { s.alarmSound = it }
         Text("A banner shows while the hottest / coldest pixel crosses a limit.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.visible.available) {
             Section("Visible-light camera")
-            OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text("Camera overlay & alignment…") }
+            SettingAnchor(SettingsCatalog.VISIBLE_CAMERA) { OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text(SettingsCatalog.VISIBLE_CAMERA.title) } }
         }
     }
 }
@@ -155,28 +155,28 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
     val s = state.settings
     val storage = state.services.storage
     SubPage(state, hud, "Capture & Media", { state.screen = Screen.SETTINGS }) {
-        Section("Photos & storage")
-        SwitchRow("Include HUD overlays in saved media", s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
+        Section(SettingsSections.CAPTURE_PHOTOS)
+        SwitchRow(SettingsCatalog.OVERLAYS_IN_MEDIA, s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
         Text("Burns crosshair, spots, ROI box and color scale into Photos and Videos. Off saves clean thermal frames. Sidecar data is always saved.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        SwitchRow("Also save raw 16-bit sidecar (.oir)", s.saveRawSidecar) { s.saveRawSidecar = it }
-        SwitchRow("Also save temperatures (.radiometric.json)", s.saveRadiometricJson) { s.saveRadiometricJson = it }
-        SwitchRow("Prompt to name after capture", s.promptRename) { s.promptRename = it }
-        FolderRow("Save folder (Photos/ and Videos/ inside)", storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null }
+        SwitchRow(SettingsCatalog.RAW_SIDECAR, s.saveRawSidecar) { s.saveRawSidecar = it }
+        SwitchRow(SettingsCatalog.RADIOMETRIC_JSON, s.saveRadiometricJson) { s.saveRadiometricJson = it }
+        SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
+        SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
 
-        Section("Video recording")
-        SwitchRow("Also save synchronized radiometric stream (.oirs)", s.recordRadiometric) { s.recordRadiometric = it }
+        Section(SettingsSections.CAPTURE_VIDEO)
+        SwitchRow(SettingsCatalog.RECORD_RADIOMETRIC, s.recordRadiometric) { s.recordRadiometric = it }
         if (state.services.microphone != null) {
-            SwitchRow("Record microphone audio (narration)", s.recordAudio) { s.recordAudio = it }
+            SwitchRow(SettingsCatalog.RECORD_AUDIO, s.recordAudio) { s.recordAudio = it }
             Text("Adds the default microphone to saved videos. Android asks for permission when you start recording. If the microphone is unavailable or permission is denied, the video is saved without sound.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        Section("CSV temperature log")
+        Section(SettingsSections.CAPTURE_CSV)
         Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it }
+        SettingAnchor(SettingsCatalog.CSV_RATE) { ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it } }
 
         state.services.allFilesAccess?.let { access ->
             Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. The same OpenIR folder structure (photos, videos, logs/crashes, USB IR Camera Info) is saved inside Downloads/OpenIR.",
-        Modifier.padding(top = 4.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Modifier.padding(top = 4.dp).settingAnchor(SettingsCatalog.ALL_FILES.id), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
         }
     }

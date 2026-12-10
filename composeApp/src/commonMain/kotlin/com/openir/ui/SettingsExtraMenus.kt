@@ -45,7 +45,7 @@ private fun SubHint(text: String, modifier: Modifier = Modifier) =
 fun DemoSettingsScreen(state: OpenIrState, hud: HudController) {
     SubPage(state, hud, "Demo Mode", { state.screen = Screen.SETTINGS }) {
         val demoOn by state.camera.demoMode.collectAsState()
-        SwitchRow("Demo Mode (simulated thermal feed)", demoOn) { state.camera.setDemoMode(it) }
+        SwitchRow(SettingsCatalog.DEMO, demoOn) { state.camera.setDemoMode(it) }
         SubHint("Turns on automatically when no camera is connected and off when one is plugged in. Switch it manually to test palettes and the UI with a camera attached, or off to show the idle screen when unplugged.")
     }
 }
@@ -53,7 +53,7 @@ fun DemoSettingsScreen(state: OpenIrState, hud: HudController) {
 @Composable
 fun ReflectedSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
-    SubPage(state, hud, "Reflected Ambient Temperature", { state.screen = Screen.SETTINGS }) {
+    SubPage(state, hud, SettingsCatalog.REFLECTED.title, { state.screen = Screen.SETTINGS }) {
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(s.unit.format(s.reflectedC, 1), Modifier.weight(1f), fontSize = 14.sp)
             listOf(-5.0, -1.0, 1.0, 5.0).forEach { d ->

@@ -1,0 +1,102 @@
+package com.openir
+
+import com.openir.ui.Screen
+import com.openir.ui.SettingsAvailability
+import com.openir.ui.SettingsCatalog
+import com.openir.ui.SettingsSearch
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class SettingsSearchTest {
+    private val all = SettingsAvailability(hasUsbSetup = true, hasBrightnessBoost = true, hasMicrophone = true, hasAllFilesAccess = true, hasVisibleCamera = true)
+    private val none = SettingsAvailability(hasUsbSetup = false, hasBrightnessBoost = false, hasMicrophone = false, hasAllFilesAccess = false, hasVisibleCamera = false)
+    private fun ids(q: String, a: SettingsAvailability = all) = SettingsSearch.search(q, a).map { it.entry.id }
+
+    // ---- catalog integrity (guards against drift when entries are added) ----
+    @Test fun idsAreUniqueAndAnchorParentsExist() {
+        val ids = SettingsCatalog.all.map { it.id }
+        assertEquals(ids.size, ids.toSet().size, "duplicate ids")
+        for (e in SettingsCatalog.all) assertTrue(e.anchorId in ids, "${e.id} anchors to unknown ${e.anchorId}")
+    }
+
+    @Test fun everyEntryHasTitleAndRoutesToARealSettingsPage() {
+        for (e in SettingsCatalog.all) {
+            assertTrue(e.title.isNotBlank(), e.id)
+            assertNotNull(generateSequence(e.screen) { if (it == Screen.LIVE) null else it.parent }.firstOrNull { it == Screen.SETTINGS }, "${e.id} is not under Settings")
+            assertTrue(e.screen != Screen.SETTINGS && e.screen != Screen.LIVE, "${e.id} must open a sub-page")
+        }
+    }
+
+    @Test fun cameraModelsAreNeverHardcodedInTheIndex() {
+        val text = SettingsCatalog.all.joinToString(" ") { it.title + it.summary + it.keywords.joinToString(" ") }.lowercase()
+        for (banned in listOf("p3", "thermal master", "flir", "seek", "topdon", "infiray")) assertFalse(banned in text.split(' ', '/', ',', '.'), banned)
+    }
+
+    // ---- matching ----
+    @Test fun blankAndWhitespaceQueriesReturnNothing() {
+        for (q in listOf("", "   ", "\t", "···", "°°", "--")) assertTrue(ids(q).isEmpty(), "'$q'")
+    }
+
+    @Test fun nonsenseQueryReturnsNothing() = assertTrue(ids("zzzqx").isEmpty())
+
+    @Test fun matchingIsCaseAndPunctuationInsensitive() {
+        assertTrue("hud_timeout" in ids("AUTO-HIDE"))
+        assertTrue("hud_timeout" in ids("autohide".replace("autohide", "auto hide")))
+        assertTrue("precise_decimals" in ids("0.1°"))
+        assertTrue("spot2" in ids("ΔT"))
+    }
+
+    @Test fun titlePrefixBeatsKeywordBeatsSummary() {
+        val r = ids("palette")
+        // "Invert palette" (title) must outrank entries that only list "palette" as an alias.
+        assertTrue(r.indexOf("invert_palette") < r.indexOf("colormap"), r.toString())
+        assertEquals("colormap", ids("colormap").first())
+    }
+
+    @Test fun synonymsFindTheRightSetting() {
+        assertEquals("save_folder", ids("sd card").first())
+        assertEquals("isotherm", ids("threshold").first())
+        assertTrue("theme" in ids("dark mode"))
+        assertTrue("csv_rate" in ids("csv"))
+        assertTrue("rotation" in ids("upside down"))
+    }
+
+    @Test fun multiWordQueriesRequireEveryToken() {
+        assertEquals("alarm_high", ids("high alarm").first())
+        assertTrue(ids("high zzz").isEmpty())
+    }
+
+    @Test fun partialWordsMatchWhileTyping() {
+        assertTrue("histogram" in ids("hist"))
+        assertTrue("brightness" in ids("bri"))
+    }
+
+    // ---- availability / routing ----
+    @Test fun platformOnlyEntriesAreHiddenWhenUnavailable() {
+        assertTrue("record_audio" in ids("microphone") && "record_audio" !in ids("microphone", none))
+        assertTrue("brightness" !in ids("brightness", none))
+        assertTrue("usb" !in ids("winusb", none) && "usb" in ids("winusb"))
+        assertTrue("visible_camera" !in ids("webcam", none))
+        assertTrue("all_files" !in ids("all files", none))
+    }
+
+    @Test fun resultsRouteToTheOwningPageAndConditionalRowsAnchorToTheirParent() {
+        val log = SettingsCatalog.jump(SettingsCatalog.HISTOGRAM_LOG)
+        assertEquals(Screen.SETTINGS_HUD, log.screen)
+        assertEquals(SettingsCatalog.HISTOGRAM.id, log.anchorId) // the log toggle only exists while the histogram is on
+        assertEquals(Screen.SETTINGS_DISPLAY, SettingsCatalog.jump(SettingsCatalog.COLORMAP).screen)
+        assertEquals(Screen.SETTINGS_CAPTURE, SettingsCatalog.jump(SettingsCatalog.CSV_RATE).screen)
+        assertEquals(Screen.DEBUG_LOGS, SettingsCatalog.jump(SettingsCatalog.DEBUG_LOGS).screen) // nested two levels deep
+    }
+
+    @Test fun breadcrumbsNameThePageAndSection() {
+        assertEquals("Display & GPU › Colormap", SettingsCatalog.breadcrumb(SettingsCatalog.INVERT))
+        assertEquals("HUD & Overlays › Readouts", SettingsCatalog.breadcrumb(SettingsCatalog.SCALE_BAR))
+        assertEquals("Settings", SettingsCatalog.breadcrumb(SettingsCatalog.REFLECTED))
+    }
+
+    @Test fun veryLongQueryIsHandled() = assertTrue(ids("x".repeat(500)).isEmpty())
+}

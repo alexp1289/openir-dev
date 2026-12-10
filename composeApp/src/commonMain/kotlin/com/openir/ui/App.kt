@@ -90,8 +90,12 @@ private fun OpenIrScreen(state: OpenIrState) {
     PlatformLiveEffects(s.brightnessBoost, overlayOpen = state.screen != Screen.LIVE)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
     }
+    // Leaving Settings entirely forgets the query; sub-pages keep it so Back returns to the same results.
+    LaunchedEffect(state.screen) { if (state.screen == Screen.LIVE) state.settingsSearch.reset() }
+    // Safety net: a jump to a row that is not on screen (hidden by a toggle) must not leave a stale highlight behind.
+    LaunchedEffect(state.settingsSearch.anchor) { if (state.settingsSearch.anchor != null) { delay(3000); state.settingsSearch.anchor = null } }
     LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_CAPTURE) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
@@ -150,6 +154,8 @@ private fun OpenIrScreen(state: OpenIrState) {
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 // Typing in the Rename dialog must not trigger bench hotkeys.
                 if (state.renameTarget != null) return@onPreviewKeyEvent false
+                // Typing in the Settings search box must not trigger bench hotkeys (Space, R, P, H, N, L, 3). Escape still works.
+                if (state.settingsSearch.inputFocused && e.key != Key.Escape) return@onPreviewKeyEvent false
                 when (e.key) {
                     Key.Spacebar -> { snap(); true }
                     Key.R -> { record(); true }
@@ -157,7 +163,7 @@ private fun OpenIrScreen(state: OpenIrState) {
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true }
                     Key.L -> { state.toggleSpanLock(); true }
-                    Key.Escape -> if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
+                    Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
                     Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
@@ -189,7 +195,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     }
     SurfacePickerDialog(state, hud)
     SpanDialog(state, hud)
-    PlatformOverscroll { when (state.screen) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalSettingsSearch provides state.settingsSearch) { PlatformOverscroll { when (state.screen) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE })
         Screen.SETTINGS_DISPLAY -> DisplaySettingsScreen(state, hud)
         Screen.SETTINGS_HUD -> HudSettingsScreen(state, hud)
@@ -208,7 +214,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.SUPPORTED_CAMERAS -> SupportedCamerasScreen(state, hud)
         Screen.SUPPORTED_MODELS -> SupportedModelsScreen(state, hud)
         else -> {}
-    } }
+    } } }
     state.renameTarget?.let { RenameTagDialog(state, hud, it) }
     // Linux: camera attached but the OS denied USB access -> one-click udev setup. "Not now" hides it until the camera is re-plugged.
     state.services.usbAccessHelper?.let { helper ->
