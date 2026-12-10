@@ -137,9 +137,33 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val roiCache = com.openir.core.RoiStatsCache()
     /** Everything (besides the raw matrix) that changes raw -> Celsius; equal keys mean cached ROI stats are still valid. */
     fun radiometryKey(): Any? { val f = frame ?: return null; return listOf(settings.calibration(f.profile.id, f.gain), settings.environment, f.gain, f.profile.id) }
-    val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || customSpot != null || customSpot2 != null
-    /** Removes every spot meter and the ROI box. */
-    fun clearAllMeasurements() { spots = com.openir.core.SpotSet(); roi = null; dismissCustomSpot(); dismissSpot2() }
+    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted, no Settings entry). */
+    var measureTool by mutableStateOf(com.openir.core.MeasureTool.SPOT)
+    /** The line probe in normalised displayed-frame space; camera-bound like [spots] and carried through orientation changes. */
+    var line by mutableStateOf<com.openir.core.LineProbe?>(null)
+    /** Plot / overlay cursor as a 0..1 fraction along [line] (set by scrubbing either one); null = none. */
+    var lineCursor by mutableStateOf<Float?>(null)
+    /** Plot x axis in percent of the line instead of native pixels (tap the plot readout to toggle). */
+    var lineAxisPercent by mutableStateOf(false)
+    private val lineCache = com.openir.core.LineProfileCache()
+    private var radKeyCal: Any? = null; private var radKeyEnv: Any? = null; private var radKeyGain: Any? = null; private var radKeyId: String? = null; private var radKeyMemo: Any? = null
+    /** Same equality as [radiometryKey] but allocates only when an input changes, so the per-frame line cache lookup is churn-free. */
+    private fun radiometryKeyMemo(f: ThermalFrame): Any? {
+        val cal = settings.calibration(f.profile.id, f.gain); val env = settings.environment
+        if (radKeyMemo == null || cal != radKeyCal || env != radKeyEnv || f.gain != radKeyGain || f.profile.id != radKeyId) {
+            radKeyCal = cal; radKeyEnv = env; radKeyGain = f.gain; radKeyId = f.profile.id; radKeyMemo = listOf(cal, env, f.gain, f.profile.id)
+        }
+        return radKeyMemo
+    }
+    /** Samples of [line] on the current oriented native matrix (cached per frame / geometry / radiometry), or null without a line or frame. */
+    fun lineProfile(): com.openir.core.LineProfile? {
+        val l = line ?: return null; val f = analysis?.frame ?: return null
+        return lineCache.get(f.raw, f.profile.width, f.profile.height, l, radiometryKeyMemo(f), ::celsius)
+    }
+    fun clearLine() { line = null; lineCursor = null; lineCache.clear() }
+    val hasMeasurements: Boolean get() = !spots.isEmpty || roi != null || line != null || customSpot != null || customSpot2 != null
+    /** Removes every spot meter, the ROI box and the line probe. */
+    fun clearAllMeasurements() { spots = com.openir.core.SpotSet(); roi = null; clearLine(); dismissCustomSpot(); dismissSpot2() }
     fun placeSpot2(p: androidx.compose.ui.geometry.Offset) { customSpot2 = p }
     fun dismissSpot2() { customSpot2 = null }
 
@@ -326,7 +350,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
         DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}")
         denoiser.reset(); spanInit = false; nucActive = false; histogram.reset()
-        spots = com.openir.core.SpotSet(); roi = null // camera-bound: coordinates belong to the old sensor
+        spots = com.openir.core.SpotSet(); roi = null; clearLine() // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
             if (settings.userSpotX >= 0) setUserSpot(
@@ -639,6 +663,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val p = rawFrame?.profile
         fun remap(o: androidx.compose.ui.geometry.Offset?) = o?.let { old.remapNormalized(it.x, it.y, new).let { (x, y) -> androidx.compose.ui.geometry.Offset(x, y) } }
         customSpot = remap(customSpot); customSpot2 = remap(customSpot2)
+        line = line?.remapped(old, new) // both endpoints follow the same physical line; the cursor fraction is orientation-independent
         if (p != null && settings.userSpotX >= 0) {
             val (nw, nh) = if (old.swapsAxes) p.height to p.width else p.width to p.height
             val (x, y) = old.remapPixel(settings.userSpotX.coerceIn(0, p.width - 1), settings.userSpotY.coerceIn(0, p.height - 1), nw, nh, new)

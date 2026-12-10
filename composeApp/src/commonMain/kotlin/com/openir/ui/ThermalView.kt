@@ -176,6 +176,10 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
             }
             state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKey()) }
         }
+        if (com.openir.core.LineProbe.visible(state.line, settings.showSpots, two)) {
+            val l = state.line; val prof = state.lineProfile()
+            if (l != null && prof != null) drawLineProbe(l, prof, a.frame.profile.width, a.frame.profile.height, plan.dst, style, measurer, state.lineCursor)
+        }
         if (settings.showSpots) state.customSpot?.let { drawCustomSpot(a, it, plan.dst, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null)?.let { pillHolder[0] = it } }
         if (settings.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
             suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(settings.unit, d, settings.decimals) }) }

@@ -13,12 +13,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Spots-mode gesture for one press ([down] already received):
  *  - on a spot: drag moves it; a tap or long-press removes it;
  *  - on empty image: a tap adds a spot (max [SpotSet.MAX]); dragging draws the ROI box and clears all placed spots;
- *  - mouse right-click clears everything.
+ *  - mouse right-click clears everything;
+ *  - with the Line tool chip on, the press goes to [lineGesture] instead.
  * All positions go through the fitted rectangle [ScalePlan.dst], so letterbox bars never receive spots.
  */
 internal suspend fun AwaitPointerEventScope.measureGesture(down: PointerInputChange, secondary: Boolean, plan: ScalePlan, state: OpenIrState, density: Float) {
     fun norm(p: Offset) = NormPoint(((p.x - plan.dst.left) / plan.dst.width).coerceIn(0f, 1f), ((p.y - plan.dst.top) / plan.dst.height).coerceIn(0f, 1f))
     if (secondary) { state.clearAllMeasurements(); return }
+    if (state.measureTool == com.openir.core.MeasureTool.LINE) { lineGesture(down, plan, state, density); return }
     if (!plan.dst.contains(down.position)) return
     val start = norm(down.position)
     fun screen(q: NormPoint) = Offset(plan.dst.left + q.x * plan.dst.width, plan.dst.top + q.y * plan.dst.height)
