@@ -5,6 +5,7 @@ import com.openir.core.RoiBox
 import com.openir.core.RoiStats
 import com.openir.core.RoiStatsCache
 import com.openir.core.placeSpotLabel
+import com.openir.core.SpotLabelPlacer
 import com.openir.core.SpotSet
 import com.openir.core.TempUnit
 import kotlin.test.Test
@@ -114,5 +115,36 @@ class MeasureTest {
         assertTrue(p.x + 60f <= 360f)
         val top = placeSpotLabel(350f, 2f, 60f, 20f, 16f, L, T, 360f, B)
         assertTrue(top.x + 60f <= 360f && top.y >= T)
+    }
+
+    @Test fun spotIdsAreStableAndReusedLowestFirst() {
+        var s = SpotSet()
+        repeat(3) { s = s.add(NormPoint(it / 10f, 0.5f)) }
+        assertEquals(listOf("P1", "P2", "P3"), (0 until 3).map { s.labelAt(it) })
+        s = s.removeAt(1)                                     // P2 goes, P3 keeps its name
+        assertEquals(listOf("P1", "P3"), (0 until s.size).map { s.labelAt(it) })
+        s = s.add(NormPoint(0.9f, 0.9f))                      // the freed id comes back first
+        assertEquals(listOf(1, 3, 2), (0 until s.size).map { s.idAt(it) })
+        val moved = s.move(0, NormPoint(0.5f, 0.5f))
+        assertEquals(s.idAt(0), moved.idAt(0))
+        assertEquals(s.labelAt(2), "P2")
+        repeat(5) { s = s.add(NormPoint(0.1f, 0.1f)) }
+        assertEquals(setOf(1, 2, 3, 4, 5), (0 until s.size).map { s.idAt(it) }.toSet())
+    }
+
+    @Test fun spotPillsDodgeEachOtherAndStayInsideTheViewport() {
+        val pl = SpotLabelPlacer()
+        // Two crosshairs 10 px apart: default slots collide, the second pill must move clear of the first.
+        pl.place(100f, 100f, 60f, 16f, 12f, 0f, 0f, 400f, 300f); val ax = pl.x; val ay = pl.y
+        pl.place(110f, 100f, 60f, 16f, 12f, 0f, 0f, 400f, 300f); val bx = pl.x; val by = pl.y
+        val overlap = ax < bx + 60f && ax + 60f > bx && ay < by + 16f && ay + 16f > by
+        assertTrue(!overlap, "pills overlap: ($ax,$ay) vs ($bx,$by)")
+        assertTrue(bx >= 0f && bx + 60f <= 400f && by >= 0f && by + 16f <= 300f)
+        // A lone pill keeps the default slot (right of the crosshair, vertically centred).
+        pl.reset(); pl.place(100f, 100f, 60f, 16f, 12f, 0f, 0f, 400f, 300f)
+        assertEquals(112f, pl.x); assertEquals(92f, pl.y)
+        // Many stacked spots never leave the viewport and never throw past the placer's capacity.
+        pl.reset()
+        repeat(12) { pl.place(399f, 1f, 60f, 16f, 12f, 0f, 0f, 400f, 300f); assertTrue(pl.x >= 0f && pl.x + 60f <= 400f && pl.y >= 0f && pl.y + 16f <= 300f) }
     }
 }

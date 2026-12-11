@@ -46,6 +46,16 @@ class LineProbeTest {
         for (i in 0 until p.count) { assertTrue(p.xs[i] in 0 until w); assertTrue(p.ys[i] in 0 until h) }
     }
 
+    @Test fun avgIsTheMeanOfEverySampleAndFormatsInTheActiveUnit() {
+        val p = sample(matrix(), LineProbe(at(0, 3), at(9, 3))) // raw 300..309 -> 150.0..154.5 C
+        assertEquals(152.25, p.avgC, 1e-9)
+        assertEquals("152.25°C", p.avgText(com.openir.core.TempUnit.CELSIUS, 2))
+        val one = sample(matrix(), LineProbe(at(4, 4), at(4, 4))) // single pixel: avg == min == max
+        assertEquals(one.minC, one.avgC); assertEquals(one.maxC, one.avgC)
+        val refill = p.also { it.fill(matrix(), w, h, LineProbe(at(0, 0), at(9, 0)), c) } // reused buffers must not carry the old sum
+        assertEquals(2.25, refill.avgC, 1e-9)
+    }
+
     @Test fun minMaxDeltaAndPositions() {
         val raw = matrix().also { it[3 * w + 2] = 900; it[3 * w + 6] = -40 } // hot at x=2, cold at x=6, on row 3
         val p = sample(raw, LineProbe(at(0, 3), at(9, 3)))

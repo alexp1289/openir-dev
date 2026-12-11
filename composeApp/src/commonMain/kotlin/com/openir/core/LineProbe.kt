@@ -71,6 +71,8 @@ class LineProfile {
     var ys = IntArray(0); private set
     var minC = 0.0; private set
     var maxC = 0.0; private set
+    /** Mean of every sample along the line (one sample per native pixel step, so a plain average of the path). */
+    var avgC = 0.0; private set
     var minIndex = 0; private set
     var maxIndex = 0; private set
     /** Length of the segment in native pixels (Euclidean; 0 for a single-pixel line). */
@@ -90,6 +92,7 @@ class LineProfile {
 
     fun minText(unit: TempUnit, decimals: Int) = unit.format(minC, decimals)
     fun maxText(unit: TempUnit, decimals: Int) = unit.format(maxC, decimals)
+    fun avgText(unit: TempUnit, decimals: Int) = unit.format(avgC, decimals)
     fun deltaText(unit: TempUnit, decimals: Int) = SpotDelta.format(unit, deltaC, decimals)
 
     /** Re-samples [probe] on the native [raw] matrix into the reused buffers (nearest neighbour, one value per pixel step). */
@@ -98,7 +101,7 @@ class LineProfile {
         val dx = x1 - x0; val dy = y1 - y0
         val n = sampleCount(x0, y0, x1, y1)
         if (this.celsius.size < n) { this.celsius = DoubleArray(n); xs = IntArray(n); ys = IntArray(n) }
-        var mn = Double.POSITIVE_INFINITY; var mx = Double.NEGATIVE_INFINITY; var mnI = 0; var mxI = 0
+        var mn = Double.POSITIVE_INFINITY; var mx = Double.NEGATIVE_INFINITY; var mnI = 0; var mxI = 0; var sum = 0.0
         val steps = n - 1
         for (i in 0 until n) {
             val t = if (steps == 0) 0f else i.toFloat() / steps
@@ -106,10 +109,11 @@ class LineProfile {
             val y = (y0 + dy * t + 0.5f).toInt().coerceIn(0, h - 1)
             val c = celsius(raw[y * w + x])
             xs[i] = x; ys[i] = y; this.celsius[i] = c
+            sum += c
             if (c < mn) { mn = c; mnI = i }
             if (c > mx) { mx = c; mxI = i }
         }
-        count = n; minC = mn; maxC = mx; minIndex = mnI; maxIndex = mxI
+        count = n; minC = mn; maxC = mx; avgC = sum / n; minIndex = mnI; maxIndex = mxI
         lengthPx = hypot(dx.toFloat(), dy.toFloat())
         revision++
     }
