@@ -75,6 +75,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
 
     // Last drawn S1 temperature pill (plain holder, written during draw, read by the tap handler).
     val pillHolder = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
+    val spotPlacer = remember { com.openir.core.SpotLabelPlacer() }
     val planNow by rememberUpdatedState(plan)
     val multiWindowNow by rememberUpdatedState(multiWindow)
     Canvas(
@@ -188,8 +189,11 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
         pillHolder[0] = null
         val two = settings.spot2Enabled
         if (settings.showSpots) {
-            state.spots.points.forEach { p ->
-                drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer)
+            spotPlacer.reset()
+            val sp = state.spots
+            for (i in sp.points.indices) {
+                val p = sp.points[i]
+                drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = sp.labelAt(i), placer = spotPlacer)
             }
             state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKey()) }
         }

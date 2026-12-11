@@ -99,6 +99,8 @@ fun DrawScope.drawCustomSpot(
     a: FrameAnalysis, spot: Offset, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, emissivity: Double, measurer: TextMeasurer,
     /** Label prefix ("S1" / "S2") and colour; [suffix] is appended to the temperature (e.g. the dT readout). */
     tag: String? = null, color: Color = CustomColor, suffix: String? = null,
+    /** When set, the pill dodges the pills this placer already holds (call [com.openir.core.SpotLabelPlacer.reset] once per frame). */
+    placer: com.openir.core.SpotLabelPlacer? = null,
 ): Rect? {
     val w = a.frame.profile.width; val h = a.frame.profile.height
     val x = (spot.x * w).toInt().coerceIn(0, w - 1); val y = (spot.y * h).toInt().coerceIn(0, h - 1)
@@ -116,8 +118,14 @@ fun DrawScope.drawCustomSpot(
     val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
     val labelRight = minOf(dst.right, size.width - style.rightReserve)
     val off = r + gap + arm + 3f * style.px
-    val pos = com.openir.core.placeSpotLabel(p.x, p.y, bw, bh, off, dst.left, dst.top, labelRight, dst.bottom)
-    val bx = pos.x; val by = pos.y
+    val bx: Float; val by: Float
+    if (placer != null) {
+        placer.place(p.x, p.y, bw, bh, off, dst.left, dst.top, labelRight, dst.bottom)
+        bx = placer.x; by = placer.y
+    } else {
+        val pos = com.openir.core.placeSpotLabel(p.x, p.y, bw, bh, off, dst.left, dst.top, labelRight, dst.bottom)
+        bx = pos.x; by = pos.y
+    }
     drawRoundRect(Color.Black.copy(alpha = 0.65f), Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px))
     drawRoundRect(color, Offset(bx, by), Size(bw, bh), CornerRadius(6f * style.px), style = Stroke(1f * style.px))
     drawText(layout, topLeft = Offset(bx + padX, by + padY))

@@ -102,8 +102,11 @@ internal fun renderSnapshotSized(
             if (s.showSpots) state.customSpot?.let { drawCustomSpot(a, it, whole, style, state::spotCelsius, state.spotEmissivity, measurer, tag = if (two) "S1" else null) }
             if (s.showSpots && two) state.customSpot2?.let { drawCustomSpot(a, it, whole, style, state::celsius, s.environment.emissivity, measurer, tag = "S2", color = Spot2Color,
                 suffix = state.spotDeltaC?.let { d -> "ΔT " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals) }) }
-            state.spots.points.forEach { p ->
-                drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer)
+            val spotPlacer = com.openir.core.SpotLabelPlacer()
+            val sp = state.spots
+            for (i in sp.points.indices) {
+                val p = sp.points[i]
+                drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer, tag = sp.labelAt(i), placer = spotPlacer)
             }
             state.roi?.let { drawRoi(a, it, whole, style, state::celsius, measurer) }
             // Line profile: burned in only with the other overlays (no cursor, no plot panel); the stats come from this frame's own matrix.

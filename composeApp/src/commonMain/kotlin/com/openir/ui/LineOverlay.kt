@@ -23,7 +23,7 @@ private fun pixelCentre(dst: Rect, px: Int, py: Int, w: Int, h: Int) = Offset(ds
 
 /**
  * Draws the line probe over the thermal image: the segment, two draggable end handles, min / max markers at the sampled pixels and a
- * compact Min / Max / ΔT pill. [cursor] (0..1 along the line) is drawn on screen only; saved media pass null so exports stay clean.
+ * compact Avg / ΔT / Min / Max pill. [cursor] (0..1 along the line) is drawn on screen only; saved media pass null so exports stay clean.
  * All positions go through the fitted rectangle [dst] and the active sensor size, never a fixed resolution.
  */
 fun DrawScope.drawLineProbe(probe: LineProbe, profile: LineProfile, w: Int, h: Int, dst: Rect, style: MarkerStyle, measurer: TextMeasurer, cursor: Float? = null) {
@@ -45,8 +45,9 @@ fun DrawScope.drawLineProbe(probe: LineProbe, profile: LineProfile, w: Int, h: I
         drawCircle(Color.Black, 7f * style.px, c); drawCircle(Color.White, 5f * style.px, c, style = Stroke(2f * style.px))
     }
     val d = style.decimals
-    val text = "Min ${profile.minText(style.unit, d)}  Max ${profile.maxText(style.unit, d)}  ΔT ${profile.deltaText(style.unit, d)}"
-    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((12f * style.px / density) * fontScale).sp), maxLines = 1, softWrap = false)
+    // Two short rows keep the pill narrow on phones: the headline (Avg, ΔT) first, then the extremes.
+    val text = "Avg ${profile.avgText(style.unit, d)}  ΔT ${profile.deltaText(style.unit, d)}\nMin ${profile.minText(style.unit, d)}  Max ${profile.maxText(style.unit, d)}"
+    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((12f * style.px / density) * fontScale).sp), maxLines = 2, softWrap = false)
     val padX = 5f * style.px; val padY = 3f * style.px
     val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
     val labelRight = minOf(dst.right, size.width - style.rightReserve)

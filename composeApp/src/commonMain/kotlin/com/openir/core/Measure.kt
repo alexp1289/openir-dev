@@ -15,28 +15,41 @@ data class NormPoint(val x: Float, val y: Float) {
 
 /**
  * The movable spot meters: at most [MAX] points, immutable so Compose state can hold it directly.
- * Every mutator returns a new set; positions are clamped into the frame.
+ * Every mutator returns a new set; positions are clamped into the frame. Each spot carries a stable 1-based id
+ * (shown as `P1`..`P5`): a new spot takes the lowest free id and removing one never renumbers the others.
  */
-class SpotSet private constructor(val points: List<NormPoint>) {
-    constructor() : this(emptyList())
+class SpotSet private constructor(val points: List<NormPoint>, private val ids: IntArray) {
+    constructor() : this(emptyList(), IntArray(0))
 
     val size get() = points.size
     val isEmpty get() = points.isEmpty()
     val isFull get() = points.size >= MAX
 
-    /** Adds a spot at [p] (clamped); returns this set unchanged when already full. */
-    fun add(p: NormPoint): SpotSet = if (isFull) this else SpotSet(points + p.clamped())
+    /** Stable id (1..[MAX]) of the spot at [index]. */
+    fun idAt(index: Int): Int = ids[index]
+
+    /** Preallocated `P<id>` label of the spot at [index] (no per-frame string building). */
+    fun labelAt(index: Int): String = LABELS[ids[index] - 1]
+
+    /** Adds a spot at [p] (clamped) with the lowest unused id; returns this set unchanged when already full. */
+    fun add(p: NormPoint): SpotSet {
+        if (isFull) return this
+        var id = 1
+        while (ids.contains(id)) id++
+        return SpotSet(points + p.clamped(), ids + id)
+    }
 
     /** Moves spot [index] to [p]; returns this set when nothing changes so a no-op drag delta never invalidates state. */
     fun move(index: Int, p: NormPoint): SpotSet {
         if (index !in points.indices) return this
         val c = p.clamped()
         if (points[index] == c) return this
-        return SpotSet(points.toMutableList().also { it[index] = c })
+        return SpotSet(points.toMutableList().also { it[index] = c }, ids) // ids are never mutated, so sharing is safe
     }
 
     fun removeAt(index: Int): SpotSet =
-        if (index !in points.indices) this else SpotSet(points.filterIndexed { i, _ -> i != index })
+        if (index !in points.indices) this
+        else SpotSet(points.filterIndexed { i, _ -> i != index }, IntArray(ids.size - 1) { ids[if (it < index) it else it + 1] })
 
     /** Index of the spot nearest to [p] within [maxDist] (same units as the coordinates), or -1. */
     fun nearest(p: NormPoint, maxDist: Float): Int {
@@ -45,7 +58,10 @@ class SpotSet private constructor(val points: List<NormPoint>) {
         return best
     }
 
-    companion object { const val MAX = 5 }
+    companion object {
+        const val MAX = 5
+        private val LABELS = Array(MAX) { "P${it + 1}" }
+    }
 }
 
 /** A dragged region of interest in normalised space, stored with ordered corners. */
@@ -137,4 +153,52 @@ fun placeSpotLabel(px: Float, py: Float, bw: Float, bh: Float, offset: Float, le
     var x = px + offset
     if (x + bw > right) x = px - offset - bw
     return LabelPos(x.coerceIn(left, maxX), (py - bh / 2f).coerceIn(top, maxY))
+}
+
+/**
+ * Keeps spot temperature pills from stacking on top of each other. Reuse one instance per view: [reset] at the start of a frame,
+ * then [place] each pill in order; the chosen top-left is read from [x] / [y]. Preallocated, so a 25 Hz redraw allocates nothing.
+ * Each pill tries its default slot first (the one [placeSpotLabel] picks), then right, left, below and above the crosshair, and
+ * keeps the first slot that is clear of the pills already placed (falling back to the default when every slot collides).
+ */
+class SpotLabelPlacer(private val capacity: Int = SpotSet.MAX + 3) {
+    private val rects = FloatArray(capacity * 4) // x, y, w, h per placed pill
+    private var n = 0
+    var x = 0f; private set
+    var y = 0f; private set
+
+    fun reset() { n = 0 }
+
+    fun place(px: Float, py: Float, bw: Float, bh: Float, offset: Float, left: Float, top: Float, right: Float, bottom: Float) {
+        val maxX = (right - bw).coerceAtLeast(left); val maxY = (bottom - bh).coerceAtLeast(top)
+        var defX = 0f; var defY = 0f
+        for (k in 0..4) {
+            var cx: Float; var cy: Float
+            when (k) {
+                0 -> if (py - bh / 2f < top) { cx = px - bw / 2f; cy = py + offset }
+                     else { cx = px + offset; if (cx + bw > right) cx = px - offset - bw; cy = py - bh / 2f }
+                1 -> { cx = px + offset; cy = py - bh / 2f }
+                2 -> { cx = px - offset - bw; cy = py - bh / 2f }
+                3 -> { cx = px - bw / 2f; cy = py + offset }
+                else -> { cx = px - bw / 2f; cy = py - offset - bh }
+            }
+            cx = cx.coerceIn(left, maxX); cy = cy.coerceIn(top, maxY)
+            if (k == 0) { defX = cx; defY = cy }
+            if (isClear(cx, cy, bw, bh)) { commit(cx, cy, bw, bh); return }
+        }
+        commit(defX, defY, bw, bh)
+    }
+
+    private fun isClear(cx: Float, cy: Float, bw: Float, bh: Float): Boolean {
+        for (i in 0 until n) {
+            val o = i * 4
+            if (cx < rects[o] + rects[o + 2] && cx + bw > rects[o] && cy < rects[o + 1] + rects[o + 3] && cy + bh > rects[o + 1]) return false
+        }
+        return true
+    }
+
+    private fun commit(cx: Float, cy: Float, bw: Float, bh: Float) {
+        x = cx; y = cy
+        if (n < capacity) { val o = n * 4; rects[o] = cx; rects[o + 1] = cy; rects[o + 2] = bw; rects[o + 3] = bh; n++ }
+    }
 }

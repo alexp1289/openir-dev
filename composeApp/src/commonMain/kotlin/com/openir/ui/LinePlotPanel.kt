@@ -87,8 +87,11 @@ private fun DrawScope.drawLinePlot(state: OpenIrState, scratch: LinePlotScratch,
     val s = state.settings
     val unit = s.unit; val d = s.decimals
     val small = TextStyle(fontSize = 9.sp, color = ink)
-    val head = "Min ${prof.minText(unit, d)}  Max ${prof.maxText(unit, d)}  ΔT ${prof.deltaText(unit, d)}"
-    drawText(measurer.measure(head, TextStyle(fontSize = 10.sp, color = ink), maxLines = 1, softWrap = false), topLeft = Offset.Zero)
+    val headStyle = TextStyle(fontSize = 10.sp, color = ink)
+    var headLayout = measurer.measure("Min ${prof.minText(unit, d)}  Avg ${prof.avgText(unit, d)}  Max ${prof.maxText(unit, d)}  ΔT ${prof.deltaText(unit, d)}", headStyle, maxLines = 1, softWrap = false)
+    // Narrow panel: drop the words, keep the four values in the same order.
+    if (headLayout.size.width > size.width) headLayout = measurer.measure("${prof.minText(unit, d)} · ${prof.avgText(unit, d)} · ${prof.maxText(unit, d)} · Δ${prof.deltaText(unit, d)}", headStyle, maxLines = 1, softWrap = false)
+    drawText(headLayout, topLeft = Offset.Zero)
 
     val top = 15f * dp; val bottom = 13f * dp
     val plotW = size.width; val plotH = (size.height - top - bottom).coerceAtLeast(8f)
