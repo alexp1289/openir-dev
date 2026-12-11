@@ -163,6 +163,8 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
         SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
         SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
 
+        OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open .oir / .oirs for playback…") }
+
         Section(SettingsSections.CAPTURE_VIDEO)
         SwitchRow(SettingsCatalog.RECORD_RADIOMETRIC, s.recordRadiometric) { s.recordRadiometric = it }
         if (state.services.microphone != null) {

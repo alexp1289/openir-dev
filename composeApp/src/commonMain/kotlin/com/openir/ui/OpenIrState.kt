@@ -26,7 +26,9 @@ import com.openir.device.ThermalFrame
 import com.openir.platform.PlatformServices
 import com.openir.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.toLocalDateTime
 
 enum class Screen(val parentName: String?) {
@@ -253,7 +255,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Orientation the displayed / analysed frame was built with; differs from settings for up to one frame after a Rotate tap. */
     private var frameOrientation: com.openir.core.Orientation? = null
     /** True right after a Rotate / mirror change, until the next frame arrives in the new orientation. Captures wait so files never save sideways. */
-    val orientationStale: Boolean get() = frame != null && frameOrientation != settings.orientation
+    val orientationStale: Boolean get() = playback == null && frame != null && frameOrientation != settings.orientation
     private var overlayRenderer: ((FrameAnalysis, ImageBitmap) -> IntArray)? = null
 
     private var argb = IntArray(0)
@@ -262,10 +264,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     private var spanInit = false
 
     /** True while no genuine frame has arrived for >150 ms (mechanical NUC pause: last frame stays on screen). */
-    fun updateNuc(nowMs: Long) { nucActive = frame != null && nowMs - lastFrameMs > 150 }
+    fun updateNuc(nowMs: Long) { nucActive = playback == null && frame != null && nowMs - lastFrameMs > 150 }
 
     /** Drops the displayed frame (idle "No thermal camera connected" screen). */
     fun clearFrame() {
+        if (playback != null) return // the idle / no-camera state must not blank a file under review
         frame = null; analysis = null; image = null; displayImage = null; superResImage = null; rawFrame = null; spanInit = false
     }
 
@@ -286,12 +289,108 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 }
                 if (csvLogging && st !is com.openir.device.CameraStatus.Starting && shouldStopRecording(csvCameraId, st.profile?.id)) stopCsvLog("camera disconnected")
                 val p = st.profile ?: return@collect
-                if (p.id != settings.activeCameraId) {
-                    settings.activateCamera(p.id, p.isSimulated)
-                    camera.setGain(if (settings.gainHigh) GainMode.HIGH else GainMode.LOW) // camera.setGain ignores cameras without gain switching
-                }
+                if (playback != null) return@collect // reviewing a file: its camera's settings stay active, the live camera is adopted on exit
+                adoptLiveCamera(p)
             }
         }
+    }
+
+    private suspend fun adoptLiveCamera(p: com.openir.device.CameraDeviceProfile) {
+        if (p.id != settings.activeCameraId) {
+            settings.activateCamera(p.id, p.isSimulated)
+            camera.setGain(if (settings.gainHigh) GainMode.HIGH else GainMode.LOW) // camera.setGain ignores cameras without gain switching
+        }
+    }
+
+    // ---- Playback of .oir / .oirs files -----------------------------------------------------------------------------------------
+
+    /** The file under review, or null while live. Everything live-only (camera frames, NUC / gain commands, recording, CSV, orientation) is guarded on this one field. */
+    var playback by mutableStateOf<PlaybackSession?>(null); private set
+    /** True while the "Open for playback" file picker is showing. */
+    var playbackPicker by mutableStateOf(false)
+    private var lastPlaybackTickMs = -1L
+
+    /** Why a file cannot be opened right now (a capture is running that needs the live camera), or null. */
+    fun playbackBlockReason(): String? = when {
+        recording != null || recordStarting -> "Stop the video recording before opening a file"
+        csvLogging || csvStarting -> "Stop the CSV log before opening a file"
+        subjectActive || sequence.running || OpenIrLogger.captureState.value.active -> "End the diagnostic log capture before opening a file"
+        else -> null
+    }
+
+    /** Opens a `.oir` / `.oirs` from storage (index scan runs off the UI thread) and switches to playback. Failures are toasted with a readable reason. */
+    suspend fun openPlayback(file: com.openir.platform.StoredFile) {
+        playbackBlockReason()?.let { toast = it; return }
+        val input = services.storage.openInput(file) ?: run { toast = "Cannot open ${file.name}"; return }
+        val source = try {
+            withContext(Dispatchers.IO) { com.openir.core.openFrameSource(file.name, input, com.openir.device.CameraDriverRegistry.Default.profiles) }
+        } catch (e: com.openir.core.OirFormatException) { toast = e.message; return }
+        catch (e: Exception) { toast = "Cannot read ${file.name}: ${e.message}"; return }
+        if (!enterPlayback(source)) source.close()
+    }
+
+    /**
+     * Switches the pipeline to [source]. Guards (see [playbackBlockReason]) refuse while a capture needs the camera. Resets everything that
+     * would otherwise leak live state into the review: the temporal denoiser (playback never denoises: scrubbing makes its history
+     * meaningless), auto-span smoothing, histogram / ROI / line caches, the NUC indicator, and measurements when the sensor differs.
+     * The camera session itself is left running (no USB churn); its frames are drained and dropped by the pump.
+     */
+    fun enterPlayback(source: com.openir.core.FrameSource): Boolean {
+        playbackBlockReason()?.let { toast = it; return false }
+        val prior = playback
+        val liveProfile = prior?.source?.profile ?: rawFrame?.profile ?: camera.status.value.profile
+        playback = null; prior?.source?.close()
+        clearFrame()
+        resetFrameDerivedState()
+        if (liveProfile == null || liveProfile.id != source.profile.id || liveProfile.width != source.profile.width || liveProfile.height != source.profile.height) clearMeasurementsForSwap()
+        val p = source.profile
+        if (p.id != settings.activeCameraId) settings.activateCamera(p.id, p.isSimulated) // per-camera calibration / environment follow the file
+        playback = PlaybackSession(source)
+        lastPlaybackTickMs = -1L
+        DiagnosticLogger.i("Playback", "Opened ${source.name}: ${p.displayName} ${p.width}x${p.height}, ${source.frameCount} frame(s)")
+        return true
+    }
+
+    /** Leaves playback and resumes the live flow: the next camera frame (or Demo) builds a fresh image, span and history. */
+    fun exitPlayback() {
+        val pb = playback ?: return
+        playback = null; pb.source.close()
+        val live = camera.status.value.profile
+        clearFrame()
+        resetFrameDerivedState()
+        if (live == null || live.id != pb.source.profile.id || live.width != pb.source.profile.width || live.height != pb.source.profile.height) clearMeasurementsForSwap()
+        live?.let { scope.launch { adoptLiveCamera(it) } }
+        DiagnosticLogger.i("Playback", "Closed ${pb.source.name}; live view resumed")
+    }
+
+    private fun resetFrameDerivedState() {
+        denoiser.reset(); histogram.reset(); roiCache.clear(); lineCache.clear()
+        spanInit = false; nucActive = false; alarmHigh = false; alarmLow = false
+    }
+    private fun clearMeasurementsForSwap() { spots = com.openir.core.SpotSet(); roi = null; clearLine(reason = null) } // coordinates belong to the other sensor
+
+    /** Per-tick playback driver (called by the frame pump, replacing live polling while a file is open): advances time, loads the frame to show off the UI thread. */
+    suspend fun pumpPlayback(nowMs: Long) {
+        val pb = playback ?: return
+        val dt = if (lastPlaybackTickMs < 0) 0 else nowMs - lastPlaybackTickMs
+        lastPlaybackTickMs = nowMs
+        pb.transport.advance(dt)
+        pb.sync()
+        val target = pb.transport.index
+        if (target == pb.shownIndex) return
+        val f = try { withContext(Dispatchers.IO) { pb.source.frameAt(target) } }
+        catch (e: Exception) { if (playback === pb) { toast = "Playback stopped: ${e.message}"; exitPlayback() }; return }
+        if (playback !== pb) return // closed or replaced while the read was in flight
+        val snap = pb.takeSnap(target)
+        pb.shownIndex = target
+        showPlaybackFrame(f, nowMs, snap)
+    }
+
+    private fun showPlaybackFrame(f: ThermalFrame, nowMs: Long, snapSpan: Boolean) {
+        frameOrientation = settings.orientation
+        lastFrameMs = nowMs
+        rawFrame = f
+        present(f, f, 1, nowMs, live = false, snapSpan = snapSpan)
     }
 
     fun start() = camera.start(scope)
@@ -330,6 +429,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Called from the UI frame pump when a *new* genuine frame is available. */
     fun consume(incoming: ThermalFrame, nowMs: Long) {
+        if (playback != null) return // reviewing a file: live frames never reach the pipeline (the pump also drains them), see enterPlayback
         // Orientation (rotate / mirror) is applied once to the raw matrix: lossless, and every downstream consumer
         // (markers, snapshots, video, 3D, clicks) then agrees on orientation. A 90 / 270 turn swaps width and height.
         val o = settings.orientation
@@ -348,6 +448,16 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         feedStepStats(raw, logNow)
         val depth = settings.denoise.frames
         val f = if (depth > 1) ThermalFrame(raw.profile, raw.gain, denoiser.filter(raw.raw, depth), raw.serial) else raw
+        present(raw, f, depth, nowMs, live = true, snapSpan = false)
+    }
+
+    /**
+     * The shared analysis / colour pipeline for one frame: live ([consume]) and playback ([showPlaybackFrame]) both end here, so spots, ROI,
+     * line profile, histogram, isotherm, alarms, span, palette and unit behave identically on a recorded frame. The live-only side effects
+     * (CSV rows, feature log summaries, recording, alarm sound) run only when [live]. [snapSpan] restarts the auto-span smoothing (after a seek).
+     */
+    private fun present(raw: ThermalFrame, f: ThermalFrame, depth: Int, nowMs: Long, live: Boolean, snapSpan: Boolean) {
+        if (snapSpan) spanInit = false
         val spot = if (settings.userSpotX >= 0) settings.userSpotX to settings.userSpotY else null
         val a = Analyzer.analyze(f, spot)
         frame = f // span maths below converts raw <-> Celsius through the new frame
@@ -369,11 +479,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
         frame = f; analysis = a
         if (settings.showHistogram) histogram.submit(f.raw, f.profile.id, f.gain, f.serial, depth, a.min.raw, a.max.raw, spanLo, spanHi)
-        updateAlarm(a, nowMs)
-        logFeatureSummaries(nowMs)
-        feedCsv(a, nowMs)
+        updateAlarm(a, nowMs, sound = live)
+        if (live) { logFeatureSummaries(nowMs); feedCsv(a, nowMs) }
         render()
-        recording?.let { feedRecording(it, raw, a, nowMs) }
+        if (live) recording?.let { feedRecording(it, raw, a, nowMs) }
     }
 
     /**
@@ -397,14 +506,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (sequence.running) abortSequence(sequence.abort("camera changed to ${new.displayName}"), frame)
     }
 
-    private fun updateAlarm(a: FrameAnalysis, nowMs: Long) {
+    private fun updateAlarm(a: FrameAnalysis, nowMs: Long, sound: Boolean = true) {
         val s = settings
         val rising = alarm.update(
             celsius(a.max.raw), celsius(a.min.raw),
             if (s.alarmHighEnabled) s.alarmHighC else null, if (s.alarmLowEnabled) s.alarmLowC else null,
         )
         alarmHigh = alarm.highActive; alarmLow = alarm.lowActive
-        if (s.alarmSound && (alarmHigh || alarmLow) && (rising || nowMs - lastAlertMs > ALERT_REPEAT_MS)) {
+        if (sound && s.alarmSound && (alarmHigh || alarmLow) && (rising || nowMs - lastAlertMs > ALERT_REPEAT_MS)) {
             lastAlertMs = nowMs; services.alertSound?.invoke()
         }
     }
@@ -587,7 +696,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun toggleCsvLog() { if (csvLogging) stopCsvLog("stopped") else startCsvLog() }
 
     fun startCsvLog() {
-        if (csvLogging || csvStarting) return
+        if (csvLogging || csvStarting || playback != null) return
         val f = rawFrame ?: run { toast = "No frame yet"; return }
         csvStarting = true
         scope.launch {
@@ -628,7 +737,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** Starts an H.264 MP4 (hardware accelerated where available), 1 encoded frame per genuine sensor frame. */
     fun startRecording(measurer: TextMeasurer, density: Density) {
-        if (recording != null || recordStarting) return
+        if (recording != null || recordStarting || playback != null) return
         val factory = services.videoEncoder ?: run { toast = "Video recording is not available on this device"; return }
         val f = rawFrame ?: run { toast = "No frame yet"; return }
         if (orientationStale) { toast = "Orientation just changed, try again"; return }
@@ -692,6 +801,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      * same physical spot. An MP4 has one fixed resolution, so an active recording is stopped.
      */
     fun setOrientation(new: com.openir.core.Orientation) {
+        if (playback != null) { toast = "Recorded frames keep the orientation they were saved in"; return }
         val old = settings.orientation
         if (old == new) return
         val p = rawFrame?.profile
@@ -711,6 +821,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */
     val highTempHint: Boolean get() {
+        if (playback != null) return false
         val a = analysis ?: return false
         val f = a.frame
         if (f.gain != GainMode.HIGH || !f.profile.capabilities.gainSwitching) return false
@@ -816,11 +927,12 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     /** The one place a gain command leaves the UI: the existing capability-gated [CameraManager.setGain] (it refuses a camera without gain switching). */
     private fun commandGain(high: Boolean) {
+        if (playback != null) return // hardware commands never leave the app while a file is under review
         settings.gainHigh = high
         gainSwitchTarget = if (sequence.running) (if (high) GainMode.HIGH else GainMode.LOW) else null
         scope.launch { camera.setGain(if (high) GainMode.HIGH else GainMode.LOW) }
     }
-    fun triggerShutter() { scope.launch { camera.triggerShutter() } }
+    fun triggerShutter() { if (playback != null) return; scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
     fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }

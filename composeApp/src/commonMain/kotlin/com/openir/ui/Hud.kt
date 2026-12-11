@@ -111,7 +111,11 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val statusBox: @Composable () -> Unit = {
             HudPill(hud) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                    when (val st = status) {
+                    val playing = state.playback
+                    if (playing != null) {
+                        Text("PLAYBACK · ${playing.source.profile.displayName}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                        Text("${playing.source.profile.width}×${playing.source.profile.height} · recorded data, live camera paused", fontSize = 12.sp)
+                    } else when (val st = status) {
                         is CameraStatus.Demo -> {
                             Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
                             Text(if (cameraPresent) "Camera attached. Simulated heat shown; turn off Demo Mode in Settings" else "Simulated heat is shown until a camera is attached", fontSize = 12.sp)
@@ -139,7 +143,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SurfaceChip(state, hud)
-                        StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
+                        if (state.playback == null) StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
                         // Measurement tool chip: only while Spots is on (and the legacy S2 flow is off); no extra top-level HUD button.
                         if (s.showSpots && !s.spot2Enabled) {
                             val lineTool = state.measureTool == com.openir.core.MeasureTool.LINE
@@ -176,18 +180,19 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
             Action("Lock Span", state.spanLockActive, true, onLongClick = { state.spanDialog = true }) { state.toggleSpanLock() },
-            Action("NUC", false, prof?.capabilities?.manualShutter == true) { state.triggerShutter() },
-            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true) { state.setGain(!s.gainHigh) },
-            Action("Log CSV", state.csvLogging, true) { state.toggleCsvLog() },
+            Action("NUC", false, prof?.capabilities?.manualShutter == true && state.playback == null) { state.triggerShutter() },
+            Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true && state.playback == null) { state.setGain(!s.gainHigh) },
+            Action("Log CSV", state.csvLogging, state.playback == null) { state.toggleCsvLog() },
         ) + (if (logCapturing) listOf(Action(if (state.subjectActive) "End Subject #${state.subjectNumber}" else "Start Subject", state.subjectActive, true) { state.tapSubject() }) else emptyList()) + listOf(
             Action("Spots", s.showSpots, true) { state.toggleSpots() },
         ) + (if (s.showSpots && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
-            Action("Files", false, true, onClick = onOpenFiles),
+            Action("Files", false, true, onLongClick = { state.playbackPicker = true }, onClick = onOpenFiles), // long-press: open a .oir / .oirs for playback
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         )
         val rows = if (portrait) actions.chunked(5) else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
+        val transportH = playbackBarHeightDp(state) // 0 unless a file is open
         // Landscape keeps every item on one row: the cap is lifted so full labels fit, and the label size follows the width.
         val barCap = if (portrait && wide) 720.dp else 1200.dp
         val barFont = com.openir.core.HudLayout.bottomBarFontSp((minOf(maxWidth, barCap) - 8.dp).value, rows.maxOf { it.size })
@@ -203,17 +208,18 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
 
         // Shutter: centred under the viewport in portrait, centred in the right-hand rail in landscape.
         val shutterBlock = 92.dp
-        if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
+        if (state.playback != null) PlaybackBar(state, hud, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp))
+        if (portrait) ShutterCluster(state, hud, true, onSnap, onRecord, Modifier.align(Alignment.BottomCenter).padding(bottom = barHeight + 8.dp + transportH.dp))
         else ShutterCluster(state, hud, false, onSnap, onRecord, Modifier.align(Alignment.CenterEnd))
 
         // Optional live histogram (Settings > HUD & Overlays): centred above the bottom bar, above the shutter row in portrait.
         // It lives inside the HUD, so idle auto-hide, Clean View and the diagnostic HUD all hide it with everything else.
-        val histPlan = if (s.showHistogram) com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value) else null
+        val histPlan = if (s.showHistogram) com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value + transportH, shutterBlock.value) else null
         histPlan?.let { plan -> HistogramPanel(state, hud, plan, Modifier.align(Alignment.BottomCenter).padding(bottom = plan.bottomPadDp.dp, end = plan.endPadDp.dp)) }
 
         // Line profile plot: shown only while a line exists (and Spots is on); docks bottom-start, stacked above the histogram only when they would collide.
         if (com.openir.core.LineProbe.visible(state.line, s.showSpots, s.spot2Enabled)) {
-            com.openir.core.LinePlotDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value, histPlan?.heightDp)?.let { plan ->
+            com.openir.core.LinePlotDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value + transportH, shutterBlock.value, histPlan?.heightDp)?.let { plan ->
                 LinePlotPanel(state, hud, plan, Modifier.align(Alignment.BottomStart).padding(bottom = plan.bottomPadDp.dp))
             }
         }
@@ -221,7 +227,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         // Right edge: temperature scale bar (clear of the stacked top containers, and of the shutter rail in landscape)
         if (s.showScaleBar) {
             HudPill(hud, Modifier.align(Alignment.CenterEnd)
-                .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock else 72.dp, end = if (portrait) 0.dp else 104.dp)
+                .padding(top = if (narrow) 140.dp else 64.dp, bottom = if (portrait) barHeight + 8.dp + shutterBlock + transportH.dp else 72.dp + transportH.dp, end = if (portrait) 0.dp else 104.dp)
                 .heightIn(max = com.openir.core.HudLayout.MAX_CARD_DP.dp).fillMaxHeight().clickable { state.nextPalette() }) { // tap the colour bar to cycle palettes
                 // Card height is bounded by the free space between the top controls and bottom bar; only the gradient flexes,
                 // so the Max / Min pills (measured first) can never be pushed out of the card.

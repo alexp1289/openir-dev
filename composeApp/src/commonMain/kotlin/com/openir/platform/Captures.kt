@@ -16,6 +16,8 @@ data class StoredFile(
 ) {
     val extension get() = name.substringAfterLast('.', "")
     val baseName get() = name.substringBeforeLast('.')
+    /** True for a `.oir` snapshot or `.oirs` sequence that Playback can open. */
+    val isRadiometric get() = extension.lowercase() in CaptureNames.radiometricExtensions
 }
 
 sealed interface RenameResult {
@@ -27,6 +29,8 @@ sealed interface RenameResult {
 object CaptureNames {
     /** Capture file extensions shown in the Files screen. */
     val captureExtensions = setOf("png", "mp4")
+    /** Radiometric files Playback opens: `.oir` (one frame) and `.oirs` (a recorded sequence). */
+    val radiometricExtensions = setOf("oir", "oirs")
     /** Companion files that follow a capture when it is renamed. */
     val companionExtensions = listOf("oir", "oirs", "meta.json", "radiometric.json")
     const val META_SUFFIX = ".meta.json"

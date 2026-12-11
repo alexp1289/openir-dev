@@ -226,6 +226,68 @@ class AndroidStorage(private val context: Context) : StorageService {
         }
     }
 
+    // ---- Playback: list and read .oir / .oirs ----------------------------------------------------------------------------------
+
+    override suspend fun listRadiometric(location: String?): List<StoredFile> = withContext(Dispatchers.IO) {
+        val out = mutableListOf<StoredFile>()
+        val seen = HashSet<String>()
+        fun add(f: StoredFile) { if (seen.add(f.id)) out += f }
+        fun isRad(name: String) = name.substringAfterLast('.', "").lowercase() in CaptureNames.radiometricExtensions
+        val safOk = !location.isNullOrBlank() && runCatching {
+            val root = DocumentFile.fromTreeUri(context, Uri.parse(location))
+            require(root != null && root.exists())
+            val dirs = listOf(root) + listOf(PHOTOS_DIR, VIDEOS_DIR).mapNotNull { n -> root.findFile(n)?.takeIf { it.isDirectory } }
+            for (dir in dirs) for (d in dir.listFiles()) {
+                val n = d.name ?: continue
+                if (d.isFile && isRad(n)) add(StoredFile(d.uri.toString(), n, false, d.length(), d.lastModified()))
+            }
+        }.isSuccess
+        if (!safOk) {
+            if (hasAllFiles()) {
+                for (dir in listOf(rootDir(FileKind.PHOTO), rootDir(FileKind.VIDEO), rootDir(FileKind.DATA)).distinct())
+                    dir.listFiles { f -> f.isFile && isRad(f.name) }.orEmpty().forEach { f -> add(StoredFile(f.path, f.name, false, f.length(), f.lastModified())) }
+            } else for (video in listOf(false, true)) runCatching {
+                val cols = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED)
+                context.contentResolver.query(downloads, cols, "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf(mediaStoreLabel(if (video) FileKind.VIDEO else FileKind.PHOTO) + "/"), null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val name = c.getString(1) ?: continue
+                        if (!isRad(name)) continue
+                        add(StoredFile(android.content.ContentUris.withAppendedId(downloads, c.getLong(0)).toString(), name, false, c.getLong(2), c.getLong(3) * 1000))
+                    }
+                }
+            }
+        }
+        out.sortedByDescending { it.modifiedMs }
+    }
+
+    override suspend fun openInput(file: StoredFile): RandomAccessInput? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (isFileId(file.id)) {
+                val raf = java.io.RandomAccessFile(File(file.id), "r")
+                object : RandomAccessInput {
+                    override val size: Long = raf.length()
+                    override fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int {
+                        if (position >= size) return -1
+                        raf.seek(position); return raf.read(dst, offset, length)
+                    }
+                    override fun close() { runCatching { raf.close() } }
+                } as RandomAccessInput
+            } else {
+                // SAF / MediaStore document: positional reads on the descriptor's channel, so the sequence is never loaded whole.
+                val pfd = context.contentResolver.openFileDescriptor(Uri.parse(file.id), "r") ?: return@runCatching null
+                val channel = java.io.FileInputStream(pfd.fileDescriptor).channel
+                object : RandomAccessInput {
+                    override val size: Long = channel.size()
+                    override fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int {
+                        if (position >= size) return -1
+                        return channel.read(java.nio.ByteBuffer.wrap(dst, offset, length), position)
+                    }
+                    override fun close() { runCatching { channel.close() }; runCatching { pfd.close() } }
+                } as RandomAccessInput
+            }
+        }.getOrNull()
+    }
+
     override suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         withContext(Dispatchers.IO) {
             runCatching {
