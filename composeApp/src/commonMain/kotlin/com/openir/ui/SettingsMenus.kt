@@ -164,6 +164,8 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
         SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
 
         OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open .oir / .oirs for playback…") }
+        Text("Playback is designed for files on the device's internal storage. Files on an SD card, USB drive or network share are read slowly and may stutter or fail to play smoothly. Copy them to internal storage first. Playback problems with files on external storage are not an app bug.",
+            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Section(SettingsSections.CAPTURE_VIDEO)
         SwitchRow(SettingsCatalog.RECORD_RADIOMETRIC, s.recordRadiometric) { s.recordRadiometric = it }
