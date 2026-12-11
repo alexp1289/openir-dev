@@ -106,6 +106,10 @@ internal fun renderSnapshotSized(
                 drawCustomSpot(a, Offset(p.x, p.y), whole, style, state::celsius, s.environment.emissivity, measurer)
             }
             state.roi?.let { drawRoi(a, it, whole, style, state::celsius, measurer) }
+            // Line profile: burned in only with the other overlays (no cursor, no plot panel); the stats come from this frame's own matrix.
+            if (com.openir.core.LineProbe.visible(state.line, s.showSpots, two, plan)) state.line?.let { l ->
+                drawLineProbe(l, com.openir.core.LineProfile().also { it.fill(a.frame.raw, a.frame.profile.width, a.frame.profile.height, l, state::celsius) }, a.frame.profile.width, a.frame.profile.height, whole, style, measurer)
+            }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
                 drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)

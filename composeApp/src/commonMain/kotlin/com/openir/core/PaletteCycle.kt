@@ -20,6 +20,20 @@ object PaletteCycle {
         return found.ifEmpty { DEFAULT_FAVORITES }
     }
 
+    /** What [parse] did with a stored list, for diagnostics: counts only, never the stored text. */
+    class Report(val stored: Int, val kept: Int, val usedDefaults: Boolean) {
+        val dropped get() = stored - kept
+        /** True when the stored value was not used as written (unknown names ignored, or nothing recognised). */
+        val hadFallback get() = stored > 0 && (dropped > 0 || usedDefaults)
+    }
+
+    fun report(csv: String?): Report {
+        if (csv.isNullOrBlank()) return Report(0, DEFAULT_FAVORITES.size, usedDefaults = true)
+        val names = csv.split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        val kept = Palette.entries.count { it.name in names }
+        return Report(names.size, if (kept == 0) DEFAULT_FAVORITES.size else kept, usedDefaults = kept == 0)
+    }
+
     fun encode(favorites: List<Palette>): String = favorites.sortedBy { it.ordinal }.joinToString(",") { it.name }
 
     /** Adds or removes [p]. The last favourite can never be removed, so cycling always has somewhere to go. */

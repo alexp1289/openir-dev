@@ -140,6 +140,13 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SurfaceChip(state, hud)
                         StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
+                        // Measurement tool chip: only while Spots is on (and the legacy S2 flow is off); no extra top-level HUD button.
+                        if (s.showSpots && !s.spot2Enabled) {
+                            val lineTool = state.measureTool == com.openir.core.MeasureTool.LINE
+                            StatusChip(if (lineTool) "Tool: Line" else "Tool: Spot", lineTool) {
+                                state.measureTool = if (lineTool) com.openir.core.MeasureTool.SPOT else com.openir.core.MeasureTool.LINE
+                            }
+                        }
                     }
                 }
             }
@@ -201,9 +208,13 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
 
         // Optional live histogram (Settings > HUD & Overlays): centred above the bottom bar, above the shutter row in portrait.
         // It lives inside the HUD, so idle auto-hide, Clean View and the diagnostic HUD all hide it with everything else.
-        if (s.showHistogram) {
-            com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value)?.let { plan ->
-                HistogramPanel(state, hud, plan, Modifier.align(Alignment.BottomCenter).padding(bottom = plan.bottomPadDp.dp, end = plan.endPadDp.dp))
+        val histPlan = if (s.showHistogram) com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value) else null
+        histPlan?.let { plan -> HistogramPanel(state, hud, plan, Modifier.align(Alignment.BottomCenter).padding(bottom = plan.bottomPadDp.dp, end = plan.endPadDp.dp)) }
+
+        // Line profile plot: shown only while a line exists (and Spots is on); docks bottom-start, stacked above the histogram only when they would collide.
+        if (com.openir.core.LineProbe.visible(state.line, s.showSpots, s.spot2Enabled)) {
+            com.openir.core.LinePlotDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value, shutterBlock.value, histPlan?.heightDp)?.let { plan ->
+                LinePlotPanel(state, hud, plan, Modifier.align(Alignment.BottomStart).padding(bottom = plan.bottomPadDp.dp))
             }
         }
 

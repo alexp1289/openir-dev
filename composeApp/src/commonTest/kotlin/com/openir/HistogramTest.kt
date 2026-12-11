@@ -351,4 +351,32 @@ class HistogramEngineTest {
         assertTrue(engine.result.isEmpty)
         submit(1); d.runAll(); assertEquals(2, engine.cache.computations)
     }
+
+    @Test fun statsCountOfferedRepeatsComputedAndLag() {
+        engine.active = true
+        submit(1); d.runAll(); submit(1); submit(1)           // two exact repeats: counted, never queued
+        for (s in 2L..5L) submit(s)                            // four new frames arrive while the worker is not scheduled
+        var st = engine.stats()
+        assertEquals(5, st.submitted); assertEquals(2, st.repeats); assertEquals(1, st.computed); assertEquals(4L, st.lagFrames)
+        d.runAll(); st = engine.stats()
+        assertEquals(0L, st.lagFrames); assertEquals(0, st.errors)
+        assertTrue(st.computed < st.submitted) // stale frames were conflated, not all binned
+    }
+
+    @Test fun aThrowingBinPassIsReportedAndTheWorkerKeepsRunning() {
+        val dd = QueueDispatcher(); var reported: Throwable? = null; var published = 0; var failNext = true
+        val cache = object : com.openir.core.HistogramCache() {
+            override fun update(raw: IntArray, cameraId: String, gain: GainMode, serial: Long, denoiseFrames: Int, bins: Int, lo: Int, hi: Int): com.openir.core.HistogramBuffer {
+                if (failNext) { failNext = false; throw IllegalStateException("boom") }
+                return super.update(raw, cameraId, gain, serial, denoiseFrames, bins, lo, hi)
+            }
+        }
+        val e = HistogramEngine(CoroutineScope(SupervisorJob() + dd), dd, cache, { reported = it }) { published++ }.also { dd.runAll() }
+        e.active = true
+        val raw = intArrayOf(2000, 2010, 2049)
+        e.submit(raw, "c", GainMode.HIGH, 1, 1, 2000, 2049, 2000, 2049); dd.runAll()
+        assertTrue(reported is IllegalStateException); assertEquals(1, e.stats().errors); assertEquals(0, published)
+        e.submit(raw, "c", GainMode.HIGH, 2, 1, 2000, 2049, 2000, 2049); dd.runAll()
+        assertEquals(1, published); assertEquals(1, e.cache.computations) // the worker survived and published the next frame
+    }
 }

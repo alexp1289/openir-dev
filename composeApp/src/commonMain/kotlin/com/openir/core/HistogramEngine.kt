@@ -22,9 +22,17 @@ import kotlinx.coroutines.launch
 class HistogramEngine(
     scope: CoroutineScope,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    val cache: HistogramCache = HistogramCache(),
+    /** Called on the worker thread when binning threw; the worker keeps running (the caller logs, this class stays log-free). */
+    private val onError: (Throwable) -> Unit = {},
     private val onResult: () -> Unit = {},
 ) {
-    val cache = HistogramCache()
+    /** Point-in-time counters for diagnostics (no pixel data): frames offered, exact repeats skipped, bins computed, worker errors, frames behind. */
+    class Stats(val submitted: Int, val repeats: Int, val computed: Int, val errors: Int, val lagFrames: Long)
+
+    // UI-thread counters ([errors] is written by the worker only).
+    private var submitted = 0; private var repeats = 0
+    @Volatile private var errors = 0
 
     /** Set by the plot while it is actually on screen; while false [submit] does nothing (HUD hidden / Clean View / feature off). */
     @Volatile var active = false
@@ -42,7 +50,15 @@ class HistogramEngine(
     private val job = scope.launch(dispatcher) {
         for (r in channel) {
             val before = cache.computations
-            cache.update(r.raw, r.cameraId, r.gain, r.serial, r.denoise, r.bins, r.lo, r.hi)
+            try {
+                cache.update(r.raw, r.cameraId, r.gain, r.serial, r.denoise, r.bins, r.lo, r.hi)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                errors++ // a bad frame must not end the worker for the rest of the session
+                runCatching { onError(e) }
+                continue
+            }
             if (cache.computations != before) onResult()
         }
     }
@@ -58,10 +74,14 @@ class HistogramEngine(
         if (!active) return
         val range = HistogramRange.of(dataMin, dataMax, spanLo, spanHi)
         val b = bins
-        if (serial == lastSerial && gain == lastGain && denoise == lastDenoise && b == lastBins && range.first == lastLo && range.last == lastHi && cameraId == lastCamera) return
+        if (serial == lastSerial && gain == lastGain && denoise == lastDenoise && b == lastBins && range.first == lastLo && range.last == lastHi && cameraId == lastCamera) { repeats++; return }
+        submitted++
         lastCamera = cameraId; lastGain = gain; lastSerial = serial; lastDenoise = denoise; lastBins = b; lastLo = range.first; lastHi = range.last
         channel.trySend(Request(raw, cameraId, gain, serial, denoise, b, range.first, range.last))
     }
+
+    /** Counters since this engine was created; [Stats.lagFrames] is how many frames the published result trails the newest submitted one. */
+    fun stats() = Stats(submitted, repeats, cache.computations, errors, if (lastSerial < 0) 0L else (lastSerial - result.serial).coerceAtLeast(0L))
 
     /** Camera swap / feature off: drop the published result and the repeat filter so the next frame recomputes from scratch. */
     fun reset() { cache.invalidate(); lastSerial = -1; lastCamera = null; lastGain = null; lastBins = -1 }

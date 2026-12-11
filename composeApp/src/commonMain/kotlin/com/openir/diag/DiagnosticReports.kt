@@ -222,12 +222,15 @@ fun buildSessionHeader(
     usbDevices: List<String>,
     savedSettings: List<String>,
     simulated: Boolean = false,
+    /** Optional `Display:` line (palette, histogram, line tool) from [FeatureDiagnostics.displayLine]; omitted when null. */
+    display: String? = null,
 ): List<String> = buildList {
     addAll(environment)
     add(SimulatedData.header(simulated))
     add("Camera status: $cameraStatus")
     add("Driver id: ${driverId ?: "none"}")
     add("Camera model: ${modelName ?: "none"}")
+    display?.let { add("Display: $it") }
     add("Capabilities: " + if (capabilities.isEmpty()) "n/a" else capabilities.joinToString(", ") { "${it.first}=${if (it.second) "yes" else "no"}" })
     add("Attached USB devices: " + if (usbDevices.isEmpty()) "none" else "")
     usbDevices.forEach { add("  - $it") }

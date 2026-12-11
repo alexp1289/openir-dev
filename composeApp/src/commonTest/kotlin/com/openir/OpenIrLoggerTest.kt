@@ -1,6 +1,8 @@
 package com.openir
 
+import com.openir.core.HistogramEngine
 import com.openir.diag.DiagnosticReports
+import com.openir.diag.FeatureDiagnostics
 import com.openir.diag.LogEntry
 import com.openir.diag.LogLevel
 import com.openir.diag.LogMeta
@@ -219,5 +221,55 @@ class OpenIrLoggerTest {
         OpenIrLogger.init(MemStore())
         OpenIrLogger.hardwareDiagnostics = { error("driver gone") }
         assertTrue(OpenIrLogger.backgroundReportText(null, emptyList()).startsWith("# OpenIR Diagnostic Log"))
+    }
+
+    @Test fun sessionHeaderCarriesTheDisplayLineOnlyWhenGiven() {
+        val line = FeatureDiagnostics.displayLine("IRONBOW", inverted = true, favourites = 9, histogramOn = true, lineTool = "active")
+        assertEquals("palette=IRONBOW (inverted), favourites=9, histogram=on, line tool=active", line)
+        val with = buildSessionHeader(listOf("OpenIR 1.0"), "Live", "d", "M", emptyList(), emptyList(), emptyList(), display = line)
+        assertTrue("Display: $line" in with)
+        assertTrue(with.indexOf("Display: $line") > with.indexOfFirst { it.startsWith("Camera model:") })
+        assertTrue(buildSessionHeader(listOf("OpenIR 1.0"), "Live", "d", "M", emptyList(), emptyList(), emptyList()).none { it.startsWith("Display:") })
+    }
+
+    @Test fun featureSummariesAreDebugSoOnlyAManualCaptureRecordsThem() {
+        OpenIrLogger.init(MemStore())
+        val stats = HistogramEngine.Stats(submitted = 10, repeats = 2, computed = 7, errors = 0, lagFrames = 1)
+        FeatureDiagnostics.histogramSummary(stats); FeatureDiagnostics.lineSummary(5, 2, 40, 39f)
+        assertTrue(OpenIrLogger.snapshot().isEmpty(), "background (INFO) logging must not record the summaries")
+        OpenIrLogger.startCapture(emptyList())
+        FeatureDiagnostics.histogramSummary(stats); FeatureDiagnostics.lineSummary(5, 2, 1, 0f)
+        val msgs = OpenIrLogger.snapshot().map { it.message }
+        assertTrue(msgs.any { it.startsWith("Histogram totals: submitted 10") && "trails newest frame by 1" in it }, msgs.toString())
+        assertTrue(msgs.any { it.contains("lookups 5") && it.contains("single pixel") }, msgs.toString())
+    }
+
+    @Test fun periodicGateFiresOncePerIntervalAndStartsQuiet() {
+        val g = FeatureDiagnostics.PeriodicGate(30_000)
+        assertFalse(g.due(1_000)) // first call starts the clock
+        assertFalse(g.due(30_999)); assertTrue(g.due(31_000)); assertFalse(g.due(40_000)); assertTrue(g.due(61_000))
+    }
+
+    @Test fun workerErrorsAreThrottledAndNameOnlyTheExceptionClass() {
+        OpenIrLogger.init(MemStore())
+        val t = IllegalStateException("bins=300\nsecret path /home/alice/x.png <script>")
+        repeat(50) { FeatureDiagnostics.histogramError(t) }
+        val warns = OpenIrLogger.snapshot().filter { it.level == LogLevel.WARN }
+        assertEquals(1, warns.size) // 50 identical errors inside one window: one entry
+        assertTrue(listOf("alice", "secret", "bins=300", "<", "/home").none { it in warns[0].message }, warns[0].message) // class name only
+        assertTrue("IllegalStateException" in warns[0].message, warns[0].message)
+        assertEquals("abb", FeatureDiagnostics.safe("a\tb\n<b>")) // control characters and markup are dropped
+        assertEquals(10, FeatureDiagnostics.safe("x".repeat(500), 10).length)
+    }
+
+    @Test fun lineAndSettingsEventsUseFeatureTagsAtInfo() {
+        OpenIrLogger.init(MemStore())
+        FeatureDiagnostics.lineDrawn(120.7f, 256, 192); FeatureDiagnostics.lineRemoved("cleared"); FeatureDiagnostics.lineRemapped()
+        FeatureDiagnostics.lineTooShort() // DEBUG: not recorded outside a capture
+        FeatureDiagnostics.settingsFallbacks(listOf("Saved palette not recognised; using Ironbow"), "startup")
+        val e = OpenIrLogger.snapshot()
+        assertEquals(listOf("Line", "Line", "Line", "Settings"), e.map { it.tag })
+        assertEquals("Line probe drawn: 120 px on 256x192", e[0].message)
+        assertTrue(e.all { it.level == LogLevel.INFO })
     }
 }
