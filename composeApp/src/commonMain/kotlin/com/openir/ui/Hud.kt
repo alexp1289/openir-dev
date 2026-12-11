@@ -114,7 +114,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     val playing = state.playback
                     if (playing != null) {
                         Text("PLAYBACK · ${playing.source.profile.displayName}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                        Text("${playing.source.profile.width}×${playing.source.profile.height} · recorded data, live camera paused", fontSize = 12.sp)
+                        Text("${playing.source.profile.width}×${playing.source.profile.height} · recorded data, live camera paused · Close or Esc for live", fontSize = 12.sp)
                     } else when (val st = status) {
                         is CameraStatus.Demo -> {
                             Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)

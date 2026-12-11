@@ -163,6 +163,7 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
         SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
         SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
 
+        Text("Re-open a saved snapshot or recording and analyse it without a camera.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open .oir / .oirs for playback…") }
         Text("Playback needs fast, solid-state storage: a computer's SSD or a phone's internal flash memory. Slower storage such as SD cards, USB flash drives, hard drives or network shares cannot keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy files to fast internal storage before opening them.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -70,6 +70,11 @@ private val topics = listOf(
         "Tap or drag the S1 crosshair anywhere on screen to measure an exact spot's temperature (press and hold to remove it). Tap the side color bar to switch between color styles, like Ironbow or White Hot. The hottest and coldest points are marked for you automatically.",
         "Use S1 when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
     ),
+    HelpTopic(
+        "Playback & Analysis (.oir / .oirs files)",
+        "Playback re-opens a saved snapshot (.oir) or recording (.oirs) so you can analyse it later, with no camera connected. The files are made when \"Also save raw 16-bit sidecar\" (photos) and \"Also save synchronized radiometric stream\" (videos) are on in Settings → Capture & Media.\n• To open one: Settings → Capture & Media → Open .oir / .oirs for playback, or press and hold Files on the main screen.\n• A recording shows Play / Pause, frame step, a scrubber and a speed button (0.25x to 4x). Space plays or pauses, and the left / right arrow keys step on desktop.\n• Spots, ROI box, line profile, histogram, colors, span and units all work on the recorded frame. The live camera is paused while a file is open.\n• Tap Close, press Esc or use Back to return to the live view.",
+        "Copy files to your computer's SSD or your phone's internal storage first. SD cards and other slower storage can stutter.",
+    ),
 )
 
 /** Subtitle of the "Controls & Help Guide" row on the main Settings page. */
