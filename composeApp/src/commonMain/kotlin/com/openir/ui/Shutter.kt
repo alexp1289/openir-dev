@@ -80,13 +80,13 @@ fun ShutterButton(video: Boolean, recording: Boolean, onClick: () -> Unit, modif
 @Composable
 fun ShutterCluster(state: OpenIrState, hud: HudController, portrait: Boolean, onSnap: () -> Unit, onRecord: () -> Unit, modifier: Modifier = Modifier) {
     val s = state.settings
-    val canVideo = state.services.videoEncoder != null
+    val canVideo = state.services.videoEncoder != null && state.playback == null // a file under review can be photographed, not recorded
     val video = s.captureVideo && canVideo
     val recording = state.recording != null
     // No camera and Demo Mode off (or no frame yet): nothing to capture, so grey the shutter out.
     // Never lock the button while a recording is running, so it can always be stopped.
     val status by state.camera.status.collectAsState()
-    val noSource = (status is CameraStatus.Idle || state.frame == null) && !recording
+    val noSource = ((status is CameraStatus.Idle && state.playback == null) || state.frame == null) && !recording
     val click = { if (video) onRecord() else onSnap() }
     val timer: @Composable () -> Unit = {
         if (recording) Text(

@@ -67,6 +67,21 @@ interface StorageService {
      */
     suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         RenameResult.Failed("Renaming is not supported here")
+    /** Radiometric files (`.oir` snapshots and `.oirs` sequences) in the save folder(s), newest first. Never listed by [listCaptures] (they are companions of a photo / video). */
+    suspend fun listRadiometric(location: String?): List<StoredFile> = emptyList()
+    /** Opens [file] (a [StoredFile.id]) for random-access reading; the caller closes it. Null when it cannot be read or the platform has no read support. */
+    suspend fun openInput(file: StoredFile): RandomAccessInput? = null
+}
+
+/**
+ * Read-only random-access view of a stored file (a plain file, or a SAF / MediaStore document on Android), used to index and play back
+ * `.oirs` sequences without loading them into memory. Implementations must be safe to call from one background thread at a time.
+ */
+interface RandomAccessInput {
+    val size: Long
+    /** Reads up to [length] bytes at [position] into [dst]; returns the number read, or -1 at / after the end of the file. */
+    fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int
+    fun close()
 }
 
 /** A streamed export target (e.g. a video file being muxed). [finish] publishes it, [abort] deletes it. */

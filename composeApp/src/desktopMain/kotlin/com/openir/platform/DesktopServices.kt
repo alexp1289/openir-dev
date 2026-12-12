@@ -80,6 +80,26 @@ class DesktopStorage : StorageService {
             .sortedByDescending { it.modifiedMs }
     }
 
+    override suspend fun listRadiometric(location: String?): List<StoredFile> = withContext(Dispatchers.IO) {
+        captureDirs(location).flatMap { d ->
+            d.listFiles { f -> f.isFile && f.extension.lowercase() in CaptureNames.radiometricExtensions }.orEmpty().toList()
+        }.map { f -> StoredFile(f.path, f.name, false, f.length(), f.lastModified()) }.sortedByDescending { it.modifiedMs }
+    }
+
+    override suspend fun openInput(file: StoredFile): RandomAccessInput? = withContext(Dispatchers.IO) {
+        runCatching {
+            val raf = java.io.RandomAccessFile(File(file.id), "r")
+            object : RandomAccessInput {
+                override val size: Long = raf.length()
+                override fun readAt(position: Long, dst: ByteArray, offset: Int, length: Int): Int {
+                    if (position >= size) return -1
+                    raf.seek(position); return raf.read(dst, offset, length)
+                }
+                override fun close() { runCatching { raf.close() } }
+            } as RandomAccessInput
+        }.getOrNull()
+    }
+
     override suspend fun updateCapture(location: String?, file: StoredFile, newBaseName: String, meta: CaptureMeta): RenameResult =
         withContext(Dispatchers.IO) {
             runCatching {

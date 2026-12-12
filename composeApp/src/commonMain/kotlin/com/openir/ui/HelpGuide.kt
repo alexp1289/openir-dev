@@ -70,6 +70,11 @@ private val topics = listOf(
         "Tap or drag the S1 crosshair anywhere on screen to measure an exact spot's temperature (press and hold to remove it). Tap the side color bar to switch between color styles, like Ironbow or White Hot. The hottest and coldest points are marked for you automatically.",
         "Use S1 when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
     ),
+    HelpTopic(
+        "Record & Play Back for Analysis (.oir / .oirs)",
+        "Playback lets you re-open something you captured earlier and measure it later, with no camera connected. Files are only saved for playback if you turn the options on first (both are off by default).\n\nTo save a still (.oir):\n1. Settings → Capture & Media → turn on \"Also save raw 16-bit sidecar\".\n2. On the main screen set the switch next to the round shutter to Photo, then tap the shutter.\n\nTo save a recording (.oirs):\n1. Settings → Capture & Media → turn on \"Also save synchronized radiometric stream\".\n2. Set the switch next to the shutter to Video, then tap the shutter to start and tap it again to stop. (If there is no Video switch, video recording isn't available on this device.)\n\nTo play it back:\n1. Settings → Capture & Media → Open .oir / .oirs for playback, or press and hold Files on the main screen.\n2. Pick a file. A recording shows Play / Pause, frame step, a scrubber and a speed button (0.25x to 4x). On desktop, Space plays or pauses and the left / right arrows step.\n3. Use spots, the ROI box, line profile, histogram, colors, span and units as normal. The live camera is paused while a file is open.\n4. Tap Close, press Esc or use Back to return to live.",
+        "Turn the options on before you capture, because they only apply to new captures. Open files from your computer's SSD or your phone's internal storage; SD cards and other slower storage can stutter.",
+    ),
 )
 
 /** Subtitle of the "Controls & Help Guide" row on the main Settings page. */

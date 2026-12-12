@@ -2,6 +2,7 @@ package com.openir.ui
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import com.openir.core.isSequence
 import com.openir.device.NucPhase
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -89,8 +90,8 @@ private fun OpenIrScreen(state: OpenIrState) {
 
     PlatformLiveEffects(s.brightnessBoost, overlayOpen = state.screen != Screen.LIVE)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
-    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.pipPanelOpen = false
+    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen || state.playback != null) {
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else if (state.pipPanelOpen) state.pipPanelOpen = false else state.exitPlayback()
     }
     // Leaving Settings entirely forgets the query; sub-pages keep it so Back returns to the same results.
     LaunchedEffect(state.screen) { if (state.screen == Screen.LIVE) state.settingsSearch.reset() }
@@ -100,7 +101,7 @@ private fun OpenIrScreen(state: OpenIrState) {
 
     DisposableEffect(state) {
         state.start()
-        onDispose { state.stop() }
+        onDispose { state.exitPlayback(); state.stop() }
     }
     // Backgrounding the app finalises an open CSV log so the file is complete if the OS later kills the process.
     LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
@@ -110,7 +111,9 @@ private fun OpenIrScreen(state: OpenIrState) {
         while (true) {
             androidx.compose.runtime.withFrameNanos { }
             val now = t0.elapsedNow().inWholeMilliseconds
-            state.camera.frames.poll()?.let { state.consume(it, now) }
+            // The camera keeps running while a file is open; its frames are drained and dropped so the triple buffer never holds a stale one for exit.
+            val live = state.camera.frames.poll()
+            if (state.playback != null) state.pumpPlayback(now) else live?.let { state.consume(it, now) }
             state.updateNuc(now)
         }
     }
@@ -131,7 +134,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     LaunchedEffect(Unit) { focus.requestFocus() }
 
     fun record() { state.toggleRecording(measurer, density) }
-    fun snap() { if (camStatus is com.openir.device.CameraStatus.Idle) return; state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
+    fun snap() { if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) return; state.flashCount++; state.scope.launch { state.toast = when (val r = capturePhoto(state, measurer, density)) { is SaveResult.Saved -> r.description; is SaveResult.Failed -> r.message } } }
     fun pickFolder() { state.scope.launch { state.services.folderPicker.pickFolder()?.let { s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.DATA) } } }
 
     val multiWindow by state.services.multiWindow.collectAsState()
@@ -157,13 +160,15 @@ private fun OpenIrScreen(state: OpenIrState) {
                 // Typing in the Settings search box must not trigger bench hotkeys (Space, R, P, H, N, L, 3). Escape still works.
                 if (state.settingsSearch.inputFocused && e.key != Key.Escape) return@onPreviewKeyEvent false
                 when (e.key) {
-                    Key.Spacebar -> { snap(); true }
-                    Key.R -> { record(); true }
+                    Key.Spacebar -> { state.playback?.let { if (it.source.isSequence) it.toggle() else snap() } ?: snap(); true }
+                    Key.DirectionLeft -> state.playback?.let { it.step(-1); true } ?: false
+                    Key.DirectionRight -> state.playback?.let { it.step(1); true } ?: false
+                    Key.R -> { if (state.playback == null) record(); true }
                     Key.P -> { state.nextPalette(); true }
                     Key.H -> { s.cleanView = !s.cleanView; true }
-                    Key.N -> { state.triggerShutter(); true }
+                    Key.N -> { state.triggerShutter(); true } // no-op while a file is open
                     Key.L -> { state.toggleSpanLock(); true }
-                    Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else false
+                    Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else if (state.playback != null) { state.exitPlayback(); true } else false
                     Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
@@ -171,7 +176,7 @@ private fun OpenIrScreen(state: OpenIrState) {
             .focusRequester(focus).focusable(),
     ) {
         if (state.view3d) Surface3DView(state) else ThermalView(state, hud = hud)
-        if (camStatus is com.openir.device.CameraStatus.Idle) IdleScreen()
+        if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) IdleScreen()
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
@@ -193,6 +198,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))
         Toast(state.toast, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp))
     }
+    if (state.playbackPicker) PlaybackFilesDialog(state, hud)
     SurfacePickerDialog(state, hud)
     SpanDialog(state, hud)
     androidx.compose.runtime.CompositionLocalProvider(LocalSettingsSearch provides state.settingsSearch) { PlatformOverscroll { when (state.screen) {
