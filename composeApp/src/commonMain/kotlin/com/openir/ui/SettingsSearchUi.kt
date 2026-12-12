@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -91,10 +92,14 @@ internal fun Modifier.settingAnchor(id: String): Modifier {
     return this.bringIntoViewRequester(requester).drawBehind { if (wash > 0f) drawRect(color.copy(alpha = wash)) }
 }
 
-/** Wraps non-row content (choice groups, pickers, nav cards) as a jump target for [entry]. */
+/**
+ * Wraps non-row content (choice groups, pickers, nav cards) as a jump target for [entry].
+ * Children are laid out top to bottom: a `Box` here would stack multi-part controls (hint + group labels + chips, title + slider +
+ * subtitle) on top of each other.
+ */
 @Composable
-internal fun SettingAnchor(entry: SettingEntry, content: @Composable () -> Unit) {
-    Box(Modifier.settingAnchor(entry.id)) { content() }
+internal fun SettingAnchor(entry: SettingEntry, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.settingAnchor(entry.id), content = content)
 }
 
 /** Compact single-line field (≈44 dp, one touch target) with a clear button; nothing else is added to the page while idle. */
