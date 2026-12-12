@@ -185,7 +185,6 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
 /** Subtitle under the Detail Enhancement (DDE) strength slider. */
 const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affecting spot or ROI temperatures"
 
-/** Detail Enhancement (DDE): Off / CPU / GPU selector plus a 0-100 % strength slider in steps of 5 % (enabled while DDE is on). */
 /**
  * Colormaps grouped by [PaletteGroup], as wrapping swatch chips (no fixed column count, so nothing clips at 250% DPI). The star beside
  * a chip puts that palette in the `P` hotkey / colour-bar-tap cycle; the last favourite cannot be removed.
@@ -224,12 +223,13 @@ private fun ColormapSetting(state: OpenIrState) {
     }
 }
 
+/** Detail Enhancement (DDE): Off / CPU / GPU selector plus a 0-100 % strength slider in steps of 5 % (enabled while DDE is on). */
 @Composable
 private fun DetailEnhancementSetting(state: OpenIrState) {
     DetailEnhancementModeSetting(state)
     val on = state.ddeMode != DdeMode.OFF
     val pct = state.settings.ddeStrengthPercent
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Strength", Modifier.weight(1f), fontSize = 15.sp)
         Text("$pct%", fontSize = 14.sp, color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
     }
