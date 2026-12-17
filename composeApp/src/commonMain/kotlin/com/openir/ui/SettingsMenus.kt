@@ -73,7 +73,7 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         Text(SettingsCatalog.MIN_SPAN.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MIN_SPAN.id))
         Text("Keeps the color bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
-        Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the live view instant.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         SettingAnchor(SettingsCatalog.DENOISE) { ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it } }
 
         Section(SettingsSections.DISPLAY_IMAGE)
@@ -113,7 +113,7 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         Hint("How long the buttons stay visible after you stop touching the screen or moving the mouse. Touch or move to bring them back.")
         ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
 
-        if (state.services.capabilities.hotkeys) Hint("Keyboard shortcuts: Space photo · R record · N refresh image (NUC) · L lock span · P next palette · H hide / show controls · 3 3D view. Full list in Controls & Help Guide.")
+        if (state.services.capabilities.hotkeys) Hint("Keyboard shortcuts: Space photo · R record · N refresh image (NUC) · L lock span · B ΔT baseline · P next palette · H hide / show controls · 3 3D view. Full list in Controls & Help Guide.")
 
         Section(SettingsSections.HUD_READOUTS)
         SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
@@ -166,9 +166,9 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.RADIOMETRIC_JSON, s.saveRadiometricJson) { s.saveRadiometricJson = it }
         SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
 
-        Text("Look back at a photo or video you saved earlier and measure it, no camera needed. Only captures saved with “saving for playback” turned on can be opened. Video playback files are large, so they use noticeably more storage than the video alone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
-        OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open a saved capture for playback…") }
-        Text("Playback needs the same fast, solid-state storage: slower storage such as SD cards, USB drives, hard drives or network shares cannot keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy files to fast internal storage before opening them.",
+        Text("Look back at a photo or video you saved earlier and measure it—no camera needed. Only captures saved with “saving for playback” turned on can be opened. Video playback files are large, so they use noticeably more storage than the video alone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open a Saved Capture for Playback…") }
+        Text("Playback needs the same fast, solid-state storage. Slower storage, such as SD cards, USB drives, hard drives, or network shares, can't keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy your files to fast internal storage before opening them.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Section(SettingsSections.CAPTURE_VIDEO)
@@ -179,13 +179,13 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController) {
         }
 
         Section(SettingsSections.CAPTURE_CSV)
-        Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Log CSV on the main screen saves the center, max, and min temperature over time to the CSV/ folder inside your save folder—a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         SettingAnchor(SettingsCatalog.CSV_RATE) { ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it } }
     }
 }
 
 /** Subtitle under the Detail Enhancement (DDE) strength slider. */
-const val DDE_SUBTITLE = "Boosts subtle trace & component contrast without affecting spot or ROI temperatures"
+const val DDE_SUBTITLE = "Boosts subtle trace and component contrast without affecting spot or ROI temperatures"
 
 /**
  * Colormaps grouped by [PaletteGroup], as wrapping swatch chips (no fixed column count, so nothing clips at 250% DPI). The star beside
@@ -259,13 +259,13 @@ fun StorageSettingsScreen(state: OpenIrState, hud: HudController, onPickFolder: 
                 if (s.photoFolder != null) androidx.compose.material3.TextButton({ s.photoFolder = null; state.toast = "Save folder: " + state.services.storage.describe(null, FileKind.DATA) }, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
             }
         }
-        Hint("OpenIR creates Photos/, Videos/, CSV/ and diagnostics/ inside this folder. Pick any internal folder, microSD card, USB drive or network share; you can add a new folder in the picker.")
+        Hint("OpenIR creates Photos/, Videos/, CSV/, and diagnostics/ folders inside this one. Pick any internal folder, microSD card, USB drive, or network share—you can create a new folder right in the picker.")
         Hint(com.openir.platform.FriendlyMessages.SLOW_STORAGE_WARNING)
 
         Section(SettingsSections.STORAGE_ACCESS)
         val access = state.services.allFilesAccess
         if (access == null) {
-            Hint("No special permission is needed on this device: OpenIR can save to any folder you pick.")
+            Hint("No special permission is needed on this device—OpenIR can save your files to any folder you pick.")
         } else {
             val ok = state.allFilesGranted
             SettingAnchor(SettingsCatalog.ALL_FILES) {
@@ -273,8 +273,8 @@ fun StorageSettingsScreen(state: OpenIrState, hud: HudController, onPickFolder: 
                     androidx.compose.foundation.layout.Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("All Files Access: ${if (ok) "Granted" else "Not granted"}", fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         Text(
-                            if (ok) "The default folder is the root /OpenIR on internal storage."
-                            else "Without it, files are saved in Downloads/OpenIR with the same folder layout (photos, videos, CSV, logs). Grant it to use /OpenIR on internal storage instead.",
+                            if (ok) "Your files are saved in /OpenIR on internal storage by default."
+                            else "Without it, your files are saved in Downloads/OpenIR with the same folder layout (photos, videos, CSV, and logs). Grant access to use /OpenIR on internal storage instead.",
                             fontSize = 13.sp,
                         )
                         if (!ok) androidx.compose.material3.Button(access::request, Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) { Text("Grant All Files Access") }

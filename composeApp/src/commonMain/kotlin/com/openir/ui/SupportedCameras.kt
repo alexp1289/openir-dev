@@ -38,7 +38,7 @@ fun SupportedCamerasScreen(state: OpenIrState, hud: HudController) {
             val n = registry.modelsOf(maker).size
             NavCard(maker, "$n ${if (n == 1) "model" else "models"}") { state.supportedManufacturer = maker; state.screen = Screen.SUPPORTED_MODELS }
         }
-        Text("OpenIR reads each sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached the app shows simulated heat in Demo Mode.",
+        Text("OpenIR reads each sensor's raw temperature data over USB, so a camera needs its own small driver module. Ordinary webcams and video-only (UVC) cameras carry no temperature data and can't be used as thermal cameras. Until a camera is attached, the app shows simulated heat in Demo Mode.",
             Modifier.padding(top = 12.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

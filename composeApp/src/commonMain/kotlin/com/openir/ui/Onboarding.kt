@@ -36,11 +36,11 @@ object Onboarding {
     const val PAGE_COUNT = LAST_PAGE + 1
 
     const val WELCOME_TITLE = "Welcome to OpenIR"
-    const val WELCOME_INTRO = "OpenIR is a free, open-source app for thermal cameras. It works fully offline: no account, no cloud, no tracking."
-    const val DEMO_TITLE = "No camera with you? Try Demo Mode"
+    const val WELCOME_INTRO = "OpenIR is a free, open-source app for thermal cameras. It works fully offline—no account, no cloud, and no tracking."
+    const val DEMO_TITLE = "No Camera With You? Try Demo Mode"
     const val DEMO_BODY = "Demo Mode shows simulated heat so you can explore every button without a camera. When you plug in a supported thermal camera, OpenIR switches to it automatically."
-    const val HELP_TITLE = "Need a hand?"
-    const val HELP_BODY = "The Help guide explains every button and shortcut in plain language. You can open it any time from Settings → Controls & Help Guide."
+    const val HELP_TITLE = "Need a Hand?"
+    const val HELP_BODY = "The Help Guide explains every button and shortcut in plain language. You can open it any time from Settings → Controls & Help Guide."
 
     const val STORAGE_TITLE = "Where Your Files Are Saved"
     const val STORAGE_BODY = "Your photos (PNG), videos (MP4), temperature logs (CSV), and playback data are saved straight to standard folders you can open with any file manager—never locked inside the app."
@@ -57,7 +57,7 @@ object Onboarding {
 }
 
 /**
- * First-run flow and "replay" from the Help guide: two clean full-screen pages (Welcome, Save folder) on an opaque background. It replaces the
+ * First-run flow and "replay" from the Help Guide: two clean full-screen pages (Welcome, Save folder) on an opaque background. It replaces the
  * floating tip and the storage pop-up, so nothing is drawn over the live thermal view or the scale bar. Buttons sit in a fixed bottom bar and
  * the text scrolls above it, so nothing is clipped at any size or display scale.
  */
@@ -107,7 +107,7 @@ private fun WelcomePage(state: OpenIrState) {
     Text(Onboarding.WELCOME_INTRO, fontSize = 15.sp, lineHeight = 22.sp)
     SectionText(Onboarding.DEMO_TITLE, Onboarding.DEMO_BODY)
     SectionText(Onboarding.HELP_TITLE, Onboarding.HELP_BODY)
-    TextButton({ state.finishOnboarding(openHelp = true) }, shape = RoundedCornerShape(2.dp)) { Text("Open the Help guide now") }
+    TextButton({ state.finishOnboarding(openHelp = true) }, shape = RoundedCornerShape(2.dp)) { Text("Open the Help Guide Now") }
 }
 
 @Composable

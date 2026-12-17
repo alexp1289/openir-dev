@@ -142,7 +142,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                 NavCard("Reflected Ambient Temperature", reflectedSummary(s)) { state.screen = Screen.SETTINGS_REFLECTED }
                 NavCard("Calibration & Profile", profileSummary(state.customCorrectionActive)) { state.screen = Screen.SETTINGS_PROFILE }
                 if (hasUsbSetup(state)) NavCard("USB Driver & Access", usbSetupSummary(state)) { state.screen = Screen.SETTINGS_USB }
-                NavCard("Diagnostics & Logs", "Capture logs, saved reports & USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
+                NavCard("Diagnostics & Logs", "Capture logs, saved reports, and USB IR camera info") { state.screen = Screen.DIAGNOSTICS }
                 HorizontalDivider(Modifier.padding(top = 12.dp))
                 SettingsFooter()
             }
@@ -172,7 +172,7 @@ internal fun FolderRow(title: String, path: String, onPick: () -> Unit, onReset:
         Text(path, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onPick, shape = RoundedCornerShape(2.dp)) { Text("Choose…") }
-            TextButton(onReset, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
+            TextButton(onReset, shape = RoundedCornerShape(2.dp)) { Text("Use Default") }
         }
     }
 }
@@ -183,31 +183,31 @@ internal fun WindowsDriverDialog(helper: com.openir.platform.WindowsDriverHelper
     var status by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<com.openir.platform.DriverStatus?>(null) }
     var busy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var result by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-    fun check() { state.scope.launch { busy = true; status = runCatching { helper.status() }.getOrElse { com.openir.platform.DriverStatus(false, null, false, "Status check failed: ${it.message}") }; busy = false } }
+    fun check() { state.scope.launch { busy = true; status = runCatching { helper.status() }.getOrElse { com.openir.platform.DriverStatus(false, null, false, "Couldn't check the driver. Try again, or restart OpenIR. (${it.message})") }; busy = false } }
     androidx.compose.runtime.LaunchedEffect(Unit) { check() }
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onClose, shape = RoundedCornerShape(4.dp),
-        title = { Text("USB driver helper") },
+        title = { Text("USB Driver Helper") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 val st = status
                 Text(when {
                     st == null -> "Checking…"
                     !st.deviceFound -> "No supported camera detected. Plug it in and check again."
-                    st.usable -> "Camera ready: WinUSB driver is bound."
+                    st.usable -> "Camera ready—the WinUSB driver is bound."
                     else -> "Camera found, but its driver is \"${st.driver ?: "unknown"}\" instead of WinUSB."
                 }, fontSize = 14.sp)
                 st?.let { Text(it.detail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
                 result?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 8.dp)) }
                 if (!helper.bundledWdiAvailable) {
-                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select your thermal camera (USB ID ${com.openir.device.CameraDriverRegistry.Default.usbIds.joinToString(" or ") { (v, p) -> hex4(v).drop(2) + ":" + hex4(p).drop(2) }}), pick WinUSB and press Install Driver.",
+                    Text("wdi-simple.exe is not bundled in this build. Manual route: download Zadig (zadig.akeo.ie), run it, choose Options → List All Devices, select your thermal camera (USB ID ${com.openir.device.CameraDriverRegistry.Default.usbIds.joinToString(" or ") { (v, p) -> hex4(v).drop(2) + ":" + hex4(p).drop(2) }}), pick WinUSB, and press Install Driver.",
                         fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
                 }
                 Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ check() }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Check again") }
+                    OutlinedButton({ check() }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Check Again") }
                     if (helper.bundledWdiAvailable) OutlinedButton({ state.scope.launch { busy = true; result = helper.bindWinUsb(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp)) { Text("Enable (WinUSB)") }
                 }
-                OutlinedButton({ state.scope.launch { busy = true; result = helper.restoreFactoryDriver(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 4.dp)) { Text("Restore factory driver") }
+                OutlinedButton({ state.scope.launch { busy = true; result = helper.restoreFactoryDriver(); busy = false; check() } }, enabled = !busy, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 4.dp)) { Text("Restore Factory Driver") }
             }
         },
         confirmButton = { TextButton(onClose, shape = RoundedCornerShape(2.dp)) { Text("Close") } },
@@ -226,7 +226,7 @@ private fun SettingsFooter() {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("OpenIR v${com.openir.AppInfo.VERSION}", style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = muted, textAlign = TextAlign.Center)
-        Text("Fully offline: no accounts, cloud sync or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
+        Text("Fully offline—no accounts, cloud sync, or telemetry.", style = MaterialTheme.typography.bodySmall, color = muted, textAlign = TextAlign.Center)
         Text("OpenIR is an independent open-source project and is not affiliated with or endorsed by any thermal camera manufacturer.",
             style = MaterialTheme.typography.bodySmall, color = muted.copy(alpha = 0.7f), textAlign = TextAlign.Center)
     }
@@ -272,7 +272,7 @@ internal fun SuperResolutionSetting(state: OpenIrState) {
     GpuModePicker(
         SettingsCatalog.SUPER_RES.title, superResSummary(state.superRes, state.frame?.profile?.width, state.frame?.profile?.height),
         SuperResMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.superRes == m) { state.setSuperRes(m) } },
-        "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
+        "Display only—spots, ROI, isotherms, and CSV always read the original sensor data.",
     )
 }
 
@@ -283,6 +283,6 @@ internal fun DetailEnhancementModeSetting(state: OpenIrState) {
     GpuModePicker(
         SettingsCatalog.DDE.title, ddeSummary(state.ddeMode, state.settings.ddeStrengthPercent),
         DdeMode.entries.map { m -> ModeOption(m.optionLabel(gpu), m.subtitle(gpu), m.isSelectable(gpu), state.ddeMode == m) { state.setDdeMode(m) } },
-        "Display only: spots, ROI, isotherms and CSV always read the native sensor matrix.",
+        "Display only—spots, ROI, isotherms, and CSV always read the original sensor data.",
     )
 }

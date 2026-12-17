@@ -39,7 +39,7 @@ private fun startDiagnostics(): DesktopLogStore {
 
 fun main() {
     HardwareGuard.configureBeforeUi() // 64-bit check + skiko.fallbackToSoftware=false, before any UI class loads
-    runCatching { runApp() }.onFailure { HardwareGuard.fail("The GPU render pipeline could not be initialised (${it.message}).", it) }
+    runCatching { runApp() }.onFailure { HardwareGuard.fail("The GPU render pipeline could not be initialized (${it.message}).", it) }
 }
 
 private fun runApp() = application {

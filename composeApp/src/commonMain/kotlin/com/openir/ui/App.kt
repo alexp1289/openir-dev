@@ -187,12 +187,12 @@ private fun OpenIrScreen(state: OpenIrState) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
                     val st = state.services.storage
                     if (!st.openFolder(s.photoFolder, FileKind.PHOTO))
-                        state.toast = "No file manager found. Files are in " + st.describe(s.photoFolder, FileKind.PHOTO)
+                        state.toast = "No file manager found. Your files are in " + st.describe(s.photoFolder, FileKind.PHOTO) + "."
                 })
             }
         }
         if (s.cleanView && !multiWindow && !diagCapture.active) {
-            HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show controls") { s.cleanView = false } }
+            HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show Controls") { s.cleanView = false } }
         }
         FlashOverlay(state.flashCount)
         if (!multiWindow && state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
@@ -249,9 +249,9 @@ private fun IdleScreen(onDemo: () -> Unit, onHelp: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 420.dp).padding(horizontal = 72.dp, vertical = 24.dp)) { // symmetric inset keeps clear of the right-hand scale bar
             Text("No thermal camera connected", color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("Plug in a camera via USB, or try the app first with simulated heat. No camera needed.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("Plug in a camera via USB, or try the app with simulated heat—no camera needed.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             androidx.compose.material3.Button(onDemo, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(4.dp)) { Text("Try Demo Mode") }
-            TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("How does this work? Open the Help guide") }
+            TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("How Does This Work? Open the Help Guide") }
         }
     }
 }
@@ -264,12 +264,12 @@ private fun AllFilesPrompt(onGrant: () -> Unit, onSkip: () -> Unit) {
         shape = RoundedCornerShape(4.dp),
         title = { Text("OpenIR Storage Access") },
         text = {
-            Text("To save captures and logs directly in /OpenIR on your internal storage, allow All Files Access in settings. " +
-                "Your data never leaves your phone. " +
-                "If you skip this, OpenIR will use Downloads/OpenIR with the exact same folder layout instead.")
+            Text("To save your files directly in /OpenIR on your internal storage, allow All Files Access in Settings. " +
+                "Your files never leave your device. " +
+                "If you skip this, OpenIR will use Downloads/OpenIR with the same folder layout.")
         },
-        confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open settings") } },
-        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not now") } },
+        confirmButton = { TextButton(onGrant, shape = RoundedCornerShape(2.dp)) { Text("Open Settings") } },
+        dismissButton = { TextButton(onSkip, shape = RoundedCornerShape(2.dp)) { Text("Not Now") } },
     )
 }
 

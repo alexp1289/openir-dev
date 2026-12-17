@@ -129,7 +129,7 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
     ) {
         Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Camera overlay", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text("Camera Overlay", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton({ state.pipPanelOpen = false }, shape = RoundedCornerShape(2.dp)) { Text("Close") }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +152,7 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
             LabeledSlider("Scale", s.pipScale, 0.5f..2.5f, { fmt2(it) + "×" }) { s.pipScale = it }
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Edges only (outline overlay)", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipEdges, { s.pipEdges = it }) }
-            TextButton({ s.pipOffsetX = 0.0; s.pipOffsetY = 0.0; s.pipScale = 1.0 }, shape = RoundedCornerShape(2.dp)) { Text("Reset alignment") }
+            TextButton({ s.pipOffsetX = 0.0; s.pipOffsetY = 0.0; s.pipScale = 1.0 }, shape = RoundedCornerShape(2.dp)) { Text("Reset Alignment") }
         }
     }
 }

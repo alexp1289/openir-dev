@@ -104,7 +104,7 @@ class DesktopStorage : StorageService {
         withContext(Dispatchers.IO) {
             runCatching {
                 val src = File(file.id)
-                if (!src.isFile) return@runCatching RenameResult.Failed("File no longer exists")
+                if (!src.isFile) return@runCatching RenameResult.Failed("That file no longer exists")
                 val base = CaptureNames.sanitize(newBaseName, file.extension)
                 if (base.isEmpty()) return@runCatching RenameResult.Failed("Enter a file name")
                 val dir = src.parentFile
@@ -117,7 +117,7 @@ class DesktopStorage : StorageService {
                     // Companion files must not collide either (refuse before touching anything).
                     val comps = CaptureNames.companionExtensions.map { File(dir, "${file.baseName}.$it") to File(dir, "$base.$it") }
                     if (comps.any { (from, to) -> from.exists() && to.exists() && to.canonicalFile != from.canonicalFile }) return@runCatching RenameResult.Exists
-                    if (!src.renameTo(target)) return@runCatching RenameResult.Failed("Could not rename (is the file in use?)")
+                    if (!src.renameTo(target)) return@runCatching RenameResult.Failed("Couldn't rename the file (is it in use?)")
                     comps.forEach { (from, to) -> if (from.exists()) from.renameTo(to) }
                     finalBase = base
                 }

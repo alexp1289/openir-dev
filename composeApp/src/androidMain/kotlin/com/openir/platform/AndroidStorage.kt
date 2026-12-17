@@ -64,7 +64,7 @@ class AndroidStorage(private val context: Context) : StorageService {
                 if (r.isSuccess) return@withContext SaveResult.Saved("Saved ${r.getOrThrow()}")
                 // Graceful fallback (e.g. SD card ejected or permission revoked).
                 val fb = runCatching { writeDefault(kind, fileName, mime, bytes) }
-                return@withContext if (fb.isSuccess) SaveResult.Saved("Chosen folder unavailable (SD card removed?). Saved to ${fb.getOrThrow()}")
+                return@withContext if (fb.isSuccess) SaveResult.Saved("Your chosen folder isn't available (was the SD card removed?). Saved to ${fb.getOrThrow()} instead.")
                 else SaveResult.Failed(FriendlyMessages.saveFailed(r.exceptionOrNull()?.message))
             }
             runCatching { SaveResult.Saved("Saved ${writeDefault(kind, fileName, mime, bytes)}") as SaveResult }
@@ -303,7 +303,7 @@ class AndroidStorage(private val context: Context) : StorageService {
 
     private fun updateFile(file: StoredFile, base: String, meta: CaptureMeta): RenameResult {
         val src = File(file.id)
-        if (!src.isFile) return RenameResult.Failed("File no longer exists")
+        if (!src.isFile) return RenameResult.Failed("That file no longer exists")
         val dir = src.parentFile ?: return RenameResult.Failed("Folder not accessible")
         var finalBase = file.baseName
         if (base != file.baseName) {
@@ -312,7 +312,7 @@ class AndroidStorage(private val context: Context) : StorageService {
             if (target.exists() && !sameFile) return RenameResult.Exists
             val comps = CaptureNames.companionExtensions.map { File(dir, "${file.baseName}.$it") to File(dir, "$base.$it") }
             if (comps.any { (from, to) -> from.exists() && to.exists() && to.canonicalFile != from.canonicalFile }) return RenameResult.Exists
-            if (!src.renameTo(target)) return RenameResult.Failed("Could not rename (is the file in use?)")
+            if (!src.renameTo(target)) return RenameResult.Failed("Couldn't rename the file (is it in use?)")
             comps.forEach { (from, to) -> if (from.exists()) from.renameTo(to) }
             MediaScannerConnection.scanFile(context, arrayOf(src.path, target.path), null, null)
             finalBase = base
@@ -330,8 +330,8 @@ class AndroidStorage(private val context: Context) : StorageService {
             if (parent.findFile("$base.${file.extension}") != null) return RenameResult.Exists
             val comps = CaptureNames.companionExtensions.map { ext -> parent.findFile("${file.baseName}.$ext") to ext }.filter { it.first != null }
             if (comps.any { (_, ext) -> parent.findFile("$base.$ext") != null }) return RenameResult.Exists
-            val doc = DocumentFile.fromSingleUri(context, uri) ?: return RenameResult.Failed("File no longer exists")
-            if (!doc.renameTo("$base.${file.extension}")) return RenameResult.Failed("Could not rename (is the file in use?)")
+            val doc = DocumentFile.fromSingleUri(context, uri) ?: return RenameResult.Failed("That file no longer exists")
+            if (!doc.renameTo("$base.${file.extension}")) return RenameResult.Failed("Couldn't rename the file (is it in use?)")
             comps.forEach { (c, ext) -> c?.renameTo("$base.$ext") }
             finalBase = base
         }
@@ -339,9 +339,9 @@ class AndroidStorage(private val context: Context) : StorageService {
         val existing = parent.findFile(metaName)
         if (meta.isEmpty) existing?.delete()
         else {
-            val m = existing ?: parent.createFile("application/json", metaName.removeSuffix(".json")) ?: return RenameResult.Failed("Could not save note")
+            val m = existing ?: parent.createFile("application/json", metaName.removeSuffix(".json")) ?: return RenameResult.Failed("Couldn't save the note")
             if (m.name != metaName) m.renameTo(metaName)
-            context.contentResolver.openOutputStream(m.uri, "wt")?.use { it.write(CaptureMetaJson.encode(meta).encodeToByteArray()) } ?: return RenameResult.Failed("Could not save note")
+            context.contentResolver.openOutputStream(m.uri, "wt")?.use { it.write(CaptureMetaJson.encode(meta).encodeToByteArray()) } ?: return RenameResult.Failed("Couldn't save the note")
         }
         return RenameResult.Ok("$finalBase.${file.extension}")
     }
@@ -358,7 +358,7 @@ class AndroidStorage(private val context: Context) : StorageService {
                 arrayOf(newName, mediaStoreLabel(if (file.isVideo) FileKind.VIDEO else FileKind.PHOTO) + "/"), null)?.use { it.count > 0 } ?: false
             if (exists) return RenameResult.Exists
             val v = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, newName) }
-            if (resolver.update(uri, v, null, null) <= 0) return RenameResult.Failed("Could not rename")
+            if (resolver.update(uri, v, null, null) <= 0) return RenameResult.Failed("Couldn't rename the file")
             // Raw sidecars sit in the same Downloads/OpenIR folder as the capture: follow along when present.
             val files = downloads
             for (ext in listOf("oir", "oirs")) runCatching {

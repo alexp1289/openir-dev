@@ -90,7 +90,7 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
     AlertDialog(
         onDismissRequest = ::dismiss,
         shape = RoundedCornerShape(4.dp),
-        title = { Text("Play back a saved capture") },
+        title = { Text("Play Back a Saved Capture") },
         text = {
             val list = files
             when {
@@ -104,9 +104,9 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
                         fontSize = 13.sp,
                     )
                     if (!saving) TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; enabled = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
-                        Text("Turn on saving for playback")
+                        Text("Turn On Saving for Playback")
                     }
-                    if (!saving) Text("This keeps the full temperature data with each new photo and video so you can measure them later. You can change it any time in Settings → Capture & Media. Only new captures are affected; video playback files are large.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!saving) Text("This keeps the full temperature data with each new photo and video so you can measure them later. You can change it any time in Settings → Capture & Media. Only new captures are affected. Video playback files are large.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> Column {
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
@@ -123,7 +123,7 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
                     if (missing.isNotEmpty()) {
                         Text("New ${missing.joinToString(" and ")} are not being saved for playback.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
                         TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
-                            Text("Turn on saving for playback")
+                            Text("Turn On Saving for Playback")
                         }
                     }
                 }

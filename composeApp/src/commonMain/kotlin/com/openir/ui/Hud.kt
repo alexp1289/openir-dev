@@ -117,8 +117,8 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         Text("${playing.source.profile.width}×${playing.source.profile.height} · recorded data, live camera paused · Close or Esc for live", fontSize = 12.sp)
                     } else when (val st = status) {
                         is CameraStatus.Demo -> {
-                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE — Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
-                            Text(if (cameraPresent) "Camera attached. Simulated heat shown; turn off Demo Mode in Settings" else "Simulated heat is shown until a camera is attached", fontSize = 12.sp)
+                            Text(if (st.reconnecting) "DEMO MODE · reconnecting…" else "DEMO MODE · Plug in a thermal camera via USB", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.tertiary, fontSize = 14.sp)
+                            Text(if (cameraPresent) "Camera attached. Simulated heat is shown—turn off Demo Mode in Settings." else "Simulated heat is shown until a camera is attached", fontSize = 12.sp)
                         }
                         CameraStatus.Idle -> {
                             Text("No thermal camera connected", fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -136,10 +136,10 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                         CameraStatus.Starting -> Text("Starting…", fontSize = 14.sp)
                     }
                     state.spotDeltaC?.let { d -> Text("ΔT S1−S2  " + com.openir.core.SpotDelta.format(s.unit, d, s.decimals), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Spot2Color) }
-                    if (state.csvLogging) Text("Logging • ${formatElapsed(state.csvElapsedMs)} (${state.csvSamples})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
+                    if (state.csvLogging) Text("Logging · ${formatElapsed(state.csvElapsedMs)} (${state.csvSamples})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFFE53935))
                     if (s.isothermEnabled) IsothermPill(state, onOpenSettings)
                     if (state.nucActive) Text("NUC shutter…", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
-                    if (state.highTempHint) Text("High Temp — Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
+                    if (state.highTempHint) Text("High Temp · Switch to Low Gain", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.clickable { state.setGain(false) }.padding(vertical = 2.dp))
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SurfaceChip(state, hud)
