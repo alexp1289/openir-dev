@@ -87,18 +87,18 @@ private fun OpenIrScreen(state: OpenIrState) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
-    var askAllFiles by remember { mutableStateOf(state.services.allFilesAccess != null && !s.allFilesPrompted && !state.allFilesGranted) }
+    var askAllFiles by remember { mutableStateOf(state.services.allFilesAccess != null && !s.allFilesPrompted && !state.allFilesGranted && state.screen != Screen.ONBOARDING) }
 
     PlatformLiveEffects(s.brightnessBoost, overlayOpen = state.screen != Screen.LIVE)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
     PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen || state.playback != null) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else if (state.pipPanelOpen) state.pipPanelOpen = false else state.exitPlayback()
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.ONBOARDING) state.onboardingBack() else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else if (state.pipPanelOpen) state.pipPanelOpen = false else state.exitPlayback()
     }
     // Leaving Settings entirely forgets the query; sub-pages keep it so Back returns to the same results.
     LaunchedEffect(state.screen) { if (state.screen == Screen.LIVE) state.settingsSearch.reset() }
     // Safety net: a jump to a row that is not on screen (hidden by a toggle) must not leave a stale highlight behind.
     LaunchedEffect(state.settingsSearch.anchor) { if (state.settingsSearch.anchor != null) { delay(3000); state.settingsSearch.anchor = null } }
-    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_CAPTURE) { state.refreshPermissions(); delay(800) } }
+    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.ONBOARDING || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_CAPTURE) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
         state.start()
@@ -159,6 +159,8 @@ private fun OpenIrScreen(state: OpenIrState) {
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 // Typing in the Rename dialog must not trigger bench hotkeys.
                 if (state.renameTarget != null) return@onPreviewKeyEvent false
+                // Onboarding is a full-screen form: bench hotkeys must not snap photos or toggle the HUD behind it. Escape goes back / skips.
+                if (state.screen == Screen.ONBOARDING) { if (e.key == Key.Escape) { state.onboardingBack(); return@onPreviewKeyEvent true }; return@onPreviewKeyEvent false }
                 // Typing in the Settings search box must not trigger bench hotkeys (Space, R, P, H, N, L, 3). Escape still works.
                 if (state.settingsSearch.inputFocused && e.key != Key.Escape) return@onPreviewKeyEvent false
                 when (e.key) {
@@ -180,9 +182,6 @@ private fun OpenIrScreen(state: OpenIrState) {
     ) {
         if (state.view3d) Surface3DView(state) else ThermalView(state, hud = hud)
         if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) IdleScreen(onDemo = { state.camera.setDemoMode(true) }, onHelp = { state.screen = Screen.SETTINGS_HELP })
-        if (!s.firstRunTipShown && state.screen == Screen.LIVE && state.playback == null && !multiWindow && !diagCapture.active) FirstRunTip(
-            demoOn = camDemo, onHelp = { s.firstRunTipShown = true; state.screen = Screen.SETTINGS_HELP }, onDismiss = { s.firstRunTipShown = true },
-            modifier = Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp))
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
@@ -225,6 +224,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.USB_INFO -> UsbInfoScreen(state, hud)
         Screen.SUPPORTED_CAMERAS -> SupportedCamerasScreen(state, hud)
         Screen.SUPPORTED_MODELS -> SupportedModelsScreen(state, hud)
+        Screen.ONBOARDING -> OnboardingScreen(state, hud, onPickFolder = { pickFolder() })
         else -> {}
     } } }
     state.renameTarget?.let { RenameTagDialog(state, hud, it) }
@@ -251,29 +251,6 @@ private fun IdleScreen(onDemo: () -> Unit, onHelp: () -> Unit) {
             Text("Plug in a camera via USB, or try the app first with simulated heat. No camera needed.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             androidx.compose.material3.Button(onDemo, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(4.dp)) { Text("Try Demo Mode") }
             TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("How does this work? Open the Help guide") }
-        }
-    }
-}
-
-/**
- * One-time welcome tip: no splash, no account, nothing blocks the app. It names Demo Mode (which is what a user without a camera is looking at)
- * and the Help guide, then never shows again once dismissed.
- */
-@Composable
-private fun FirstRunTip(demoOn: Boolean, onHelp: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
-    androidx.compose.material3.Surface(modifier.widthIn(max = 380.dp), shape = RoundedCornerShape(8.dp), tonalElevation = 6.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Welcome to OpenIR", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-            Text(
-                (if (demoOn) "You are looking at Demo Mode: simulated heat, so you can explore without a camera. It switches to your camera automatically when you plug one in."
-                else "Plug in a thermal camera to see live heat. You can also try the app with simulated heat from Settings → Demo Mode.") +
-                    " New to thermal imaging? The Help guide explains every button in plain language.",
-                fontSize = 14.sp,
-            )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onDismiss, shape = RoundedCornerShape(2.dp)) { Text("Got it") }
-                TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("Open Help guide") }
-            }
         }
     }
 }
