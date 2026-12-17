@@ -90,7 +90,7 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
     AlertDialog(
         onDismissRequest = ::dismiss,
         shape = RoundedCornerShape(4.dp),
-        title = { Text("Open for playback") },
+        title = { Text("Play back a saved capture") },
         text = {
             val list = files
             when {
@@ -99,21 +99,21 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
                     val s = state.settings
                     val saving = enabled || (s.saveRawSidecar && s.recordRadiometric)
                     Text(
-                        if (saving) "No .oir or .oirs files in the save folder yet. Saving for playback is on: take a photo or record a video, then open it here."
-                        else "No .oir or .oirs files in the save folder yet. They are only saved when saving for playback is turned on.",
+                        if (saving) "Nothing to play back yet. Saving for playback is on, so take a photo or record a video, then come back and open it here."
+                        else "Nothing to play back yet. Photos and videos can only be played back if “saving for playback” was on when you took them. Turn it on, then take a photo or record a video.",
                         fontSize = 13.sp,
                     )
                     if (!saving) TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; enabled = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
                         Text("Turn on saving for playback")
                     }
-                    if (!saving) Text("Turns on “Also save raw 16-bit sidecar” and “Also save synchronized radiometric stream” (Settings → Capture & Media). Only new captures are affected.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!saving) Text("This keeps the full temperature data with each new photo and video so you can measure them later. You can change it any time in Settings → Capture & Media. Only new captures are affected; video playback files are large.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 else -> Column {
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         items(list, key = { it.id }) { f ->
                             Column(Modifier.fillMaxWidth().clickable { dismiss(); scope.launch { state.openPlayback(f) } }.padding(vertical = 8.dp)) {
                                 Text(f.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text((if (f.extension.equals("oirs", true)) "Sequence" else "Snapshot") + " · " + humanSize(f.sizeBytes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text((if (f.extension.equals("oirs", true)) "Video (.oirs)" else "Photo (.oir)") + " · " + humanSize(f.sizeBytes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
