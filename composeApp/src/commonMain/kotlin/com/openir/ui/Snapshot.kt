@@ -34,9 +34,9 @@ fun timestampName(): String {
 
 /** Renders the current view to a PNG (optionally with overlays + scale bar) and saves it. */
 suspend fun capturePhoto(state: OpenIrState, measurer: TextMeasurer, density: Density): SaveResult {
-    val a = state.analysis ?: return SaveResult.Failed("No frame yet")
-    if (state.orientationStale) return SaveResult.Failed("Orientation just changed, try again")
-    val img = state.mediaImage() ?: return SaveResult.Failed("No frame yet")
+    val a = state.analysis ?: return SaveResult.Failed(com.openir.platform.FriendlyMessages.NO_PICTURE_YET)
+    if (state.orientationStale) return SaveResult.Failed(com.openir.platform.FriendlyMessages.ORIENTATION_BUSY)
+    val img = state.mediaImage() ?: return SaveResult.Failed(com.openir.platform.FriendlyMessages.NO_PICTURE_YET)
     val s = state.settings
     val w = a.frame.profile.width * SNAP_SCALE; val h = a.frame.profile.height * SNAP_SCALE
     // The rendered image can be wider than w (scale-bar strip), so encode with the true row stride.
@@ -115,7 +115,8 @@ internal fun renderSnapshotSized(
             }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
-                drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
+                drawScaleBar(bar, s.palette, s.invertPalette, if (state.baselineActive) com.openir.core.BaselineDelta.signed(s.unit, state.baselineHalfC.toDouble(), s.decimals) else s.unit.format(state.celsius(state.spanHi), s.decimals),
+                    if (state.baselineActive) com.openir.core.BaselineDelta.signed(s.unit, -state.baselineHalfC.toDouble(), s.decimals) else s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
             }
         }
     }

@@ -84,22 +84,46 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
     var files by remember { mutableStateOf<List<StoredFile>?>(null) }
+    var enabled by remember { mutableStateOf(false) }
     LaunchedEffect(state.filesVersion) { files = state.services.storage.listRadiometric(state.settings.photoFolder) }
     fun dismiss() { state.playbackPicker = false }
     AlertDialog(
         onDismissRequest = ::dismiss,
         shape = RoundedCornerShape(4.dp),
-        title = { Text("Open for playback") },
+        title = { Text("Play back a saved capture") },
         text = {
             val list = files
             when {
                 list == null -> Text("Looking for .oir / .oirs files…", fontSize = 13.sp)
-                list.isEmpty() -> Text("No .oir or .oirs files in the save folder yet. Turn on “Also save raw 16-bit sidecar” for photos or “Also save synchronized radiometric stream” for videos in Capture & Media.", fontSize = 13.sp)
-                else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(list, key = { it.id }) { f ->
-                        Column(Modifier.fillMaxWidth().clickable { dismiss(); scope.launch { state.openPlayback(f) } }.padding(vertical = 8.dp)) {
-                            Text(f.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text((if (f.extension.equals("oirs", true)) "Sequence" else "Snapshot") + " · " + humanSize(f.sizeBytes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                list.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val s = state.settings
+                    val saving = enabled || (s.saveRawSidecar && s.recordRadiometric)
+                    Text(
+                        if (saving) "Nothing to play back yet. Saving for playback is on, so take a photo or record a video, then come back and open it here."
+                        else "Nothing to play back yet. Photos and videos can only be played back if “saving for playback” was on when you took them. Turn it on, then take a photo or record a video.",
+                        fontSize = 13.sp,
+                    )
+                    if (!saving) TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; enabled = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
+                        Text("Turn on saving for playback")
+                    }
+                    if (!saving) Text("This keeps the full temperature data with each new photo and video so you can measure them later. You can change it any time in Settings → Capture & Media. Only new captures are affected; video playback files are large.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                else -> Column {
+                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                        items(list, key = { it.id }) { f ->
+                            Column(Modifier.fillMaxWidth().clickable { dismiss(); scope.launch { state.openPlayback(f) } }.padding(vertical = 8.dp)) {
+                                Text(f.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text((if (f.extension.equals("oirs", true)) "Video (.oirs)" else "Photo (.oir)") + " · " + humanSize(f.sizeBytes), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                    // Only one of the two save options is on: say which capture type is not being saved, with a one-tap fix.
+                    val s = state.settings
+                    val missing = listOfNotNull(if (!s.saveRawSidecar) "photos" else null, if (!s.recordRadiometric) "videos" else null)
+                    if (missing.isNotEmpty()) {
+                        Text("New ${missing.joinToString(" and ")} are not being saved for playback.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+                        TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
+                            Text("Turn on saving for playback")
                         }
                     }
                 }

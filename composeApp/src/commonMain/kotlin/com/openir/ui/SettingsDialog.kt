@@ -68,8 +68,13 @@ internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> U
 
 /** Row whose label comes from the search catalog, so the index and the UI share one string and the row is a jump target. */
 @Composable
-internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean) -> Unit) =
-    SwitchRow(entry.title, checked, onChange, Modifier.settingAnchor(entry.id))
+internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean) -> Unit) {
+    // The catalog summary doubles as the plain-language "what is this for" line under the switch.
+    Column(Modifier.settingAnchor(entry.id)) {
+        SwitchRow(entry.title, checked, onChange)
+        if (entry.summary.isNotEmpty()) Text(entry.summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+    }
+}
 
 @Composable
 internal fun <T> ChoiceRow(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {

@@ -65,10 +65,10 @@ class AndroidStorage(private val context: Context) : StorageService {
                 // Graceful fallback (e.g. SD card ejected or permission revoked).
                 val fb = runCatching { writeDefault(kind, fileName, mime, bytes) }
                 return@withContext if (fb.isSuccess) SaveResult.Saved("Chosen folder unavailable (SD card removed?). Saved to ${fb.getOrThrow()}")
-                else SaveResult.Failed("Could not save: ${r.exceptionOrNull()?.message}")
+                else SaveResult.Failed(FriendlyMessages.saveFailed(r.exceptionOrNull()?.message))
             }
             runCatching { SaveResult.Saved("Saved ${writeDefault(kind, fileName, mime, bytes)}") as SaveResult }
-                .getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
+                .getOrElse { SaveResult.Failed(FriendlyMessages.saveFailed(it.message)) }
         }
 
     private fun targetDir(tree: Uri, kind: FileKind): DocumentFile {

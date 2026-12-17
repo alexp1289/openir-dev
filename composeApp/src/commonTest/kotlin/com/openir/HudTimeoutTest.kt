@@ -15,12 +15,12 @@ import kotlin.test.assertTrue
 class HudTimeoutTest {
     @Test fun optionsAndDefault() {
         assertEquals(listOf("5 s", "10 s", "30 s", "Keep Controls Visible"), HudTimeout.entries.map { it.label })
-        assertEquals(HudTimeout.S5, AppSettings(MapSettings()).hudTimeout)
+        assertEquals(HudTimeout.S10, AppSettings(MapSettings()).hudTimeout)
     }
 
-    @Test fun savedFourSecondPreferenceFallsBackToFiveSeconds() {
+    @Test fun savedFourSecondPreferenceFallsBackToTheDefault() {
         val store = MapSettings("hudTimeout" to "S4")
-        assertEquals(HudTimeout.S5, AppSettings(store).hudTimeout)
+        assertEquals(HudTimeout.S10, AppSettings(store).hudTimeout)
     }
 
     @Test fun savedChoiceIsKept() {

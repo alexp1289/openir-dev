@@ -88,14 +88,14 @@ class RecordingSession(
         val f = failure
         if (f != null || frames == 0) {
             runCatching { encoder.abort() }; video.abort(); radiometric?.abort()
-            return "Recording failed: ${f?.message ?: "no frames captured"}"
+            return "Recording failed: ${f?.message ?: "no frames captured"}." + com.openir.platform.FriendlyMessages.RECORDING_FAILED_HINT
         }
         return try {
             encoder.finish(); video.finish(); radiometric?.finish()
-            "Saved ${video.description} ($frames frames${if (dropped > 0) ", $dropped dropped" else ""})"
+            "Saved ${video.description} ($frames frames${if (dropped > 0) ", $dropped skipped" else ""})." + (if (dropped > 0) com.openir.platform.FriendlyMessages.DROPPED_FRAMES_HINT else "")
         } catch (t: Throwable) {
             video.abort(); radiometric?.abort()
-            "Recording failed: ${t.message}"
+            "Recording failed: ${t.message}." + com.openir.platform.FriendlyMessages.RECORDING_FAILED_HINT
         }
     }
 }

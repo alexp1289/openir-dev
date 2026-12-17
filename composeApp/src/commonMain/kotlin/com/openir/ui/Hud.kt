@@ -179,6 +179,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         val prof = status.profile
         val actions = listOf(
             Action("3D View", state.view3d, true) { state.view3d = !state.view3d },
+            Action("ΔT Baseline", state.baselineActive, state.playback == null) { state.toggleBaseline() },
             Action("Lock Span", state.spanLockActive, true, onLongClick = { state.spanDialog = true }) { state.toggleSpanLock() },
             Action("NUC", false, prof?.capabilities?.manualShutter == true && state.playback == null) { state.triggerShutter() },
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true && state.playback == null) { state.setGain(!s.gainHigh) },
@@ -271,7 +272,8 @@ private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boo
     ) {
         Text(cue, fontSize = 11.sp, color = if (locked) accent else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
         Spacer(Modifier.size(4.dp))
-        Text(s.unit.format(state.celsius(if (maxEnd) state.spanHi else state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+        Text(if (state.baselineActive) com.openir.core.BaselineDelta.signed(s.unit, if (maxEnd) state.baselineHalfC.toDouble() else -state.baselineHalfC.toDouble(), s.decimals)
+            else s.unit.format(state.celsius(if (maxEnd) state.spanHi else state.spanLo), s.decimals), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
