@@ -23,6 +23,8 @@ internal object SettingsSections {
     const val CAPTURE_PHOTOS = "Photos & storage"
     const val CAPTURE_VIDEO = "Video recording"
     const val CAPTURE_CSV = "CSV temperature log"
+    const val STORAGE_LOCATION = "Save location"
+    const val STORAGE_ACCESS = "File access"
 }
 
 /**
@@ -70,6 +72,7 @@ internal object SettingsCatalog {
     val CAMERA = SettingEntry("camera", Screen.CAMERA_DETAILS, "Connected Camera", summary = "Model, connection state, firmware, serial", keywords = listOf("device", "usb", "details", "firmware", "serial"))
     val SUPPORTED = SettingEntry("supported", Screen.SUPPORTED_CAMERAS, "Supported Cameras", summary = "Manufacturers and models", keywords = listOf("compatibility", "models", "manufacturers", "brands", "hardware", "which cameras"))
     val HELP = SettingEntry("help", Screen.SETTINGS_HELP, "Controls & Help Guide", summary = "Gestures, hotkeys and how to use the app", keywords = listOf("hotkeys", "shortcuts", "keyboard", "gestures", "tutorial", "how to"))
+    val STORAGE = SettingEntry("storage", Screen.SETTINGS_STORAGE, "File Access and Storage", summary = "Where files are saved, the save folder and All Files Access", keywords = listOf("save folder", "save location", "directory", "path", "permission", "all files access", "sd card", "microsd", "usb drive", "otg", "external", "network share", "downloads", "where are my files", "storage"))
     val DEMO = SettingEntry("demo", Screen.SETTINGS_DEMO, "Demo Mode (simulated thermal feed)", summary = "Simulated feed for testing without a camera", keywords = listOf("simulated", "fake", "test", "no camera"))
     val REFLECTED = SettingEntry("reflected", Screen.SETTINGS_REFLECTED, "Reflected Ambient Temperature", summary = "Surroundings reflected by the target", keywords = listOf("reflected", "ambient", "environment", "compensation", "background temperature"))
     val PROFILE = SettingEntry("profile", Screen.SETTINGS_PROFILE, "Calibration & Profile", summary = "Calibrate, export / import a .json profile", keywords = listOf("calibrate", "offset", "slope", "emissivity", "wizard", "export", "import", "backup", "restore", "json", "reset to factory"))
@@ -113,15 +116,15 @@ internal object SettingsCatalog {
     val RAW_SIDECAR = SettingEntry("raw_sidecar", Screen.SETTINGS_CAPTURE, "Save data for playback with photos (.oir)", SettingsSections.CAPTURE_PHOTOS, "Keeps the full temperature data with each photo so you can open it later in Playback and measure it. A small file. On by default.", keywords = listOf("oir", "raw", "16-bit", "sidecar", "radiometric", "reanalysis", "playback", "re-open", "analyse", "analyze"))
     val RADIOMETRIC_JSON = SettingEntry("radiometric_json", Screen.SETTINGS_CAPTURE, "Also save a temperature table with photos (.radiometric.json)", SettingsSections.CAPTURE_PHOTOS, "A file listing the temperature of every pixel, for use in spreadsheets and other tools.", keywords = listOf("json", "celsius matrix", "sidecar", "data", "temperatures", "table", "spreadsheet"))
     val PROMPT_RENAME = SettingEntry("prompt_rename", Screen.SETTINGS_CAPTURE, "Prompt to name after capture", SettingsSections.CAPTURE_PHOTOS, "Ask for a name and tags right after each photo or video.", keywords = listOf("rename", "tag", "filename", "label"))
-    val SAVE_FOLDER = SettingEntry("save_folder", Screen.SETTINGS_CAPTURE, "Save folder (Photos/ and Videos/ inside)", SettingsSections.CAPTURE_PHOTOS, "Where photos, videos, CSV and logs are written", listOf("directory", "path", "storage", "sd card", "usb drive", "otg", "external", "network share", "choose folder", "location"))
+    val SAVE_FOLDER = SettingEntry("save_folder", Screen.SETTINGS_STORAGE, "Change Save Folder", SettingsSections.STORAGE_LOCATION, "Where photos, videos, CSV and logs are written", listOf("directory", "path", "storage", "sd card", "usb drive", "otg", "external", "network share", "choose folder", "location"))
     val RECORD_RADIOMETRIC = SettingEntry("record_radiometric", Screen.SETTINGS_CAPTURE, "Save data for playback with videos (.oirs)", SettingsSections.CAPTURE_VIDEO, "Keeps the full temperature data of every video frame so you can scrub and measure it later in Playback. These files are much larger than the video itself, so this is off by default.", keywords = listOf("oirs", "video", "mp4", "recording", "raw", "radiometric", "stream", "synchronized", "playback", "scrub"))
     val RECORD_AUDIO = SettingEntry("record_audio", Screen.SETTINGS_CAPTURE, "Record microphone audio (narration)", SettingsSections.CAPTURE_VIDEO, keywords = listOf("mic", "sound", "voice", "narration", "video"), available = { it.hasMicrophone })
     val CSV_RATE = SettingEntry("csv_rate", Screen.SETTINGS_CAPTURE, "CSV sample interval", SettingsSections.CAPTURE_CSV, "Log CSV sample rate (0.5 / 1 / 2 / 5 s)", listOf("log", "csv", "sample rate", "interval", "temperature log", "export", "spreadsheet"))
-    val ALL_FILES = SettingEntry("all_files", Screen.SETTINGS_CAPTURE, "All Files Access", SettingsSections.CAPTURE_CSV, "Android storage permission for the root /OpenIR folder", listOf("permission", "android", "storage"), available = { it.hasAllFilesAccess })
+    val ALL_FILES = SettingEntry("all_files", Screen.SETTINGS_STORAGE, "All Files Access", SettingsSections.STORAGE_ACCESS, "Android storage permission for the root /OpenIR folder", listOf("permission", "android", "storage", "grant", "granted"), available = { it.hasAllFilesAccess })
 
     /** Declaration order = root-menu order = tie-break order. */
     val all: List<SettingEntry> = listOf(
-        CAMERA, SUPPORTED, HELP, DEMO, REFLECTED, PROFILE, USB, DIAGNOSTICS, DEBUG_LOGS, USB_INFO,
+        CAMERA, SUPPORTED, HELP, STORAGE, DEMO, REFLECTED, PROFILE, USB, DIAGNOSTICS, DEBUG_LOGS, USB_INFO,
         MIN_SPAN, DENOISE, DDE, SUPER_RES, SCALING, BRIGHTNESS, COLORMAP, INVERT, ROTATION, MIRROR_H, MIRROR_V, THEME,
         HUD_TIMEOUT, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
         OVERLAYS_IN_MEDIA, RAW_SIDECAR, RADIOMETRIC_JSON, PROMPT_RENAME, SAVE_FOLDER, RECORD_RADIOMETRIC, RECORD_AUDIO, CSV_RATE, ALL_FILES,
@@ -130,7 +133,7 @@ internal object SettingsCatalog {
     private val pageNames = mapOf(
         Screen.SETTINGS_DISPLAY to "Display & GPU", Screen.SETTINGS_HUD to "HUD & Overlays", Screen.SETTINGS_CAPTURE to "Capture & Media",
         Screen.SETTINGS_REFLECTED to "Reflected Ambient Temperature", Screen.SETTINGS_PROFILE to "Calibration & Profile", Screen.SETTINGS_DEMO to "Demo Mode",
-        Screen.SETTINGS_HELP to "Controls & Help Guide", Screen.SETTINGS_USB to "USB Driver & Access", Screen.DIAGNOSTICS to "Diagnostics & Logs",
+        Screen.SETTINGS_HELP to "Controls & Help Guide", Screen.SETTINGS_STORAGE to "File Access and Storage", Screen.SETTINGS_USB to "USB Driver & Access", Screen.DIAGNOSTICS to "Diagnostics & Logs",
         Screen.DEBUG_LOGS to "Debug Logs", Screen.USB_INFO to "USB IR Camera Info", Screen.SUPPORTED_CAMERAS to "Supported Cameras", Screen.CAMERA_DETAILS to "Connected Camera",
     )
 

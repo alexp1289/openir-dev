@@ -46,7 +46,7 @@ object Onboarding {
     const val STORAGE_TITLE = "Where your files are saved"
     const val STORAGE_BODY = "Photos (PNG), videos (MP4), temperature logs (CSV) and playback data are saved straight to normal folders you can open with any file manager: never locked inside the app."
     const val STORAGE_KEEP_DEFAULT = "Keep the default folder for now"
-    const val STORAGE_LATER = "You can change this at any time in Settings → Capture & Media."
+    const val STORAGE_LATER = "You can change this at any time in Settings → File Access and Storage."
 }
 
 /**

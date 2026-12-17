@@ -51,6 +51,10 @@ fun hudSummary(s: AppSettings): String =
 fun captureSummary(s: AppSettings, folderLabel: String): String =
     "$folderLabel · Overlays in media ${onOff(s.includeOverlaysInMedia)} · CSV every ${s.csvRate.label}"
 
+/** One-line summary under the "File Access and Storage" row: permission state (Android only, null elsewhere) and the active save path. */
+fun storageSummary(allFilesGranted: Boolean?, path: String): String =
+    (allFilesGranted?.let { "All Files Access: ${if (it) "Granted" else "Not granted"} · " } ?: "") + path
+
 /** The three Settings submenus, in root-menu order. Each returns to [Screen.SETTINGS] on Back. */
 val settingsSubmenus: List<Screen> = listOf(Screen.SETTINGS_DISPLAY, Screen.SETTINGS_HUD, Screen.SETTINGS_CAPTURE)
 
@@ -153,17 +157,14 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
 // ---- 3. Capture & Media ----------------------------------------------------------------------------------------
 
 @Composable
-fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: () -> Unit) {
+fun CaptureSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
-    val storage = state.services.storage
     SubPage(state, hud, "Capture & Media", { state.screen = Screen.SETTINGS }) {
         Section(SettingsSections.CAPTURE_PHOTOS)
         SwitchRow(SettingsCatalog.OVERLAYS_IN_MEDIA, s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
         SwitchRow(SettingsCatalog.RAW_SIDECAR, s.saveRawSidecar) { s.saveRawSidecar = it }
         SwitchRow(SettingsCatalog.RADIOMETRIC_JSON, s.saveRadiometricJson) { s.saveRadiometricJson = it }
         SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
-        SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
-        Hint(com.openir.platform.FriendlyMessages.SLOW_STORAGE_WARNING)
 
         Text("Look back at a photo or video you saved earlier and measure it, no camera needed. Only captures saved with “saving for playback” turned on can be opened. Video playback files are large, so they use noticeably more storage than the video alone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open a saved capture for playback…") }
@@ -180,12 +181,6 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
         Section(SettingsSections.CAPTURE_CSV)
         Text("Log CSV on the main screen saves center / max / min temperature over time to CSV/ in the save folder: a tiny alternative to video. Sample every:", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         SettingAnchor(SettingsCatalog.CSV_RATE) { ChoiceRow(com.openir.core.CsvRate.entries, s.csvRate, { it.label }) { s.csvRate = it } }
-
-        state.services.allFilesAccess?.let { access ->
-            Text(if (state.allFilesGranted) "All Files Access: granted. Default folder is the root /OpenIR." else "All Files Access: not granted. The same OpenIR folder structure (photos, videos, logs/crashes, USB IR Camera Info) is saved inside Downloads/OpenIR.",
-        Modifier.padding(top = 4.dp).settingAnchor(SettingsCatalog.ALL_FILES.id), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!state.allFilesGranted) OutlinedButton(access::request, shape = RoundedCornerShape(2.dp)) { Text("Grant All Files Access") }
-        }
     }
 }
 
@@ -245,4 +240,47 @@ private fun DetailEnhancementSetting(state: OpenIrState) {
         valueRange = 0f..DetailEnhance.MAX_PERCENT.toFloat(), steps = DetailEnhance.MAX_PERCENT / DetailEnhance.STEP_PERCENT - 1,
     )
     Hint(DDE_SUBTITLE)
+}
+
+// ---- File Access and Storage -----------------------------------------------------------------------------------
+
+/** Settings → File Access and Storage: permission status, the active save path and the Change Save Folder action. */
+@Composable
+fun StorageSettingsScreen(state: OpenIrState, hud: HudController, onPickFolder: () -> Unit) {
+    val s = state.settings
+    val path = state.services.storage.describe(s.photoFolder, FileKind.DATA)
+    SubPage(state, hud, "File Access and Storage", { state.screen = Screen.SETTINGS }) {
+        Section(SettingsSections.STORAGE_LOCATION)
+        SettingAnchor(SettingsCatalog.SAVE_FOLDER) {
+            Text(if (s.photoFolder == null) "Using the default folder" else "Using a folder you chose", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(path, Modifier.padding(vertical = 4.dp), fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.Button(onPickFolder, shape = RoundedCornerShape(4.dp)) { Text("Change Save Folder") }
+                if (s.photoFolder != null) androidx.compose.material3.TextButton({ s.photoFolder = null; state.toast = "Save folder: " + state.services.storage.describe(null, FileKind.DATA) }, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
+            }
+        }
+        Hint("OpenIR creates Photos/, Videos/, CSV/ and diagnostics/ inside this folder. Pick any internal folder, microSD card, USB drive or network share; you can add a new folder in the picker.")
+        Hint(com.openir.platform.FriendlyMessages.SLOW_STORAGE_WARNING)
+
+        Section(SettingsSections.STORAGE_ACCESS)
+        val access = state.services.allFilesAccess
+        if (access == null) {
+            Hint("No special permission is needed on this device: OpenIR can save to any folder you pick.")
+        } else {
+            val ok = state.allFilesGranted
+            SettingAnchor(SettingsCatalog.ALL_FILES) {
+                androidx.compose.material3.Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp), color = if (ok) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("All Files Access: ${if (ok) "Granted" else "Not granted"}", fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                        Text(
+                            if (ok) "The default folder is the root /OpenIR on internal storage."
+                            else "Without it, files are saved in Downloads/OpenIR with the same folder layout (photos, videos, CSV, logs). Grant it to use /OpenIR on internal storage instead.",
+                            fontSize = 13.sp,
+                        )
+                        if (!ok) androidx.compose.material3.Button(access::request, Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) { Text("Grant All Files Access") }
+                    }
+                }
+            }
+        }
+    }
 }
