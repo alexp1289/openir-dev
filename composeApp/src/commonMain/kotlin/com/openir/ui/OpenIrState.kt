@@ -340,6 +340,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val prior = playback
         val liveProfile = prior?.source?.profile ?: rawFrame?.profile ?: camera.status.value.profile
         playback = null; prior?.source?.close()
+        clearBaseline()
         clearFrame()
         resetFrameDerivedState()
         if (liveProfile == null || liveProfile.id != source.profile.id || liveProfile.width != source.profile.width || liveProfile.height != source.profile.height) clearMeasurementsForSwap()
@@ -492,7 +493,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      */
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
         DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}" + if (line != null) " (line probe cleared)" else "")
-        denoiser.reset(); spanInit = false; nucActive = false; histogram.reset()
+        denoiser.reset(); spanInit = false; nucActive = false; histogram.reset(); clearBaseline()
         spots = com.openir.core.SpotSet(); roi = null; clearLine(reason = null) // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
@@ -804,6 +805,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (playback != null) { toast = "Recorded frames keep the orientation they were saved in"; return }
         val old = settings.orientation
         if (old == new) return
+        clearBaseline() // the saved picture would no longer line up with the turned / mirrored one
         val p = rawFrame?.profile
         fun remap(o: androidx.compose.ui.geometry.Offset?) = o?.let { old.remapNormalized(it.x, it.y, new).let { (x, y) -> androidx.compose.ui.geometry.Offset(x, y) } }
         customSpot = remap(customSpot); customSpot2 = remap(customSpot2)
@@ -849,7 +851,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      * Drags one colour-bar endpoint by [deltaC] (difference, Celsius). Dragging in Auto or frozen mode first adopts the
      * current span, then engages the manual lock; the other endpoint stays put. Returns false if nothing could change.
      */
-    fun dragSpanEndpoint(maxEnd: Boolean, deltaC: Double): Boolean =
+    fun dragSpanEndpoint(maxEnd: Boolean, deltaC: Double): Boolean = if (baselineActive) false else
         applyManualSpan(currentSpanBounds().dragged(maxEnd, deltaC, com.openir.core.SpanBounds.minSpreadC(settings.unit)))
 
     /** Locks the span to exact Celsius bounds (validate with [SpanBounds.fromUnit] first). False when min >= max. */
@@ -874,12 +876,48 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         return a
     }
 
+    // --- Baseline ΔT view (key B): colors the image by change since a captured moment; measurements stay absolute. ---
+    private var baselineC: FloatArray? = null
+    private var baselineProfileId: String? = null
+    private var baselineDiff = FloatArray(0)
+    /** Smoothed half-range (°C) of the ΔT color scale; 0 until the first frame after capture. */
+    var baselineHalfC by mutableStateOf(0f); private set
+    var baselineActive by mutableStateOf(false); private set
+
+    /** Per-pixel calibrated °C of [f] (same maths as every readout), using one Radiometry for the whole frame. */
+    private fun calibratedCelsius(f: ThermalFrame): FloatArray {
+        val r = Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment)
+        return FloatArray(f.raw.size) { r.celsius(f.profile, f.gain, f.raw[it]).toFloat() }
+    }
+
+    /** Key B / HUD button: captures the current frame as the baseline, or clears it when one is active. Live view only. */
+    fun toggleBaseline() {
+        if (playback != null) return
+        if (baselineActive) { clearBaseline(); toast = "ΔT baseline cleared. Showing normal temperature colors again."; if (frame != null) render(); return }
+        val f = frame ?: run { toast = "No picture yet. Connect a camera or turn on Demo Mode, then press B to set a baseline."; return }
+        baselineC = calibratedCelsius(f); baselineProfileId = f.profile.id; baselineHalfC = 0f; baselineActive = true
+        toast = "ΔT baseline set. Colors now show change since now (warmer = hot end). Press B again to clear."
+        render()
+    }
+
+    /** Drops the baseline (camera swap, rotate / mirror, opening a file, or the user toggled it off). */
+    fun clearBaseline() { baselineC = null; baselineProfileId = null; baselineHalfC = 0f; baselineActive = false }
+
     /** Re-colourises the current frame (also called when palette / invert change). */
     fun render() {
         val f = frame ?: return
         val n = f.profile.pixelCount
         if (argb.size != n) argb = IntArray(n)
         Analyzer.colorize(f, spanLo, spanHi, settings.palette.table(settings.invertPalette), argb)
+        val base = baselineC
+        val deltaView = base != null && baselineProfileId == f.profile.id && base.size == n
+        if (base != null && !deltaView) clearBaseline() // sensor geometry changed under it
+        if (deltaView && base != null) {
+            if (baselineDiff.size != n) baselineDiff = FloatArray(n)
+            val peak = com.openir.core.BaselineDelta.diff(calibratedCelsius(f), base, baselineDiff)
+            baselineHalfC = com.openir.core.BaselineDelta.nextHalf(baselineHalfC, peak)
+            com.openir.core.BaselineDelta.colorize(baselineDiff, baselineHalfC, settings.palette.table(settings.invertPalette), argb)
+        }
         // Saved media follows includeOverlaysInMedia: keep an un-highlighted copy when overlays are to be left out of photos / videos.
         cleanArgb = if (settings.isothermEnabled && !settings.includeOverlaysInMedia) argb.copyOf() else null
         isothermCount = if (settings.isothermEnabled) com.openir.core.Isotherm.apply(
@@ -888,7 +926,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         image = com.openir.platform.argbToImageBitmap(f.profile.width, f.profile.height, argb)
         // Detail Enhancement (CPU): enhance a display-only copy of the (denoised) counts before colour mapping. Measurements,
         // isotherm thresholds and saved media keep using f.raw / argb.
-        val shown = if (ddeMode == com.openir.settings.DdeMode.CPU && ddeStrength > 0f) {
+        val shown = if (!deltaView && ddeMode == com.openir.settings.DdeMode.CPU && ddeStrength > 0f) {
             if (ddeRaw.size != n) { ddeRaw = IntArray(n); ddeArgb = IntArray(n) }
             cpuDetail.enhance(f.raw, f.profile.width, f.profile.height, spanLo, spanHi, ddeStrength, ddeRaw)
             Analyzer.colorize(ddeRaw, spanLo, spanHi, settings.palette.table(settings.invertPalette), ddeArgb)

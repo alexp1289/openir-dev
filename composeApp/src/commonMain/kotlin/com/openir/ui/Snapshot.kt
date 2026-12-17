@@ -112,7 +112,8 @@ internal fun renderSnapshotSized(
             }
             if (barW > 0) {
                 val bar = Rect(Offset(w + barW * 0.62f, h * 0.06f), Size(barW * 0.18f, h * 0.88f))
-                drawScaleBar(bar, s.palette, s.invertPalette, s.unit.format(state.celsius(state.spanHi), s.decimals), s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
+                drawScaleBar(bar, s.palette, s.invertPalette, if (state.baselineActive) com.openir.core.BaselineDelta.signed(s.unit, state.baselineHalfC.toDouble(), s.decimals) else s.unit.format(state.celsius(state.spanHi), s.decimals),
+                    if (state.baselineActive) com.openir.core.BaselineDelta.signed(s.unit, -state.baselineHalfC.toDouble(), s.decimals) else s.unit.format(state.celsius(state.spanLo), s.decimals), style, measurer)
             }
         }
     }

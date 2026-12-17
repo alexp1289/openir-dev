@@ -170,6 +170,7 @@ private fun OpenIrScreen(state: OpenIrState) {
                     Key.H -> { s.cleanView = !s.cleanView; true }
                     Key.N -> { state.triggerShutter(); true } // no-op while a file is open
                     Key.L -> { state.toggleSpanLock(); true }
+                    Key.B -> { state.toggleBaseline(); true }
                     Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else if (state.playback != null) { state.exitPlayback(); true } else false
                     Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false

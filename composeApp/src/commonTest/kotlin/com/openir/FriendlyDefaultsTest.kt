@@ -46,8 +46,7 @@ class FriendlyDefaultsTest {
 
     @Test fun shortcutsCardListsOnlyShortcutsThatExist() {
         val card = helpGuideTexts().first { "Keyboard" in it.first }.second
-        for (k in listOf("Space", "R:", "N:", "L:", "P:", "H:", "3:", "Esc")) assertTrue(k in card, k)
-        assertFalse("B:" in card, "B (baseline ΔT) is not implemented, so it must not be documented")
+        for (k in listOf("Space", "R:", "N:", "L:", "B:", "P:", "H:", "3:", "Esc")) assertTrue(k in card, k)
     }
 
     @Test fun userFacingTextUsesUsSpelling() {

@@ -36,6 +36,11 @@ private val topics = listOf(
         "Turn it on when you want to compare several things with the same colors. Tap it again to go back to automatic. Press and hold Lock Span to type an exact lowest and highest temperature for the color scale.",
     ),
     HelpTopic(
+        "ΔT Baseline (What Changed Since Now)",
+        "Tap ΔT Baseline (or press B) to remember how things look right now. The colors then show how much each spot has changed since that moment: warmer than before toward the hot end of the color bar, cooler toward the cold end, and no change in the middle. It is great for seeing what a circuit, battery or motor heats up while it runs.",
+        "The color bar shows the change (for example +2.0° to -2.0°) instead of absolute temperatures, but spots, boxes, CSV and saved photos still measure the real temperature. Tap ΔT Baseline or press B again to go back to normal. It also clears if you rotate or mirror the picture, change camera, or open a saved capture.",
+    ),
+    HelpTopic(
         "NUC (Refresh Image)",
         "Thermal sensors slowly build up grain or faint lines as they warm up. Tap NUC to briefly click the camera's tiny internal shutter and refresh the picture so it looks crisp and reads accurately again. The picture freezes for about half a second while it happens.",
         "Use it when the image looks grainy, streaky or blotchy, or after moving from a cold place to a warm one.",
@@ -117,7 +122,7 @@ private val topics = listOf(
     ),
     HelpTopic(
         "Keyboard Shortcuts & Hidden Gestures",
-        "Keyboard (desktop):\n• Space: take a photo\n• R: start or stop a video\n• N: refresh the image (NUC)\n• L: lock or unlock the color span\n• P: next color style\n• H: hide or show the buttons\n• 3: 3D view\n• Esc: go back, or leave playback\n• While a saved capture is open: Space plays or pauses, and ← / → step one frame\n\nTouch or mouse:\n• Press and hold Lock Span: type exact color limits\n• Tap the color bar: next color style\n• Drag the top or bottom temperature on the color bar: move that limit\n• Press and hold Files: open a saved capture for playback\n• Tap or press and hold a spot: remove it",
+        "Keyboard (desktop):\n• Space: take a photo\n• R: start or stop a video\n• N: refresh the image (NUC)\n• L: lock or unlock the color span\n• B: set or clear the change-since-now (ΔT baseline) view\n• P: next color style\n• H: hide or show the buttons\n• 3: 3D view\n• Esc: go back, or leave playback\n• While a saved capture is open: Space plays or pauses, and ← / → step one frame\n\nTouch or mouse:\n• Press and hold Lock Span: type exact color limits\n• Tap the color bar: next color style\n• Drag the top or bottom temperature on the color bar: move that limit\n• Press and hold Files: open a saved capture for playback\n• Tap or press and hold a spot: remove it",
         "Keyboard shortcuts only work when no text box is active.",
     ),
     HelpTopic(
