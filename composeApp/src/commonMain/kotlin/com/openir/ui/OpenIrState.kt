@@ -41,7 +41,9 @@ enum class Screen(val parentName: String?) {
     /** Settings → Supported Cameras (manufacturers) → models of one manufacturer. */
     SUPPORTED_CAMERAS("SETTINGS"), SUPPORTED_MODELS("SUPPORTED_CAMERAS"),
     /** Required-description step after End Log (from the Diagnostic HUD or Debug Logs). Back keeps the staged capture; it is never lost. */
-    DESCRIBE_LOG("LIVE");
+    DESCRIBE_LOG("LIVE"),
+    /** Full-screen first-run welcome + save-folder pages (also replayable from the Help guide). Never drawn over the live view. */
+    ONBOARDING("LIVE");
     /** Where Back / Escape / the top-bar arrow goes: one level up. */
     val parent: Screen get() = parentName?.let { valueOf(it) } ?: LIVE
 }
@@ -227,7 +229,21 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val visible = VisibleCameraController(this)
 
     /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
-    var screen by mutableStateOf(Screen.LIVE)
+    var screen by mutableStateOf(if (settings.firstRunTipShown) Screen.LIVE else Screen.ONBOARDING)
+    /** 0 = Welcome, 1 = Save folder. Only meaningful while [screen] is [Screen.ONBOARDING]. */
+    var onboardingPage by mutableStateOf(0); private set
+    /** (Re)opens the onboarding pages from page 1 (Help guide → "Replay the welcome tour"). */
+    fun openOnboarding() { onboardingPage = 0; screen = Screen.ONBOARDING }
+    fun onboardingNext() { onboardingPage = (onboardingPage + 1).coerceAtMost(Onboarding.LAST_PAGE) }
+    /** Back / Escape: page 2 returns to page 1; page 1 leaves onboarding (same as skipping). */
+    fun onboardingBack() { if (onboardingPage > 0) onboardingPage-- else finishOnboarding() }
+    /** Marks first-run complete (never shown again on its own) and enters the clean live view, or opens the Help guide. */
+    fun finishOnboarding(openHelp: Boolean = false) {
+        settings.firstRunTipShown = true
+        settings.allFilesPrompted = true // page 2 already offered All Files Access: no second pop-up over the live view
+        onboardingPage = 0
+        screen = if (openHelp) Screen.SETTINGS_HELP else Screen.LIVE
+    }
     /** Settings search query, jump highlight and focus flag (see [SettingsSearchState]). */
     val settingsSearch = SettingsSearchState()
     /** Manufacturer whose models [Screen.SUPPORTED_MODELS] lists. */

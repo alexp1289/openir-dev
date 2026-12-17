@@ -144,6 +144,7 @@ internal fun HelpGuideScreen(state: OpenIrState, hud: HudController) {
     SubPage(state, hud, "Controls & Help Guide", { state.screen = Screen.SETTINGS }) {
         Text("New here? Tap any card to learn what a control does and when to use it.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
         topics.forEach { HelpCard(it) }
+        androidx.compose.material3.OutlinedButton({ state.openOnboarding() }, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(4.dp)) { Text("Replay the welcome & save-folder setup") }
     }
 }
 
