@@ -33,7 +33,7 @@ private val topics = listOf(
     HelpTopic(
         "Lock Span (Freeze Colors)",
         "Normally the camera automatically adjusts its colors to fit the hottest and coldest things in view. If something super hot, like a soldering iron, enters the frame, everything else suddenly changes color. Tap Lock Span to freeze the color scale so temperatures stay consistent while you look around.",
-        "Turn it on when you want to compare several things with the same colors. Tap it again to go back to automatic.",
+        "Turn it on when you want to compare several things with the same colors. Tap it again to go back to automatic. Press and hold Lock Span to type an exact lowest and highest temperature for the color scale.",
     ),
     HelpTopic(
         "NUC (Refresh Image)",
@@ -66,16 +66,69 @@ private val topics = listOf(
         "Leave it off while moving around quickly, and turn it on when holding still on a tiny target.",
     ),
     HelpTopic(
-        "Spot Markers & Color Bar",
-        "Tap or drag the S1 crosshair anywhere on screen to measure an exact spot's temperature (press and hold to remove it). Tap the side color bar to switch between color styles, like Ironbow or White Hot. The hottest and coldest points are marked for you automatically.",
-        "Use S1 when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
+        "Spots, Boxes & the Color Bar",
+        "Turn on Spots in the bottom bar. Then tap the image to place a spot meter (up to 5). Drag a spot to move it, tap it or press and hold to remove it. Drag across empty image to draw a box that shows the lowest, highest and average temperature inside it. Clear All removes every spot, box and line. The hottest and coldest points can also be marked automatically (Settings → HUD & Overlays).\n\nThe color bar on the right shows which color means which temperature. Tap the bar to switch color styles, like Ironbow or White Hot. Tap the top or bottom temperature on the bar to type exact limits, or drag it up and down to move that limit (this also locks the span).",
+        "Use spots when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
+    ),
+    HelpTopic(
+        "Line Profile (Temperature Along a Line)",
+        "A line profile graphs the temperature along any line you draw, handy for checking how heat spreads along a wire, trace or pipe. Turn on Spots, tap the Tool chip in the top-left box so it says Tool: Line, then drag across the image. A graph appears at the bottom-left. Touch or hover over the graph or line to read the temperature at that point, and tap the graph readout to switch its bottom axis between pixels and percent. Tap away from the line to remove it.",
+        "Use it to compare many points at once instead of placing lots of spots. Switch the chip back to Tool: Spot to place spots again.",
+    ),
+    HelpTopic(
+        "Histogram (How Much Is How Hot)",
+        "The histogram is a small chart of how many pixels are at each temperature. A tall bar means a lot of the picture is at that temperature, and a lone bar far to the right is a small hot area. Markers show your color limits and any highlight or alarm temperatures. Turn it on in Settings → HUD & Overlays → Live histogram. Tap the chart to switch between linear and log (log makes small hot areas easier to see).",
+        "Look at it when the image looks washed out: it shows whether the scene has one big temperature or several.",
+    ),
+    HelpTopic(
+        "Highlight Hot or Cold Areas (Isotherm)",
+        "This paints every pixel above (or below) a temperature you choose in a bright color, so anything past your limit jumps out. Turn it on in Settings → HUD & Overlays → Highlight pixels crossing a temperature, pick Above or Below, set the temperature with the + and − buttons and choose a color. An ALARM pill appears on the main screen while something crosses the line; tap it to adjust.",
+        "Great for finding anything hotter than a safe limit, like a part over 60°C.",
+    ),
+    HelpTopic(
+        "Temperature Alarms",
+        "Alarms warn you when something gets too hot or too cold. In Settings → HUD & Overlays, turn on the High alarm, the Low alarm or both, and set each limit. A banner shows while the hottest or coldest point in view is past a limit. Audible alert adds a beep.",
+        "Use the High alarm to watch something that might overheat while you do other work.",
+    ),
+    HelpTopic(
+        "Temperature Difference (S1, S2 and ΔT)",
+        "ΔT means the temperature difference between two places. Turn on Second spot S2 with ΔT readout in Settings → HUD & Overlays, then tap the image to place S1 and tap again to place S2. The difference appears in the top-left box. With S2 on, the app uses this simple two-spot mode instead of the 5-spot mode.",
+        "Use it to compare a part against a known-good reference, like one chip against its neighbor.",
+    ),
+    HelpTopic(
+        "Log CSV (Temperature Over Time)",
+        "Log CSV saves the center, hottest and coldest temperature to a spreadsheet file (CSV) as time passes: a tiny alternative to video. Tap Log CSV in the bottom bar to start and tap it again to stop. Choose how often it saves in Settings → Capture & Media. The file is saved in the CSV folder inside your save folder and opens in any spreadsheet app.",
+        "Use it to see how a part warms up over minutes or hours, then make a chart in your spreadsheet.",
+    ),
+    HelpTopic(
+        "Demo Mode (Try It Without a Camera)",
+        "Demo Mode shows simulated heat so you can try every feature without a camera. It is on automatically when no camera is plugged in, and it switches to your real camera as soon as you plug one in. You can turn it off or on in Settings → Demo Mode, or tap Try Demo Mode on the no-camera screen.",
+        "Demo temperatures are made up. Never use them to judge a real device.",
+    ),
+    HelpTopic(
+        "Rotate & Mirror",
+        "If the picture is sideways or upside down, such as with a right-angle USB-C adapter, tap the Rotate chip in the top-left box to turn it 90° at a time. For mirror options, go to Settings → Display & GPU → Orientation. Spots and boxes follow the picture. The setting is saved separately for each camera.",
+        "Rotate before you start recording: a video keeps one fixed orientation.",
+    ),
+    HelpTopic(
+        "Clean View (Hide the Buttons)",
+        "Hide HUD in the bottom bar hides all the buttons for a clean picture, with spot readouts left in place. Tap Show controls at the bottom-right to bring them back. On desktop, the H key does the same. Buttons also fade by themselves after a few seconds of no touching; change how long in Settings → HUD & Overlays.",
+        "Use Clean View when you want to screenshot or show the picture without buttons covering it.",
+    ),
+    HelpTopic(
+        "Keyboard Shortcuts & Hidden Gestures",
+        "Keyboard (desktop):\n• Space: take a photo\n• R: start or stop a video\n• N: refresh the image (NUC)\n• L: lock or unlock the color span\n• P: next color style\n• H: hide or show the buttons\n• 3: 3D view\n• Esc: go back, or leave playback\n• While a saved capture is open: Space plays or pauses, and ← / → step one frame\n\nTouch or mouse:\n• Press and hold Lock Span: type exact color limits\n• Tap the color bar: next color style\n• Drag the top or bottom temperature on the color bar: move that limit\n• Press and hold Files: open a saved capture for playback\n• Tap or press and hold a spot: remove it",
+        "Keyboard shortcuts only work when no text box is active.",
     ),
     HelpTopic(
         "Play Back & Measure a Saved Capture",
-        "Playback lets you look back at a photo or video you saved earlier and measure it, with no camera connected. Hover over anything, add spots, draw a box or a line, change colors, switch units: it all works on the saved capture just like live.\n\nFirst, turn on saving for playback. It is off by default, so nothing is saved for playback until you do. It keeps the full temperature data with each new photo and video. Video playback files are large, so they use more storage than the video alone.\n• Quickest way: open Settings → Capture & Media → Open a saved capture for playback, then tap \"Turn on saving for playback\".\n• Or switch on both options yourself in Settings → Capture & Media: \"Also save raw 16-bit sidecar\" (photos) and \"Also save synchronized radiometric stream\" (videos).\n\nThen capture something:\n• Photo: set the switch next to the round shutter to Photo and tap the shutter.\n• Video: set the switch to Video, tap the shutter to start and tap it again to stop. (No Video switch means video recording isn't available on this device.)\n\nThen play it back:\n1. Settings → Capture & Media → Open a saved capture for playback, or press and hold Files on the main screen.\n2. Pick a capture. A video shows Play / Pause, frame step, a slider to scrub and a speed button (0.25x to 4x). On desktop, Space plays or pauses and the left / right arrows step.\n3. Measure as normal. The live camera is paused while a capture is open.\n4. Tap Close, press Esc or use Back to return to live.\n\nFor the curious: photos save as .oir files and videos as .oirs files, next to your normal photos and videos.",
-        "Turn saving on before you capture, because it only applies to new photos and videos. Open captures from your computer's SSD or your phone's internal storage; SD cards and other slower storage can stutter.",
+        "Playback lets you look back at a photo or video you saved earlier and measure it, with no camera connected. Add spots, draw a box or a line, change colors, switch units: it all works on the saved capture just like live.\n\nSaving for playback:\n• Photos: on by default. Every photo also saves a small data file with its full temperature data.\n• Videos: off by default, because these data files are large (much bigger than the video itself). To turn it on: Settings → Capture & Media → Open a saved capture for playback → Turn on saving for playback, or switch on \"Save data for playback with videos\" in Settings → Capture & Media.\n\nThen capture something:\n• Photo: set the switch next to the round shutter to Photo and tap the shutter.\n• Video: set the switch to Video, tap the shutter to start and tap it again to stop. (No Video switch means video recording isn't available on this device.)\n\nThen play it back:\n1. Settings → Capture & Media → Open a saved capture for playback, or press and hold Files on the main screen.\n2. Pick a capture. A video shows Play / Pause, frame step, a slider to scrub and a speed button (0.25x to 4x). On desktop, Space plays or pauses and the left / right arrows step.\n3. Measure as normal. The live camera is paused while a capture is open.\n4. Tap Close, press Esc or use Back to return to live.\n\nFor the curious: photos save as .oir files and videos as .oirs files, next to your normal photos and videos.",
+        "Turn video saving on before you record, because it only applies to new videos. Open captures from your computer's SSD or your phone's internal storage; SD cards and other slower storage can stutter.",
     ),
 )
+
+/** Titles and full text of every Help card (read-only view for tests that guard coverage and wording). */
+internal fun helpGuideTexts(): List<Pair<String, String>> = topics.map { it.title to (it.title + "\n" + it.body + "\n" + it.tip) }
 
 /** Subtitle of the "Controls & Help Guide" row on the main Settings page. */
 internal fun helpGuideSummary() = "${topics.size} guides · Tap to learn what controls do"

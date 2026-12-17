@@ -67,7 +67,7 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         // Pipeline order: temporal denoiser (CPU) -> detail enhancement -> super resolution -> fit to screen.
         Section(SettingsSections.DISPLAY_DENOISE)
         Text(SettingsCatalog.MIN_SPAN.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MIN_SPAN.id))
-        Text("Keeps the colour bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
+        Text("Keeps the color bar at least this wide while auto-ranging, so uniform surfaces don't amplify sensor noise into false detail. Locked spans stay exact.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         ChoiceRow(com.openir.core.AutoSpan.PRESETS_C, s.minAutoSpanC, { com.openir.core.AutoSpan.label(s.unit, it) }) { s.minAutoSpanC = it }
         Text("Temporal denoising averages recent frames (motion-gated, no ghosting) to reveal faint heat signatures. Off keeps the raw 25 Hz zero-latency view.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 4.dp))
         SettingAnchor(SettingsCatalog.DENOISE) { ChoiceRow(com.openir.core.DenoiseMode.entries, s.denoise, { it.label }) { s.denoise = it } }
@@ -79,6 +79,7 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         SettingAnchor(SettingsCatalog.SUPER_RES) { SuperResolutionSetting(state) }
 
         Section(SettingsSections.DISPLAY_SCALING)
+        Hint("How the picture is enlarged to fit your screen. Auto suits most people. Crisp pixels shows the sensor's real pixels with no smoothing.")
         SettingAnchor(SettingsCatalog.SCALING) { ChoiceRow(ScalingMode.entries, s.scalingMode, { it.label }) { s.scalingMode = it } }
         if (caps.brightnessBoost) SwitchRow(SettingsCatalog.BRIGHTNESS, s.brightnessBoost) { s.brightnessBoost = it }
 
@@ -104,8 +105,11 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
     SubPage(state, hud, "HUD & Overlays", { state.screen = Screen.SETTINGS }) {
         Section(SettingsSections.HUD_CONTROLS)
-        Text(SettingsCatalog.HUD_TIMEOUT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp).settingAnchor(SettingsCatalog.HUD_TIMEOUT.id))
+        Text(SettingsCatalog.HUD_TIMEOUT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.HUD_TIMEOUT.id))
+        Hint("How long the buttons stay visible after you stop touching the screen or moving the mouse. Touch or move to bring them back.")
         ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
+
+        if (state.services.capabilities.hotkeys) Hint("Keyboard shortcuts: Space photo · R record · N refresh image (NUC) · L lock span · P next palette · H hide / show controls · 3 3D view. Full list in Controls & Help Guide.")
 
         Section(SettingsSections.HUD_READOUTS)
         SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
@@ -113,13 +117,12 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.HISTOGRAM, s.showHistogram) { s.showHistogram = it }
         if (s.showHistogram) {
             SwitchRow(SettingsCatalog.HISTOGRAM_LOG, s.histogramLog) { s.histogramLog = it }
-            Hint("Distribution of the sensor's raw values, in the active unit. Tap the histogram to switch linear / log. Shown with the HUD; Clean View hides it.")
         }
         SwitchRow(SettingsCatalog.CENTER_SPOT, s.showCenterSpot) { s.showCenterSpot = it }
         SwitchRow(SettingsCatalog.HOT_SPOT, s.showHotSpot) { s.showHotSpot = it }
         SwitchRow(SettingsCatalog.COLD_SPOT, s.showColdSpot) { s.showColdSpot = it }
         SwitchRow(SettingsCatalog.SPOT2, s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
-        Hint("Tap the image to place spot S1 (then S2 when enabled); tap a marker or long-press to remove it. ΔT = |S1 − S2|.")
+        Hint("Spot meters: turn on Spots in the bottom bar, then tap the image to place up to 5 spots (drag to move, tap one to remove) or drag a box for min / max / average. With the S2 switch on, you get the classic two-spot S1 / S2 mode with ΔT instead.")
 
         Section(SettingsSections.HUD_ISOTHERM)
         SwitchRow(SettingsCatalog.ISOTHERM, s.isothermEnabled) { s.isothermEnabled = it }
@@ -140,7 +143,6 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.ALARM_LOW, s.alarmLowEnabled) { s.alarmLowEnabled = it }
         if (s.alarmLowEnabled) ThresholdRow("Alert below", s.alarmLowC, s.unit) { s.alarmLowC = it }
         SwitchRow(SettingsCatalog.ALARM_SOUND, s.alarmSound) { s.alarmSound = it }
-        Text("A banner shows while the hottest / coldest pixel crosses a limit.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (state.visible.available) {
             Section("Visible-light camera")
             SettingAnchor(SettingsCatalog.VISIBLE_CAMERA) { OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text(SettingsCatalog.VISIBLE_CAMERA.title) } }
@@ -157,15 +159,15 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController, onPickPhoto: (
     SubPage(state, hud, "Capture & Media", { state.screen = Screen.SETTINGS }) {
         Section(SettingsSections.CAPTURE_PHOTOS)
         SwitchRow(SettingsCatalog.OVERLAYS_IN_MEDIA, s.includeOverlaysInMedia) { s.includeOverlaysInMedia = it }
-        Text("Burns crosshair, spots, ROI box and color scale into Photos and Videos. Off saves clean thermal frames. Sidecar data is always saved.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow(SettingsCatalog.RAW_SIDECAR, s.saveRawSidecar) { s.saveRawSidecar = it }
         SwitchRow(SettingsCatalog.RADIOMETRIC_JSON, s.saveRadiometricJson) { s.saveRadiometricJson = it }
         SwitchRow(SettingsCatalog.PROMPT_RENAME, s.promptRename) { s.promptRename = it }
         SettingAnchor(SettingsCatalog.SAVE_FOLDER) { FolderRow(SettingsCatalog.SAVE_FOLDER.title, storage.describe(s.photoFolder, FileKind.DATA), onPickPhoto) { s.photoFolder = null } }
+        Hint(com.openir.platform.FriendlyMessages.SLOW_STORAGE_WARNING)
 
         Text("Look back at a photo or video you saved earlier and measure it, no camera needed. Only captures saved with “saving for playback” turned on can be opened. Video playback files are large, so they use noticeably more storage than the video alone.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
         OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open a saved capture for playback…") }
-        Text("Playback needs fast, solid-state storage: a computer's SSD or a phone's internal flash memory. Slower storage such as SD cards, USB flash drives, hard drives or network shares cannot keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy files to fast internal storage before opening them.",
+        Text("Playback needs the same fast, solid-state storage: slower storage such as SD cards, USB drives, hard drives or network shares cannot keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy files to fast internal storage before opening them.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         Section(SettingsSections.CAPTURE_VIDEO)
@@ -201,7 +203,7 @@ private fun ColormapSetting(state: OpenIrState) {
     val s = state.settings
     val favorites = s.paletteFavorites
     val rect = RoundedCornerShape(2.dp)
-    Hint("Tap a colormap to use it. ★ adds it to the P hotkey cycle (tap the colour bar to cycle too).")
+    Hint("Tap a colormap to use it. ★ adds it to the P hotkey cycle (tap the color bar to cycle too).")
     PaletteGroup.entries.forEach { group ->
         Text(group.label, Modifier.padding(top = 8.dp, bottom = 4.dp), fontSize = 13.sp)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

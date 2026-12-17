@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
@@ -138,6 +139,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     fun pickFolder() { state.scope.launch { state.services.folderPicker.pickFolder()?.let { s.photoFolder = it; state.toast = "Save folder: " + state.services.storage.describe(it, FileKind.DATA) } } }
 
     val multiWindow by state.services.multiWindow.collectAsState()
+    val camDemo by state.camera.demoMode.collectAsState()
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
     val hudShown = diagnosticHudShown(hud.visible, s.cleanView, multiWindow, diagCapture.active)
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
@@ -176,7 +178,10 @@ private fun OpenIrScreen(state: OpenIrState) {
             .focusRequester(focus).focusable(),
     ) {
         if (state.view3d) Surface3DView(state) else ThermalView(state, hud = hud)
-        if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) IdleScreen()
+        if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) IdleScreen(onDemo = { state.camera.setDemoMode(true) }, onHelp = { state.screen = Screen.SETTINGS_HELP })
+        if (!s.firstRunTipShown && state.screen == Screen.LIVE && state.playback == null && !multiWindow && !diagCapture.active) FirstRunTip(
+            demoOn = camDemo, onHelp = { s.firstRunTipShown = true; state.screen = Screen.SETTINGS_HELP }, onDismiss = { s.firstRunTipShown = true },
+            modifier = Modifier.align(Alignment.Center).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp))
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
                 Hud(state, hud, onSnap = ::snap, onRecord = ::record, onOpenSettings = { state.screen = Screen.SETTINGS }, onOpenFiles = {
@@ -238,11 +243,36 @@ private fun OpenIrScreen(state: OpenIrState) {
 
 /** Shown when Demo Mode is off and no camera is attached. */
 @Composable
-private fun IdleScreen() {
+private fun IdleScreen(onDemo: () -> Unit, onHelp: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.widthIn(max = 420.dp).padding(horizontal = 72.dp, vertical = 24.dp)) { // symmetric inset keeps clear of the right-hand scale bar
             Text("No thermal camera connected", color = Color.White, fontSize = 20.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            Text("Plug in a camera via USB, or turn on Demo Mode in Settings.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text("Plug in a camera via USB, or try the app first with simulated heat. No camera needed.", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            androidx.compose.material3.Button(onDemo, Modifier.padding(top = 8.dp), shape = RoundedCornerShape(4.dp)) { Text("Try Demo Mode") }
+            TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("How does this work? Open the Help guide") }
+        }
+    }
+}
+
+/**
+ * One-time welcome tip: no splash, no account, nothing blocks the app. It names Demo Mode (which is what a user without a camera is looking at)
+ * and the Help guide, then never shows again once dismissed.
+ */
+@Composable
+private fun FirstRunTip(demoOn: Boolean, onHelp: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.Surface(modifier.widthIn(max = 380.dp), shape = RoundedCornerShape(8.dp), tonalElevation = 6.dp, shadowElevation = 6.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Welcome to OpenIR", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+            Text(
+                (if (demoOn) "You are looking at Demo Mode: simulated heat, so you can explore without a camera. It switches to your camera automatically when you plug one in."
+                else "Plug in a thermal camera to see live heat. You can also try the app with simulated heat from Settings → Demo Mode.") +
+                    " New to thermal imaging? The Help guide explains every button in plain language.",
+                fontSize = 14.sp,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onDismiss, shape = RoundedCornerShape(2.dp)) { Text("Got it") }
+                TextButton(onHelp, shape = RoundedCornerShape(2.dp)) { Text("Open Help guide") }
+            }
         }
     }
 }

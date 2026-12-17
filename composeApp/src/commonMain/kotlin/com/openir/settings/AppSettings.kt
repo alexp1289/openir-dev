@@ -142,7 +142,7 @@ class AppSettings(private val store: Settings = Settings()) {
         paletteFavoritesCsv = com.openir.core.PaletteCycle.encode(com.openir.core.PaletteCycle.toggle(paletteFavorites, p))
     }
     var unit by enumPref("unit", TempUnit.CELSIUS)
-    var hudTimeout by enumPref("hudTimeout", HudTimeout.S5)
+    var hudTimeout by enumPref("hudTimeout", HudTimeout.S10)
     var scalingMode by enumPref("scalingMode", ScalingMode.AUTO)
     /** Raw stored super-resolution choice; read it through [effectiveSuperRes] and change it through [setSuperRes]. */
     var superResMode by enumPref("superRes", SuperResMode.OFF)
@@ -193,12 +193,14 @@ class AppSettings(private val store: Settings = Settings()) {
     var recordAudio by boolPref("recordAudio", true)
     /** Pop up the Rename / Tag dialog right after a photo is taken or a video stops. */
     var promptRename by boolPref("promptRename", false)
-    var saveRawSidecar by boolPref("saveRawSidecar", false)
+    var saveRawSidecar by boolPref("saveRawSidecar", true) // small (~one frame): on by default so a new photo can be played back right away
     var cleanView by boolPref("cleanView", false)
     /** Save root (Photos/ and Videos/ sub-folders are created inside): filesystem path or SAF tree URI. Null = the default OpenIR folder. */
     var photoFolder by strPref(KEY_PHOTO_FOLDER)
     /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */
     var allFilesPrompted by boolPref("allFilesPrompted", false)
+    /** True once the first-run welcome tip was dismissed. */
+    var firstRunTipShown by boolPref("firstRunTipShown", false)
     /** Temporal denoising: strictly OFF by default so the raw 25 Hz zero-latency path is untouched. */
     var denoise by enumPref("denoise", com.openir.core.DenoiseMode.OFF)
     /** Shutter mode: false = Photo, true = Video. */

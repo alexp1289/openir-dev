@@ -63,7 +63,7 @@ class DesktopStorage : StorageService {
                 val f = File(d, fileName)
                 f.writeBytes(bytes)
                 SaveResult.Saved("Saved ${f.path}") as SaveResult
-            }.getOrElse { SaveResult.Failed("Could not save: ${it.message}") }
+            }.getOrElse { SaveResult.Failed(FriendlyMessages.saveFailed(it.message)) }
         }
 
     /** Photos/, Videos/ and (captures from older versions) the root itself. */

@@ -1,0 +1,37 @@
+package com.openir.platform
+
+/**
+ * User-facing wording for storage problems: every message says what happened and what to try, in plain language.
+ * Shared so desktop, Android and the UI all give the same advice.
+ */
+object FriendlyMessages {
+    /** A save (photo, data file, log) failed; [detail] is the platform's own reason, if any. */
+    fun saveFailed(detail: String?) =
+        "Couldn't save the file" + (detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+            ". Check that the save folder still exists and has free space, and that an SD card or USB drive is still connected. You can pick another folder in Settings → Capture & Media."
+
+    const val SAVE_FOLDER_UNAVAILABLE =
+        "Couldn't create the file in your save folder. Check that the folder still exists, that OpenIR still has access to it, and that an SD card or USB drive is connected. You can choose another folder in Settings → Capture & Media."
+
+    const val NO_PICTURE_YET = "Waiting for the first picture from the camera. Try again in a moment."
+    const val ORIENTATION_BUSY = "The picture is still turning. Try again in a second."
+    const val NO_VIDEO_SUPPORT = "This device can't record video. You can still take photos and log temperatures to CSV."
+    const val MIC_DENIED = "Recording without sound: the microphone isn't available or permission was denied. You can allow it in your device's app settings."
+    const val MIC_UNAVAILABLE = "Recording without sound: the microphone isn't available."
+
+    fun encoderFailed(detail: String?) =
+        "Couldn't start video recording" + (detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") + ". Try again. If it keeps failing, take photos instead or restart OpenIR."
+
+    fun cannotOpen(name: String) = "Couldn't open $name. It may have been moved or deleted, or its storage may be disconnected. Check the save folder and try again."
+    fun cannotRead(name: String, detail: String?) = "Couldn't read $name" + (detail?.takeIf { it.isNotBlank() }?.let { ": $it" } ?: "") + ". The file may be damaged or incomplete."
+    fun playbackStopped(detail: String?) =
+        "Playback stopped because the file couldn't be read" + (detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
+            ". If it is on an SD card or USB drive, copy it to internal storage and open it again."
+
+    const val RECORDING_FAILED_HINT = " The video wasn't saved. If your save folder is on an SD card or USB drive, choose an internal folder and try again."
+    const val DROPPED_FRAMES_HINT = " The storage couldn't keep up, so some frames were skipped. Saving to internal storage avoids this."
+
+    /** Warning shown under the save folder setting: applies to photos, video and CSV, not only playback. */
+    const val SLOW_STORAGE_WARNING =
+        "Best results: save to fast, solid-state storage (a computer's SSD or a phone's internal storage). SD cards, USB drives, hard drives and network shares are slower: photos and CSV logs may take longer to save, and video recorded to them can skip frames or fail."
+}

@@ -114,6 +114,15 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 - **Live-state guard:** everything live-only is guarded on `OpenIrState.playback != null` (camera frames drained and dropped, no denoiser, no NUC indicator, no shutter / gain / orientation / CSV / recording, `clearFrame` ignored). Opening is refused while a recording, CSV log or diagnostic capture runs. Enter / exit reset the denoiser, histogram, ROI / line caches and span smoothing; measurements are cleared when the sensor differs.
 - **Zero clutter:** the transport bar (`PlaybackBar`) exists only while a file is open. Playback needs fast solid-state storage (PC SSD or phone internal flash); the Settings row carries a disclaimer saying slower media may stutter. Entry points: Settings → Capture & Media → *Open a saved capture for playback…* and a long-press on the HUD *Files* button. Exit: *Close*, Escape or system Back.
 
+## Beginner-Friendly UX Rules (Mandatory)
+- **Audience:** beginners, enthusiasts and experts alike; no feature may assume prior thermal-imaging knowledge or gatekeep a user. Explain, don't hide.
+- **Plain names first:** setting titles use plain words with the jargon / file extension in brackets or in search keywords only (e.g. *Save data for playback with photos (.oir)*). The catalog `summary` is rendered under every switch as its one-line "what is this for" text (`SwitchRow(entry)`); give every new switch a summary. Renaming a setting must keep its old terms as search keywords.
+- **Help guide coverage:** every user-visible feature, hidden gesture and hotkey has a card in Settings → Controls & Help Guide (`HelpGuide.kt`); `FriendlyDefaultsTest` fails when a covered feature disappears. Document only shortcuts that exist.
+- **First run:** the app opens straight into the live view (or Demo Mode when no camera is attached) with a one-time dismissible tip (`firstRunTipShown`); the no-camera screen has a *Try Demo Mode* button and a Help link. No splash, account or blocking dialog.
+- **US spelling** ("color") in all user-visible text; keep British spellings only as extra search keywords.
+- **Messages say what to do:** user-facing errors / toasts come from `platform/FriendlyMessages.kt` (what happened + how to fix it, platform reason in brackets). Never show a bare exception text. Slow-storage advice (SD card / USB drive / network share) covers photos, video, CSV and playback.
+- **Defaults:** HUD auto-hide 10 s; small playback data file saved with every photo (`saveRawSidecar` on); large `.oirs` video data opt-in (`recordRadiometric` off).
+
 ## Color Palettes & Visual Profile Persistence
 - **Default Profile:** Launch in **Ironbow** on first run with automatic temperature span scaling enabled.
 - **Built-In Colormaps (`commonMain`):** Implement fast 256-entry RGB lookup tables (LUTs) with live gradient swatches in the toolbar for **Ironbow** (default), **White Hot**, **Black Hot**, **Lava / Red Hot**, **Rainbow**, **Inferno**, **Viridis**, **Arctic**, and **Grayscale**, plus a one-click **Invert Palette** toggle and an optional custom gradient builder.

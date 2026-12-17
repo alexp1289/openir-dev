@@ -321,11 +321,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Opens a `.oir` / `.oirs` from storage (index scan runs off the UI thread) and switches to playback. Failures are toasted with a readable reason. */
     suspend fun openPlayback(file: com.openir.platform.StoredFile) {
         playbackBlockReason()?.let { toast = it; return }
-        val input = services.storage.openInput(file) ?: run { toast = "Cannot open ${file.name}"; return }
+        val input = services.storage.openInput(file) ?: run { toast = com.openir.platform.FriendlyMessages.cannotOpen(file.name); return }
         val source = try {
             withContext(Dispatchers.IO) { com.openir.core.openFrameSource(file.name, input, com.openir.device.CameraDriverRegistry.Default.profiles) }
         } catch (e: com.openir.core.OirFormatException) { toast = e.message; return }
-        catch (e: Exception) { toast = "Cannot read ${file.name}: ${e.message}"; return }
+        catch (e: Exception) { toast = com.openir.platform.FriendlyMessages.cannotRead(file.name, e.message); return }
         if (!enterPlayback(source)) source.close()
     }
 
@@ -379,7 +379,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val target = pb.transport.index
         if (target == pb.shownIndex) return
         val f = try { withContext(Dispatchers.IO) { pb.source.frameAt(target) } }
-        catch (e: Exception) { if (playback === pb) { toast = "Playback stopped: ${e.message}"; exitPlayback() }; return }
+        catch (e: Exception) { if (playback === pb) { toast = com.openir.platform.FriendlyMessages.playbackStopped(e.message); exitPlayback() }; return }
         if (playback !== pb) return // closed or replaced while the read was in flight
         val snap = pb.takeSnap(target)
         pb.shownIndex = target
@@ -697,14 +697,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     fun startCsvLog() {
         if (csvLogging || csvStarting || playback != null) return
-        val f = rawFrame ?: run { toast = "No frame yet"; return }
+        val f = rawFrame ?: run { toast = com.openir.platform.FriendlyMessages.NO_PICTURE_YET; return }
         csvStarting = true
         scope.launch {
             try {
                 val t = kotlinx.datetime.Clock.System.now().toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
                 val name = TemperatureCsvLogger.fileName(t.year, t.monthNumber, t.dayOfMonth, t.hour, t.minute, t.second)
                 val out = services.storage.openOutput(settings.photoFolder, FileKind.CSV, name, "text/csv")
-                    ?: run { toast = "Cannot create the log file in the save folder"; return@launch }
+                    ?: run { toast = com.openir.platform.FriendlyMessages.SAVE_FOLDER_UNAVAILABLE; return@launch }
                 val sink = object : com.openir.core.CsvSink {
                     override fun write(bytes: ByteArray) { runCatching { out.write(bytes) } }
                     override fun finish() = out.finish()
@@ -738,9 +738,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Starts an H.264 MP4 (hardware accelerated where available), 1 encoded frame per genuine sensor frame. */
     fun startRecording(measurer: TextMeasurer, density: Density) {
         if (recording != null || recordStarting || playback != null) return
-        val factory = services.videoEncoder ?: run { toast = "Video recording is not available on this device"; return }
-        val f = rawFrame ?: run { toast = "No frame yet"; return }
-        if (orientationStale) { toast = "Orientation just changed, try again"; return }
+        val factory = services.videoEncoder ?: run { toast = com.openir.platform.FriendlyMessages.NO_VIDEO_SUPPORT; return }
+        val f = rawFrame ?: run { toast = com.openir.platform.FriendlyMessages.NO_PICTURE_YET; return }
+        if (orientationStale) { toast = com.openir.platform.FriendlyMessages.ORIENTATION_BUSY; return }
         recordStarting = true
         scope.launch {
             try {
@@ -754,19 +754,19 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 val name = timestampName()
                 val loc = s.photoFolder
                 val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4")
-                    ?: run { toast = "Cannot create video file in the save folder"; return@launch }
+                    ?: run { toast = com.openir.platform.FriendlyMessages.SAVE_FOLDER_UNAVAILABLE; return@launch }
                 val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream") else null
                 // Microphone narration: ask for permission only now, and fall back to silent video if it is refused.
                 val mic = services.microphone
                 var wantAudio = false
                 if (mic != null && s.recordAudio) {
                     wantAudio = mic.isGranted() || mic.request()
-                    if (!wantAudio) toast = "Microphone unavailable or permission denied: recording silent video"
+                    if (!wantAudio) toast = com.openir.platform.FriendlyMessages.MIC_DENIED
                 }
                 val enc = factory()
                 try { enc.start(w + barW, h, prof.nativeFps, video) }
-                catch (t: Throwable) { video.abort(); rad?.abort(); toast = "Cannot start video encoder: ${t.message}"; return@launch }
-                if (wantAudio && !runCatching { enc.enableAudio() }.getOrDefault(false)) toast = "Microphone unavailable: recording silent video"
+                catch (t: Throwable) { video.abort(); rad?.abort(); toast = com.openir.platform.FriendlyMessages.encoderFailed(t.message); return@launch }
+                if (wantAudio && !runCatching { enc.enableAudio() }.getOrDefault(false)) toast = com.openir.platform.FriendlyMessages.MIC_UNAVAILABLE
                 rad?.write(OirStream.header(prof))
                 overlayRenderer = if (overlays) ({ a: FrameAnalysis, img: ImageBitmap -> renderSnapshot(this@OpenIrState, a, img, w, h, measurer, density, plan) }) else null
                 recordElapsedMs = 0
@@ -816,7 +816,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
         settings.setOrientation(new)
         denoiser.reset(); spanInit = false
-        if (recording != null) { stopRecording(); toast = "Recording stopped: orientation changed" }
+        if (recording != null) { stopRecording(); toast = "Recording stopped because the picture was rotated: a video keeps one orientation." }
     }
 
     /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */
