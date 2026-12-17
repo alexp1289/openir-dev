@@ -107,7 +107,7 @@ class DetailEnhanceTest {
     }
 
     @Test fun subtitleMatchesTheSpec() {
-        assertEquals("Boosts subtle trace & component contrast without affecting spot or ROI temperatures", DDE_SUBTITLE)
+        assertEquals("Boosts subtle trace and component contrast without affecting spot or ROI temperatures", DDE_SUBTITLE)
     }
 
     @Test fun cpuEngineHandlesEverySensorSizeWithOneBufferEach() {

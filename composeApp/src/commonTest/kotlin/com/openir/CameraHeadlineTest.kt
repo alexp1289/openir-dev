@@ -22,7 +22,7 @@ class CameraHeadlineTest {
     }
     @Test fun amberConnectingAndPausedInDemo() {
         val d = details(CameraConnectionState.CONNECTING)
-        assertEquals("Connecting to Camera...", cameraHeadline(d, false).title)
+        assertEquals("Connecting to Camera…", cameraHeadline(d, false).title)
         assertEquals("${d.modelName} · Initializing stream", cameraHeadline(d, false).subtitle)
         assertEquals("${d.modelName} · Paused in Demo Mode", cameraHeadline(details(CameraConnectionState.DETECTED), true).subtitle)
     }
