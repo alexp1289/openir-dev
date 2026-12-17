@@ -884,18 +884,26 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var baselineHalfC by mutableStateOf(0f); private set
     var baselineActive by mutableStateOf(false); private set
 
-    /** Per-pixel calibrated °C of [f] (same maths as every readout), using one Radiometry for the whole frame. */
-    private fun calibratedCelsius(f: ThermalFrame): FloatArray {
+    /** Reused per-frame scratch for the calibrated °C of the live frame; sized with [baselineDiff] and reallocated only when the sensor size changes. */
+    private var nowC = FloatArray(0)
+
+    /** Writes the per-pixel calibrated °C of [f] into [out] (same maths as every readout, one Radiometry per frame). No per-pixel or per-frame array allocation. */
+    private fun calibratedCelsius(f: ThermalFrame, out: FloatArray) {
         val r = Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment)
-        return FloatArray(f.raw.size) { r.celsius(f.profile, f.gain, f.raw[it]).toFloat() }
+        val raw = f.raw
+        for (i in raw.indices) out[i] = r.celsius(f.profile, f.gain, raw[i]).toFloat()
     }
+
+    /** Test hook: identities of the baseline buffers (captured, scratch, diff) so tests can prove they are reused across frames. */
+    internal fun baselineBufferIdentities(): List<Any?> = listOf(baselineC, nowC, baselineDiff)
 
     /** Key B / HUD button: captures the current frame as the baseline, or clears it when one is active. Live view only. */
     fun toggleBaseline() {
         if (playback != null) return
         if (baselineActive) { clearBaseline(); toast = "ΔT baseline cleared. Showing normal temperature colors again."; if (frame != null) render(); return }
         val f = frame ?: run { toast = "No picture yet. Connect a camera or turn on Demo Mode, then press B to set a baseline."; return }
-        baselineC = calibratedCelsius(f); baselineProfileId = f.profile.id; baselineHalfC = 0f; baselineActive = true
+        baselineC = FloatArray(f.raw.size).also { calibratedCelsius(f, it) } // the one allocation, per capture (not per frame)
+        baselineProfileId = f.profile.id; baselineHalfC = 0f; baselineActive = true
         toast = "ΔT baseline set. Colors now show change since now (warmer = hot end). Press B again to clear."
         render()
     }
@@ -913,8 +921,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val deltaView = base != null && baselineProfileId == f.profile.id && base.size == n
         if (base != null && !deltaView) clearBaseline() // sensor geometry changed under it
         if (deltaView && base != null) {
-            if (baselineDiff.size != n) baselineDiff = FloatArray(n)
-            val peak = com.openir.core.BaselineDelta.diff(calibratedCelsius(f), base, baselineDiff)
+            if (nowC.size != n) { nowC = FloatArray(n); baselineDiff = FloatArray(n) }
+            calibratedCelsius(f, nowC)
+            val peak = com.openir.core.BaselineDelta.diff(nowC, base, baselineDiff)
             baselineHalfC = com.openir.core.BaselineDelta.nextHalf(baselineHalfC, peak)
             com.openir.core.BaselineDelta.colorize(baselineDiff, baselineHalfC, settings.palette.table(settings.invertPalette), argb)
         }
