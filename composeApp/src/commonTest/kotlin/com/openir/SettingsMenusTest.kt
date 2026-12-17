@@ -75,7 +75,9 @@ class SettingsMenusTest {
     @Test fun storageIsFoundBySearchAndAllFilesOnlyWhereItExists() {
         val android = SettingsAvailability(hasAllFilesAccess = true); val desktop = SettingsAvailability()
         fun ids(q: String, a: SettingsAvailability) = SettingsSearch.search(q, a).map { it.entry.id }
-        for (q in listOf("file access", "storage", "save folder", "sd card", "microsd", "where are my files")) assertTrue("storage" in ids(q, desktop) || "save_folder" in ids(q, desktop), q)
+        for (q in listOf("file access", "storage", "where are my files")) assertTrue("storage" in ids(q, desktop), q)
+        // Device terms land on the specific control (on the same page) and rank it first.
+        for (q in listOf("save folder", "sd card", "microsd", "usb drive")) assertEquals("save_folder", ids(q, desktop).first(), q)
         assertTrue("all_files" in ids("all files access", android))
         assertTrue("all_files" !in ids("all files access", desktop))
     }
