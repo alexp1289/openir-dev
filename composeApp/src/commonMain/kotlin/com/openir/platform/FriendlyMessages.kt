@@ -8,10 +8,10 @@ object FriendlyMessages {
     /** A save (photo, data file, log) failed; [detail] is the platform's own reason, if any. */
     fun saveFailed(detail: String?) =
         "Couldn't save the file" + (detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
-            ". Check that the save folder still exists and has free space, and that an SD card or USB drive is still connected. You can pick another folder in Settings → Capture & Media."
+            ". Check that the save folder still exists and has free space, and that an SD card or USB drive is still connected. You can pick another folder in Settings → File Access and Storage."
 
     const val SAVE_FOLDER_UNAVAILABLE =
-        "Couldn't create the file in your save folder. Check that the folder still exists, that OpenIR still has access to it, and that an SD card or USB drive is connected. You can choose another folder in Settings → Capture & Media."
+        "Couldn't create the file in your save folder. Check that the folder still exists, that OpenIR still has access to it, and that an SD card or USB drive is connected. You can choose another folder in Settings → File Access and Storage."
 
     const val NO_PICTURE_YET = "Waiting for the first picture from the camera. Try again in a moment."
     const val ORIENTATION_BUSY = "The picture is still turning. Try again in a second."

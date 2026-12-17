@@ -131,6 +131,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
                 UnknownUsbNotice(state)
 
                 NavCard("Controls & Help Guide", helpGuideSummary()) { state.screen = Screen.SETTINGS_HELP }
+                NavCard("File Access and Storage", storageSummary(state.services.allFilesAccess?.let { state.allFilesGranted }, storage.describe(s.photoFolder, FileKind.DATA))) { state.screen = Screen.SETTINGS_STORAGE }
 
                 val demoOn by state.camera.demoMode.collectAsState()
                 NavCard("Demo Mode", demoSummary(demoOn)) { state.screen = Screen.SETTINGS_DEMO }

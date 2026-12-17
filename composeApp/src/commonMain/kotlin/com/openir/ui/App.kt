@@ -98,7 +98,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     LaunchedEffect(state.screen) { if (state.screen == Screen.LIVE) state.settingsSearch.reset() }
     // Safety net: a jump to a row that is not on screen (hidden by a toggle) must not leave a stale highlight behind.
     LaunchedEffect(state.settingsSearch.anchor) { if (state.settingsSearch.anchor != null) { delay(3000); state.settingsSearch.anchor = null } }
-    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.ONBOARDING || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_CAPTURE) { state.refreshPermissions(); delay(800) } }
+    LaunchedEffect(askAllFiles, state.screen) { while (askAllFiles || state.screen == Screen.ONBOARDING || state.screen == Screen.SETTINGS || state.screen == Screen.SETTINGS_STORAGE) { state.refreshPermissions(); delay(800) } }
 
     DisposableEffect(state) {
         state.start()
@@ -210,7 +210,8 @@ private fun OpenIrScreen(state: OpenIrState) {
         Screen.SETTINGS -> SettingsDialog(state, hud, { state.screen = Screen.LIVE })
         Screen.SETTINGS_DISPLAY -> DisplaySettingsScreen(state, hud)
         Screen.SETTINGS_HUD -> HudSettingsScreen(state, hud)
-        Screen.SETTINGS_CAPTURE -> CaptureSettingsScreen(state, hud) { pickFolder() }
+        Screen.SETTINGS_CAPTURE -> CaptureSettingsScreen(state, hud)
+        Screen.SETTINGS_STORAGE -> StorageSettingsScreen(state, hud) { pickFolder() }
         Screen.SETTINGS_DEMO -> DemoSettingsScreen(state, hud)
         Screen.SETTINGS_HELP -> HelpGuideScreen(state, hud)
         Screen.SETTINGS_REFLECTED -> ReflectedSettingsScreen(state, hud)

@@ -9,7 +9,11 @@ import com.openir.ui.demoSummary
 import com.openir.ui.hudSummary
 import com.openir.ui.profileSummary
 import com.openir.ui.reflectedSummary
+import com.openir.ui.SettingsAvailability
+import com.openir.ui.SettingsCatalog
+import com.openir.ui.SettingsSearch
 import com.openir.ui.settingsSubmenus
+import com.openir.ui.storageSummary
 import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,5 +55,30 @@ class SettingsMenusTest {
         assertEquals(SuperResMode.OFF, s.superResMode)
         assertEquals(false, s.setSuperRes(SuperResMode.GPU, supportsGpu = false))
         assertEquals(SuperResMode.OFF, s.superResMode)
+    }
+
+    @Test fun fileAccessAndStorageIsItsOwnSubmenuUnderSettings() {
+        assertEquals(Screen.SETTINGS, Screen.SETTINGS_STORAGE.parent)
+        assertEquals(Screen.SETTINGS_STORAGE, SettingsCatalog.STORAGE.screen)
+        // Save folder and All Files Access moved out of Capture & Media.
+        assertEquals(Screen.SETTINGS_STORAGE, SettingsCatalog.SAVE_FOLDER.screen)
+        assertEquals(Screen.SETTINGS_STORAGE, SettingsCatalog.ALL_FILES.screen)
+        assertTrue(SettingsCatalog.all.none { it.screen == Screen.SETTINGS_CAPTURE && (it.id == "save_folder" || it.id == "all_files") })
+    }
+
+    @Test fun storageSummaryStatesPermissionAndPath() {
+        assertEquals("All Files Access: Granted · /OpenIR", storageSummary(true, "/OpenIR"))
+        assertEquals("All Files Access: Not granted · Downloads/OpenIR", storageSummary(false, "Downloads/OpenIR"))
+        assertEquals("/home/me/OpenIR", storageSummary(null, "/home/me/OpenIR")) // desktop: no permission to report
+    }
+
+    @Test fun storageIsFoundBySearchAndAllFilesOnlyWhereItExists() {
+        val android = SettingsAvailability(hasAllFilesAccess = true); val desktop = SettingsAvailability()
+        fun ids(q: String, a: SettingsAvailability) = SettingsSearch.search(q, a).map { it.entry.id }
+        for (q in listOf("file access", "storage", "where are my files")) assertTrue("storage" in ids(q, desktop), q)
+        // Device terms land on the specific control (on the same page) and rank it first.
+        for (q in listOf("save folder", "sd card", "microsd", "usb drive")) assertEquals("save_folder", ids(q, desktop).first(), q)
+        assertTrue("all_files" in ids("all files access", android))
+        assertTrue("all_files" !in ids("all files access", desktop))
     }
 }

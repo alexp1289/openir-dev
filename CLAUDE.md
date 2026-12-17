@@ -166,6 +166,9 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 - **Spot-to-Spot Delta (`ΔT`) & Temperature Alarms:** Display live `ΔT` differences between pinned spots (`S1 - S2`) and support configurable audible/visual High & Low temperature threshold alarms.
 - **3D Thermal Heightmap View & Desktop Hotkeys:** Include an interactive 3D surface elevation view toggle and single-key bench hotkeys on desktop (`Space` Snap, `R` Record, `N` NUC Shutter, `L` Span Lock, `B` ΔT Baseline, `P` Next Palette, `H` Toggle HUD).
 
+## Settings: File Access and Storage
+- Save-folder management and the Android *All Files Access* status live in their own Settings submenu, **File Access and Storage** (`Screen.SETTINGS_STORAGE`, `StorageSettingsScreen`), right below *Controls & Help Guide*; never at the bottom of *Capture & Media*. It always shows the active save path, **All Files Access: Granted / Not granted** (with a prominent **Grant All Files Access** button when not granted; Android only) and **Change Save Folder** / *Use default*. The root card summary comes from `storageSummary(...)`; search entries `STORAGE`, `SAVE_FOLDER`, `ALL_FILES` point at this page.
+
 ## Settings: Connected Camera Card
 - The very top of Settings is a prominent **Connected Camera** card driven by `CameraManager.cameraDetails`: camera name, connection state and a quick summary, or **No Camera Connected** when unplugged. Tapping it opens a details dialog showing every `ConnectedCameraDetails` field. Keep it at the top and keep it model-agnostic.
 
