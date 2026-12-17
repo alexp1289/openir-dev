@@ -84,6 +84,7 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
     val scope = rememberCoroutineScope()
     DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
     var files by remember { mutableStateOf<List<StoredFile>?>(null) }
+    var enabled by remember { mutableStateOf(false) }
     LaunchedEffect(state.filesVersion) { files = state.services.storage.listRadiometric(state.settings.photoFolder) }
     fun dismiss() { state.playbackPicker = false }
     AlertDialog(
@@ -94,7 +95,19 @@ fun PlaybackFilesDialog(state: OpenIrState, hud: HudController) {
             val list = files
             when {
                 list == null -> Text("Looking for .oir / .oirs files…", fontSize = 13.sp)
-                list.isEmpty() -> Text("No .oir or .oirs files in the save folder yet. Turn on “Also save raw 16-bit sidecar” for photos or “Also save synchronized radiometric stream” for videos in Capture & Media.", fontSize = 13.sp)
+                list.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val s = state.settings
+                    val saving = enabled || (s.saveRawSidecar && s.recordRadiometric)
+                    Text(
+                        if (saving) "No .oir or .oirs files in the save folder yet. Saving for playback is on: take a photo or record a video, then open it here."
+                        else "No .oir or .oirs files in the save folder yet. They are only saved when saving for playback is turned on.",
+                        fontSize = 13.sp,
+                    )
+                    if (!saving) TextButton({ s.saveRawSidecar = true; s.recordRadiometric = true; enabled = true; state.toast = "Saving for playback is on. New photos and videos will be playable." }, shape = RoundedCornerShape(2.dp)) {
+                        Text("Turn on saving for playback")
+                    }
+                    if (!saving) Text("Turns on “Also save raw 16-bit sidecar” and “Also save synchronized radiometric stream” (Settings → Capture & Media). Only new captures are affected.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(list, key = { it.id }) { f ->
                         Column(Modifier.fillMaxWidth().clickable { dismiss(); scope.launch { state.openPlayback(f) } }.padding(vertical = 8.dp)) {
