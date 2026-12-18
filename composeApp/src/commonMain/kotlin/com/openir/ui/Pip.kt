@@ -117,7 +117,6 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
                     cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (s.pipEnabled) cam.start() }) }
                 }
             }
-            Text("The window has a fixed size that fits your screen, sits in the lower-left corner, and stays clear of the controls.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }
         }
     }
