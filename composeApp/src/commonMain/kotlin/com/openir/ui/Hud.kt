@@ -163,7 +163,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     PaletteMenu(state, hud)
                     HudButton("Invert", selected = s.invertPalette) { s.invertPalette = !s.invertPalette; state.render() }
                     // Quick on/off for the Picture-in-Picture window; it only appears once PiP is turned on in Settings → HUD & Overlays.
-                    if (s.pipEnabled && state.visible.available) HudButton("PiP", selected = state.visible.active) { if (state.visible.active) state.visible.stop() else state.visible.start() }
+                    if (s.pipEnabled && state.visible.available) HudButton("PiP", selected = s.pipShown) { s.pipShown = !s.pipShown }
                 }
             }
         }

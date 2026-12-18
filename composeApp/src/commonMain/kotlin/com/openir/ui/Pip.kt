@@ -48,6 +48,7 @@ class VisibleCameraController(private val state: OpenIrState) {
     var message by mutableStateOf<String?>(null); private set
     private var stopper: (() -> Unit)? = null
     private var generation = 0
+    private var starting = false
 
     val available get() = state.services.visibleCamera != null
 
@@ -56,20 +57,32 @@ class VisibleCameraController(private val state: OpenIrState) {
         state.scope.launch { cameras = runCatching { svc.listCameras() }.getOrDefault(emptyList()); if (cameras.isEmpty()) message = "No camera found" }
     }
 
+    /**
+     * Brings the stream in line with what the user wants: running only while Picture-in-Picture is enabled in Settings, shown on the HUD, and the app is in front.
+     * Called on every relevant change, so it is cheap and idempotent. Going to the background releases the camera; coming back reopens it.
+     */
+    fun sync(foreground: Boolean) {
+        val s = state.settings
+        val wanted = available && foreground && s.pipEnabled && s.pipShown
+        if (wanted) { if (!active && !starting) start() } else if (active || starting) stop()
+    }
+
     fun start() {
         val svc = state.services.visibleCamera ?: return
         val gen = ++generation
+        starting = true
         state.scope.launch {
             stopStream()
             message = null
             val s = state.settings
             val st = runCatching { svc.open(s.pipCamera) { w, h, argb -> if (gen == generation) publish(w, h, argb) } }.getOrNull()
-            if (st == null) { message = "Camera unavailable or permission denied"; s.pipEnabled = false }
+            if (gen == generation) starting = false
+            if (st == null) { if (gen == generation) { message = "Camera unavailable or permission denied. Check that OpenIR may use the camera, then turn Picture-in-Picture on again."; s.pipEnabled = false } }
             else if (gen != generation) st() else { stopper = st; active = true }
         }
     }
 
-    fun stop() { generation++; stopStream() }
+    fun stop() { generation++; starting = false; stopStream() }
 
     private fun stopStream() { stopper?.invoke(); stopper = null; active = false; image = null }
 
@@ -98,14 +111,14 @@ fun PipSettings(state: OpenIrState) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Show the rear camera", Modifier.weight(1f), fontSize = 15.sp)
-            Switch(s.pipEnabled, { s.pipEnabled = it; if (it) cam.start() else cam.stop() })
+            Switch(s.pipEnabled, { s.pipEnabled = it; if (it) s.pipShown = true })
         }
         cam.message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
         Box2 {
             OutlinedButton({ cam.refresh(); menu = true }, shape = RoundedCornerShape(2.dp)) { Text(cam.cameras.getOrNull(s.pipCamera) ?: "Camera 1") }
             DropdownMenu(menu, { menu = false }) {
                 if (cam.cameras.isEmpty()) DropdownMenuItem({ Text("No camera found") }, { menu = false })
-                cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (s.pipEnabled) cam.start() }) }
+                cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (cam.active) cam.start() }) }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }

@@ -263,6 +263,8 @@ class AppSettings(private val store: Settings = Settings()) {
 
     // Visible-light camera Picture-in-Picture (the only optical camera mode).
     var pipEnabled by boolPref("pip.enabled", false)
+    /** HUD quick toggle: whether the Picture-in-Picture window is showing (only matters while [pipEnabled]). Remembered across restarts. */
+    var pipShown by boolPref("pip.shown", true)
     var pipCamera by intPref("pip.camera", 0)
     var pipMirror by boolPref("pip.mirror", false)
 

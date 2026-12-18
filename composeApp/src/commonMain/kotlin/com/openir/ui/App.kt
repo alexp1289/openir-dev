@@ -106,6 +106,13 @@ private fun OpenIrScreen(state: OpenIrState) {
         onDispose { state.exitPlayback(); state.stop() }
     }
     // Backgrounding the app finalises an open CSV log so the file is complete if the OS later kills the process.
+    // Picture-in-Picture follows the settings, the HUD toggle, and the app being in front: it reopens at launch and after returning from another app.
+    run {
+        val fg by state.services.appInForeground.collectAsState()
+        LaunchedEffect(state, fg) {
+            androidx.compose.runtime.snapshotFlow { s.pipEnabled && s.pipShown }.collect { state.visible.sync(fg) }
+        }
+    }
     LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
     // Frame pump: picks up each *new* genuine frame (at most once) from the lock-free triple buffer.
     LaunchedEffect(state) {
