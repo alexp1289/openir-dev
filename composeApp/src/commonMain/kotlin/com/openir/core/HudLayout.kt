@@ -6,8 +6,8 @@ import kotlin.math.min
 /** Pure (dp) layout rules for the edge HUD, kept free of Compose so they can be unit-tested for clipping. */
 object HudLayout {
     /**
-     * Splits the bottom-bar items into rows of at most [perRow] slots. An item for which [startsPair] is true is joined with the
-     * next one (two slots wide in total), and a joined pair is never split across two rows.
+     * Splits the bottom-bar items into rows of at most [perRow] slots. An item for which [startsPair] is true stays with the
+     * next one (two slots in total), and such a pair is never split across two rows.
      */
     fun <T> chunkKeepingPairs(items: List<T>, perRow: Int, startsPair: (T) -> Boolean): List<List<T>> {
         val rows = mutableListOf<List<T>>()
