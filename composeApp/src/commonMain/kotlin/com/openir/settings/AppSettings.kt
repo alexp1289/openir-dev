@@ -264,13 +264,10 @@ class AppSettings(private val store: Settings = Settings()) {
     // Visible-light camera Picture-in-Picture (the only optical camera mode).
     var pipEnabled by boolPref("pip.enabled", false)
     var pipCamera by intPref("pip.camera", 0)
-    var pipOffsetX by doublePref("pip.offsetX", 0.0)   // fraction of the thermal image width
-    var pipOffsetY by doublePref("pip.offsetY", 0.0)   // fraction of the thermal image height
-    var pipScale by doublePref("pip.scale", 1.0)
     var pipMirror by boolPref("pip.mirror", false)
 
-    /** Overlay mode (blend / edge outline) and the manual window size were removed; forget their saved values, including any in an imported profile. */
-    private fun dropRetiredPipKeys() { listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize").forEach { store.remove(it) } }
+    /** Overlay mode (blend / edge outline), the manual window size, and the alignment offsets and scale were removed; forget their saved values, including any in an imported profile. */
+    private fun dropRetiredPipKeys() { listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize", "pip.offsetX", "pip.offsetY", "pip.scale").forEach { store.remove(it) } }
     init { dropRetiredPipKeys() }
 
     // Per camera + gain user calibration: T_cal = slope * T_factory + offset (identity by default).

@@ -14,7 +14,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,9 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -81,27 +78,14 @@ class VisibleCameraController(private val state: OpenIrState) {
     }
 }
 
-/** Draws the visible-light image in the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]), with the user's alignment offsets. */
-fun DrawScope.drawVisible(img: ImageBitmap, s: com.openir.settings.AppSettings, target: Rect) {
-    val aspect = img.height.toFloat() / img.width
-    val iw = target.width * s.pipScale.toFloat()
-    val ih = iw * aspect
-    val cx = target.center.x + s.pipOffsetX.toFloat() * target.width
-    val cy = target.center.y + s.pipOffsetY.toFloat() * target.height
+/** Draws the visible-light image filling the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]); the box already has the image's aspect ratio. */
+fun DrawScope.drawVisible(img: ImageBitmap, mirror: Boolean, target: Rect) {
     clipRect(target.left, target.top, target.right, target.bottom) {
-        scale(if (s.pipMirror) -1f else 1f, 1f, pivot = Offset(cx, cy)) {
-            drawImage(img, dstOffset = IntOffset((cx - iw / 2).toInt(), (cy - ih / 2).toInt()), dstSize = IntSize(iw.toInt().coerceAtLeast(1), ih.toInt().coerceAtLeast(1)))
+        scale(if (mirror) -1f else 1f, 1f, pivot = target.center) {
+            drawImage(img, dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt().coerceAtLeast(1), target.height.toInt().coerceAtLeast(1)))
         }
     }
     drawRect(Color.White.copy(alpha = 0.8f), target.topLeft, target.size, style = Stroke(1.5f * density))
-}
-
-@Composable
-private fun LabeledSlider(label: String, value: Double, range: ClosedFloatingPointRange<Float>, format: (Double) -> String, onChange: (Double) -> Unit) {
-    Column {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text(label, fontSize = 13.sp); Text(format(value), fontSize = 13.sp) }
-        Slider(value.toFloat().coerceIn(range), { onChange(it.toDouble()) }, valueRange = range)
-    }
 }
 
 /** Floating panel for the Picture-in-Picture camera. Keeps the live view visible while adjusting. */
@@ -133,17 +117,12 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
                     cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (s.pipEnabled) cam.start() }) }
                 }
             }
-            Text("The window fills the free space in the lower-left corner and stays clear of the controls.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LabeledSlider("Offset X", s.pipOffsetX, -0.5f..0.5f, { fmt2(it) }) { s.pipOffsetX = it }
-            LabeledSlider("Offset Y", s.pipOffsetY, -0.5f..0.5f, { fmt2(it) }) { s.pipOffsetY = it }
-            LabeledSlider("Scale", s.pipScale, 0.5f..2.5f, { fmt2(it) + "×" }) { s.pipScale = it }
+            Text("The window has a fixed size that fits your screen, sits in the lower-left corner, and stays clear of the controls.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }
-            TextButton({ s.pipOffsetX = 0.0; s.pipOffsetY = 0.0; s.pipScale = 1.0 }, shape = RoundedCornerShape(2.dp)) { Text("Reset Alignment") }
         }
     }
 }
 
-private fun fmt2(v: Double) = com.openir.core.formatFixed(v, 2)
 
 @Composable
 private fun Box2(content: @Composable () -> Unit) = androidx.compose.foundation.layout.Box { content() }

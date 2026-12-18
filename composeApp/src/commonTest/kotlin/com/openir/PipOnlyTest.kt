@@ -11,7 +11,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PipOnlyTest {
-    private val retired = listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize")
+    private val retired = listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize", "pip.offsetX", "pip.offsetY", "pip.scale")
 
     @Test fun retiredOverlayKeysAreForgottenOnStartup() {
         val store = MapSettings()
@@ -25,9 +25,9 @@ class PipOnlyTest {
     @Test fun importingAnOldProfileDropsTheRetiredKeys() {
         val store = MapSettings()
         val s = AppSettings(store)
-        val old = """{"pip.mode":"OVERLAY","pip.alpha":"0.5","pip.offsetX":"0.2"}"""
+        val old = """{"pip.mode":"OVERLAY","pip.alpha":"0.5","pip.scale":"2.0","pip.mirror":"true"}"""
         s.importJson(old)
-        assertEquals(0.2, s.pipOffsetX, "current keys are still imported")
+        assertTrue(s.pipMirror, "current keys are still imported")
         retired.forEach { assertFalse(store.hasKey(it), "$it should be removed") }
     }
 
