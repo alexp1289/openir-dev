@@ -92,8 +92,8 @@ private fun OpenIrScreen(state: OpenIrState) {
 
     PlatformLiveEffects(s.brightnessBoost, overlayOpen = state.screen != Screen.LIVE)
     // System Back (Android) returns from any sub-screen to the live thermal view instead of exiting the app.
-    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.pipPanelOpen || state.playback != null) {
-        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.ONBOARDING) state.onboardingBack() else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else if (state.pipPanelOpen) state.pipPanelOpen = false else state.exitPlayback()
+    PlatformBackHandler(enabled = state.screen != Screen.LIVE || askAllFiles || state.playback != null) {
+        if (askAllFiles) { askAllFiles = false; s.allFilesPrompted = true } else if (state.screen == Screen.ONBOARDING) state.onboardingBack() else if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) { /* first Back clears the query */ } else if (state.screen != Screen.LIVE) { s.flush(); state.screen = state.screen.parent } else state.exitPlayback()
     }
     // Leaving Settings entirely forgets the query; sub-pages keep it so Back returns to the same results.
     LaunchedEffect(state.screen) { if (state.screen == Screen.LIVE) state.settingsSearch.reset() }
@@ -176,7 +176,7 @@ private fun OpenIrScreen(state: OpenIrState) {
                     Key.N -> { state.triggerShutter(); true } // no-op while a file is open
                     Key.L -> { state.toggleSpanLock(); true }
                     Key.B -> { state.toggleBaseline(); true }
-                    Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.pipPanelOpen) { state.pipPanelOpen = false; true } else if (state.playback != null) { state.exitPlayback(); true } else false
+                    Key.Escape -> if (state.screen == Screen.SETTINGS && state.settingsSearch.consumeBack()) true else if (state.screen != Screen.LIVE) { state.screen = state.screen.parent; true } else if (state.playback != null) { state.exitPlayback(); true } else false
                     Key.Three -> { state.view3d = !state.view3d; true }
                     else -> false
                 }
@@ -198,9 +198,8 @@ private fun OpenIrScreen(state: OpenIrState) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show Controls") { s.cleanView = false } }
         }
         FlashOverlay(state.flashCount)
-        if (!multiWindow && state.pipPanelOpen && state.screen == Screen.LIVE) PipPanel(state, hud, Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 120.dp, start = 8.dp, end = 8.dp))
         if (!multiWindow && state.screen == Screen.LIVE && (state.alarmHigh || state.alarmLow)) AlarmBadge(state, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 8.dp))
-        if (!multiWindow && state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = if (state.pipPanelOpen) 470.dp else 130.dp), state.settings.environment.isDefault)
+        if (!multiWindow && state.customCorrectionActive) CorrectionBadge(Modifier.align(Alignment.BottomStart).windowInsetsPadding(WindowInsets.safeDrawing).padding(start = 12.dp, bottom = 130.dp), state.settings.environment.isDefault)
         val nuc by state.camera.nucPhase.collectAsState()
         if (!multiWindow && state.screen == Screen.LIVE && nuc != NucPhase.IDLE) NucBadge(nuc, Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp, end = 12.dp))
         if (state.recording != null) RecordingBadge(state.recordElapsedMs, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(top = 10.dp))

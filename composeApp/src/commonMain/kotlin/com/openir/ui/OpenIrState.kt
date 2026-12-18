@@ -225,7 +225,6 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Incremented on every still capture; drives the brief shutter-flash feedback. */
     var flashCount by mutableStateOf(0)
     /** Panel for the Picture-in-Picture camera (floats over the live view). */
-    var pipPanelOpen by mutableStateOf(false)
     val visible = VisibleCameraController(this)
 
     /** Full-screen sub-pages; system Back (Android) / Escape (desktop) always returns to [Screen.LIVE]. */
