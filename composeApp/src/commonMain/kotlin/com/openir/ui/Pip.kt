@@ -77,7 +77,7 @@ class VisibleCameraController(private val state: OpenIrState) {
      */
     fun sync(foreground: Boolean) {
         val s = state.settings
-        val wanted = available && foreground && s.pipEnabled && s.pipShown && (!surfaceMode || hostAttached)
+        val wanted = available && foreground && s.pipEnabled && (!surfaceMode || hostAttached)
         if (wanted) { if (!active && !starting) start() } else if (active || starting) stop()
     }
 
@@ -94,7 +94,7 @@ class VisibleCameraController(private val state: OpenIrState) {
                 else svc.open(s.pipCamera) { w, h, argb -> if (gen == generation) publish(w, h, argb) }
             }.getOrNull()
             if (gen == generation) starting = false
-            if (st == null) { if (gen == generation) { message = "Camera unavailable or permission denied. Check that OpenIR may use the camera, then turn Picture-in-Picture on again."; s.pipEnabled = false } }
+            if (st == null) { if (gen == generation) { message = "Camera unavailable or permission denied. Check that OpenIR may use the camera, then turn Picture-in-Picture on again."; state.toast = message; s.pipEnabled = false } }
             else if (gen != generation) st() else { stopper = st; active = true }
         }
     }
@@ -131,7 +131,7 @@ fun PipSettings(state: OpenIrState) {
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Show the rear camera", Modifier.weight(1f), fontSize = 15.sp)
-            Switch(s.pipEnabled, { s.pipEnabled = it; if (it) s.pipShown = true })
+            Switch(s.pipEnabled, { s.pipEnabled = it })
         }
         cam.message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
         Box2 {
@@ -162,7 +162,7 @@ fun PipSurfaceOverlay(state: OpenIrState, hud: HudController, modifier: Modifier
     val svc = state.services.visibleCamera ?: return
     val cam = state.visible
     val s = state.settings
-    if (!cam.surfaceMode || !s.pipEnabled || !s.pipShown) return
+    if (!cam.surfaceMode || !s.pipEnabled) return
     DisposableEffect(Unit) { cam.hostAttached = true; onDispose { cam.hostAttached = false } }
     val multiWindow by state.services.multiWindow.collectAsState()
     val clearanceDp by androidx.compose.animation.core.animateFloatAsState(hud.pipClearanceDp, androidx.compose.animation.core.tween(200))

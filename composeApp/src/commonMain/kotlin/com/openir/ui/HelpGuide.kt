@@ -62,7 +62,7 @@ private val topics = listOf(
     ),
     HelpTopic(
         "3D View & Picture-in-Picture Camera",
-        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Picture-in-Picture Camera (Settings → HUD & Overlays → Picture-in-Picture camera) shows your phone's rear camera or a webcam in a small window in the lower-left corner. Once it's on, a PiP button next to Invert at the top of the screen hides and shows the window without opening Settings. The window grows to fit your screen and stays clear of the controls, so you can easily recognize objects in the dark or up close.",
+        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Picture-in-Picture Camera (Settings → HUD & Overlays → Picture-in-Picture camera) shows your phone's rear camera or a webcam in a small window in the lower-left corner. The PiP button next to Invert at the top of the screen turns it on and off without opening Settings, and it always matches the Settings switch. The window grows to fit your screen and stays clear of the controls, so you can easily recognize objects in the dark or up close.",
         "Use 3D View to spot the single hottest point at a glance. Use Picture-in-Picture Camera when you can't tell what you're looking at in the thermal picture.",
     ),
     HelpTopic(

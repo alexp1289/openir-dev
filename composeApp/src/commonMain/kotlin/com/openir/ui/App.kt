@@ -110,7 +110,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     run {
         val fg by state.services.appInForeground.collectAsState()
         LaunchedEffect(state, fg) {
-            androidx.compose.runtime.snapshotFlow { Triple(s.pipEnabled && s.pipShown, state.visible.hostAttached, state.visible.surfaceMode) }.collect { state.visible.sync(fg) }
+            androidx.compose.runtime.snapshotFlow { Triple(s.pipEnabled, state.visible.hostAttached, state.visible.surfaceMode) }.collect { state.visible.sync(fg) }
         }
     }
     LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
