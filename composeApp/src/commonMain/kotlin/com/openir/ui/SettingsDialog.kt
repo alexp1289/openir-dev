@@ -73,6 +73,9 @@ internal fun SwitchRow(entry: SettingEntry, checked: Boolean, onChange: (Boolean
     Column(Modifier.settingAnchor(entry.id)) {
         SwitchRow(entry.title, checked, onChange)
         if (entry.summary.isNotEmpty()) Text(entry.summary, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp))
+        // A search result for a row that only exists while this toggle is on lands here; say why, until the toggle is on.
+        val note = LocalSettingsSearch.current?.note
+        if (!checked && note != null && note.first == entry.id) Text(note.second, Modifier.padding(bottom = 6.dp), fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -122,7 +125,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
             Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 SettingsSearchBar(search)
                 if (search.query.isNotBlank()) {
-                    SettingsSearchResults(state, search, availability)
+                    SettingsSearchResults(state, search, availability, enabledParents = buildSet { if (s.showHistogram) add(SettingsCatalog.HISTOGRAM.id) })
                     return@Column
                 }
                 ConnectedCameraCard(state)
