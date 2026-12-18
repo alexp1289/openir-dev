@@ -155,7 +155,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val roiCache = com.openir.core.RoiStatsCache()
     /** Everything (besides the raw matrix) that changes raw -> Celsius; equal keys mean cached ROI stats are still valid. */
     fun radiometryKey(): Any? { val f = frame ?: return null; return listOf(settings.calibration(f.profile.id, f.gain), settings.environment, f.gain, f.profile.id) }
-    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted, no Settings entry). */
+    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted); the HUD Tool chip and Settings → HUD & Overlays → Measuring tool both write it. */
     var measureTool by mutableStateOf(com.openir.core.MeasureTool.SPOT)
     /** The line probe in normalised displayed-frame space; camera-bound like [spots] and carried through orientation changes. */
     var line by mutableStateOf<com.openir.core.LineProbe?>(null)
@@ -855,6 +855,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (frame != null) render()
     }
 
+    /** The one place Lock Span is set from a switch (Settings): same effect as the HUD button, only when the state actually changes. */
+    fun setSpanLockActive(on: Boolean) { if (on != spanLockActive) toggleSpanLock() }
+
     /** Returns to auto-ranging (no-op when already auto). */
     fun toggleSpanLockOff() { if (spanLockActive) toggleSpanLock() }
 
@@ -996,7 +999,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     fun triggerShutter() { if (playback != null) return; scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
-    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }
+    /** The one place Spots turns on or off (HUD button and Settings switch): turning it off also clears every placed spot, box, and line. */
+    fun setSpotsEnabled(on: Boolean) { settings.showSpots = on; if (!on) clearAllMeasurements() }
+    fun toggleSpots() = setSpotsEnabled(!settings.showSpots)
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         settings.palette = com.openir.core.PaletteCycle.next(settings.palette, settings.paletteFavorites); render()
