@@ -259,7 +259,7 @@ fun StorageSettingsScreen(state: OpenIrState, hud: HudController, onPickFolder: 
                 if (s.photoFolder != null) androidx.compose.material3.TextButton({ s.photoFolder = null; state.toast = "Save folder: " + state.services.storage.describe(null, FileKind.DATA) }, shape = RoundedCornerShape(2.dp)) { Text("Use default") }
             }
         }
-        Hint("OpenIR creates Photos/, Videos/, CSV/, and diagnostics/ folders inside this one. Pick any internal folder, microSD card, USB drive, or network share—you can create a new folder right in the picker.")
+        Hint("OpenIR creates Photos/, Videos/, CSV/, and Diagnostics/ folders inside this one. Pick any internal folder, microSD card, USB drive, or network share—you can create a new folder right in the picker.")
         Hint(com.openir.platform.FriendlyMessages.SLOW_STORAGE_WARNING)
 
         Section(SettingsSections.STORAGE_ACCESS)

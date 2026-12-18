@@ -110,7 +110,7 @@ internal fun SubPage(
 internal fun openSaveFolder(state: OpenIrState, kind: FileKind) {
     val s = state.settings
     val storage = state.services.storage
-    // diagnostics/ first, then the parent save folder, then a toast with the full path.
+    // Diagnostics/ first, then the parent save folder, then a toast with the full path.
     if (!storage.openFolder(s.photoFolder, kind) && !storage.openFolder(s.photoFolder, FileKind.PHOTO))
         state.toast = "No file manager found. Your files are in " + saveFolderPath(state, kind) + "."
 }

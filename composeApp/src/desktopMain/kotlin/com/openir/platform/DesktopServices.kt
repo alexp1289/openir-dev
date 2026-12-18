@@ -31,9 +31,10 @@ object DesktopServices {
 
 class DesktopStorage : StorageService {
     private fun root(location: String?) = if (location.isNullOrBlank()) File(File(System.getProperty("user.home")), "Pictures/$OPENIR_ROOT_DIR") else File(location)
-    /** `<root>/Photos`, `<root>/Videos` or `<root>/diagnostics/...`, the same layout on every platform. */
+    /** `<root>/Photos`, `<root>/Videos` or `<root>/Diagnostics/...`, the same layout on every platform. */
     private fun dir(location: String?, kind: FileKind): File {
         val rel = openIrRelativeDir(kind)
+        if (kind.diagnosticsPath != null) FolderCaseMigration.migrateRoot(root(location))
         return if (rel.isEmpty()) root(location) else File(root(location), rel)
     }
 
@@ -136,7 +137,7 @@ class DesktopStorage : StorageService {
         if (kind == FileKind.DATA) listOf(FileKind.PHOTO, FileKind.VIDEO, FileKind.CSV).forEach { dir(location, it).mkdirs() } // opening the root shows the whole layout
         val d = dir(location, kind).also { it.mkdirs() }
         if (open(d)) return true
-        // diagnostics/ could not be opened: fall back to the parent save folder.
+        // Diagnostics/ could not be opened: fall back to the parent save folder.
         return kind.diagnosticsPath != null && open(dir(location, FileKind.PHOTO).also { it.mkdirs() })
     }
 }

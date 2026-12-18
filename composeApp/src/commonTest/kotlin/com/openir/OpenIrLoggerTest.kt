@@ -121,7 +121,7 @@ class OpenIrLoggerTest {
         OpenIrLogger.w("T", "something failed")
         val stamp = { t: Long -> DiagnosticReports.fileStamp(t) }
         assertEquals(
-            setOf("manual/openir-log-${stamp(t0)}.md", "background/openir-log-${stamp(t0 + 1000)}.md", "crashes/openir-crash-${stamp(t0 + 2000)}.md"),
+            setOf("Manual/openir-log-${stamp(t0)}.md", "Background/openir-log-${stamp(t0 + 1000)}.md", "Crashes/openir-crash-${stamp(t0 + 2000)}.md"),
             store.paths.keys,
         )
         assertEquals(3, store.clearReports())

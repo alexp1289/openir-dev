@@ -11,13 +11,15 @@ import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import com.openir.platform.DIAGNOSTICS_LOGS_PATH
+import com.openir.platform.DIAGNOSTICS_DIR
+import com.openir.platform.FolderCaseMigration
 import com.openir.platform.OPENIR_ROOT_DIR
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Log files live where exports go, inside a `diagnostics/logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
- * else `Downloads/OpenIR/diagnostics/logs` (MediaStore, no permission; the exact same hierarchy as `/OpenIR`), else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
+ * Log files live where exports go, inside a `Diagnostics/Logs` subfolder: the user-picked SAF folder, else the root `/OpenIR` folder (All Files Access),
+ * else `Downloads/OpenIR/Diagnostics/Logs` (MediaStore, no permission; the exact same hierarchy as `/OpenIR`), else an app-specific `OpenIR` folder (no permission needed). Writes try each location in that order.
  */
 class AndroidLogStore(context: Context, private val customLocation: () -> String?) : ReportStore {
     private val context = context.applicationContext
@@ -31,6 +33,8 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         fun names(sub: String): List<String>
         /** Creates the [sub] folder when missing. */
         fun ensure(sub: String)
+        /** Renames folders older versions created in lowercase (`diagnostics/logs/manual`, …) to their current names. */
+        fun migrateLegacyNames() {}
         fun append(sub: String, name: String, text: String): Boolean
         fun read(sub: String, name: String): ByteArray?
         fun delete(sub: String, name: String): Boolean
@@ -54,7 +58,7 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
     private inner class SafDir(private val tree: Uri) : Dir {
         private fun root() = DocumentFile.fromTreeUri(context, tree)?.takeIf { it.exists() && it.canWrite() }
         override fun label() = (runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull() ?: "chosen folder") + "/$DIAGNOSTICS_LOGS_PATH"
-        /** The `diagnostics/logs[/sub]` folder of the chosen tree; created when [create] and missing. */
+        /** The `Diagnostics/Logs[/sub]` folder of the chosen tree; created when [create] and missing. */
         private fun diag(sub: String, create: Boolean): DocumentFile? {
             val r = root() ?: return null
             var cur: DocumentFile = r
@@ -65,6 +69,22 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         }
         override fun names(sub: String) = diag(sub, false)?.listFiles()?.filter { it.isFile }?.mapNotNull { it.name } ?: emptyList()
         override fun ensure(sub: String) { diag(sub, true) }
+        override fun migrateLegacyNames() {
+            fun rename(parent: DocumentFile, old: String, new: String): DocumentFile? {
+                val kids = parent.listFiles().filter { it.isDirectory }
+                val child = kids.firstOrNull { it.name == old }
+                if (child == null || old == new) return kids.firstOrNull { it.name == new }
+                if (kids.any { it.name == new }) return null // both exist: leave the old one alone
+                // Two steps so a case-only rename also works on case-insensitive volumes (FAT/exFAT cards).
+                if (!child.renameTo(".openir-rename-${System.nanoTime()}")) return child
+                return if (child.renameTo(new)) child else child.also { it.renameTo(old) }
+            }
+            val r = root() ?: return
+            val d = rename(r, "diagnostics", DIAGNOSTICS_DIR) ?: return
+            rename(d, "usb", "USB")
+            val logs = rename(d, "logs", "Logs") ?: return
+            rename(logs, "manual", "Manual"); rename(logs, "background", "Background"); rename(logs, "crashes", "Crashes")
+        }
         override fun append(sub: String, name: String, text: String): Boolean {
             val r = diag(sub, true) ?: return false
             val f = r.findFile(name) ?: r.createFile(if (name.endsWith(".md")) "text/markdown" else "text/plain", name) ?: return false
@@ -79,7 +99,7 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         override fun delete(sub: String, name: String) = diag(sub, false)?.findFile(name)?.delete() == true
     }
 
-    /** `Downloads/OpenIR/diagnostics/logs[/sub]` through MediaStore.Downloads: the fallback root when All Files Access is declined. */
+    /** `Downloads/OpenIR/Diagnostics/Logs[/sub]` through MediaStore.Downloads: the fallback root when All Files Access is declined. */
     private inner class DownloadsDir : Dir {
         private val collection: Uri get() = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         override fun label() = "Downloads/OpenIR/$DIAGNOSTICS_LOGS_PATH"
@@ -120,10 +140,15 @@ class AndroidLogStore(context: Context, private val customLocation: () -> String
         add(FileDir(File(File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"), DIAGNOSTICS_LOGS_PATH)))
     }
 
-    // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
+    // ---- ReportStore: reports live in Logs/Manual, Logs/Background, and Logs/Crashes; older ones may sit in the Logs/ root ----
     override fun describeReportLocation(): String = dirs().first().label()
 
     override fun prepareFolders() {
+        dirs().forEach { d -> runCatching { d.migrateLegacyNames() } }
+        listOfNotNull(
+            if (hasAllFiles()) File(Environment.getExternalStorageDirectory(), OPENIR_ROOT_DIR) else null,
+            File(context.getExternalFilesDir(null) ?: context.filesDir, "OpenIR"),
+        ).forEach(FolderCaseMigration::migrateRoot)
         dirs().forEach { d -> ReportCategory.entries.forEach { c -> runCatching { d.ensure(c.dir) } } }
     }
 
