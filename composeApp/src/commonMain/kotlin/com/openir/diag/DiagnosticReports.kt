@@ -48,25 +48,25 @@ object LogMeta {
     private fun hex(v: Int) = (v and 0xFFFF).toString(16).uppercase().padStart(4, '0')
 }
 
-/** Which kind of report a saved file is; each kind has its own subfolder under `OpenIR/diagnostics/logs/`. */
+/** Which kind of report a saved file is; each kind has its own subfolder under `OpenIR/Diagnostics/Logs/`. */
 enum class ReportCategory(val dir: String, val label: String) {
-    MANUAL("manual", "Manual"),
-    BACKGROUND("background", "Background"),
-    CRASH("crashes", "Crash"),
+    MANUAL("Manual", "Manual"),
+    BACKGROUND("Background", "Background"),
+    CRASH("Crashes", "Crash"),
 }
 
 /**
- * A saved report. [legacy] files sit directly in the root `logs/` folder (written before the subfolders existed); their
- * [category] is inferred from the file name. New files always live in `logs/<category.dir>/`.
+ * A saved report. [legacy] files sit directly in the root `Logs/` folder (written before the subfolders existed); their
+ * [category] is inferred from the file name. New files always live in `Logs/<category.dir>/`.
  */
 data class SavedReport(val category: ReportCategory, val fileName: String, val legacy: Boolean = false) {
-    /** Folder relative to the `logs/` root; empty for legacy files. */
+    /** Folder relative to the `Logs/` root; empty for legacy files. */
     val subDir: String get() = if (legacy) "" else category.dir
 }
 
 /** Where `openir-log-*.md` and `openir-crash-*.md` reports are kept. All calls may come from any thread and must not throw. */
 interface ReportStore {
-    /** The `OpenIR/diagnostics/logs/` root; the `manual/`, `background/` and `crashes/` subfolders live inside it. */
+    /** The `OpenIR/Diagnostics/Logs/` root; the `Manual/`, `Background/`, and `Crashes/` subfolders live inside it. */
     fun describeReportLocation(): String
     /** Appends UTF-8 [text] to [fileName] in the [category] subfolder, creating the subfolder (`mkdirs`) and file when missing. */
     fun appendReport(category: ReportCategory, fileName: String, text: String): Boolean
@@ -74,7 +74,7 @@ interface ReportStore {
     fun listReports(): List<SavedReport>
     fun readReport(report: SavedReport): String?
     fun deleteReport(report: SavedReport): Boolean
-    /** Creates `manual/`, `background/` and `crashes/` (`mkdirs`) so the logs folder always holds exactly those three. Called on init and after clearing. */
+    /** Creates `Manual/`, `Background/`, and `Crashes/` (`mkdirs`) so the logs folder always holds exactly those three. Called on init and after clearing. */
     fun prepareFolders()
     /**
      * Deletes every saved report in all subfolders, plus any stray files left in the logs root by older versions

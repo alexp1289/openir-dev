@@ -1,24 +1,27 @@
 package com.openir.diag
 
 import com.openir.platform.DIAGNOSTICS_LOGS_PATH
+import com.openir.platform.FolderCaseMigration
 import java.awt.Desktop
 import java.io.File
 
-/** Desktop diagnostic reports: `diagnostics/logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
+/** Desktop diagnostic reports: `Diagnostics/Logs` inside the user's save folder when set, otherwise `~/Pictures/OpenIR`. */
 class DesktopLogStore(private val customFolder: () -> String?) : ReportStore {
-    private fun dir(): File {
+    private fun root(): File {
         val custom = customFolder()?.takeIf { it.isNotBlank() }
-        return File(if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR"), DIAGNOSTICS_LOGS_PATH)
+        return if (custom != null) File(custom) else File(System.getProperty("user.home"), "Pictures/OpenIR")
     }
+    private fun dir(): File = File(root(), DIAGNOSTICS_LOGS_PATH)
     /** `OpenIR_Log_*.txt` files written by older versions into the logs root. */
     private fun isOldTextLog(n: String) = n.startsWith("OpenIR_Log_") && n.endsWith(".txt")
 
-    // ---- ReportStore: reports live in logs/manual, logs/background and logs/crashes; older ones may sit in the logs/ root ----
+    // ---- ReportStore: reports live in Logs/Manual, Logs/Background, and Logs/Crashes; older ones may sit in the Logs/ root ----
     private fun fileOf(r: SavedReport) = File(if (r.legacy) dir() else File(dir(), r.category.dir), r.fileName)
 
     override fun describeReportLocation() = dir().path
 
     override fun prepareFolders() {
+        FolderCaseMigration.migrateRoot(root())
         runCatching { ReportCategory.entries.forEach { File(dir(), it.dir).mkdirs() } }
     }
 

@@ -18,8 +18,8 @@ class OpenIrFoldersTest {
     }
 
     @Test fun diagnosticsAlwaysNested() {
-        assertEquals("diagnostics/logs", openIrRelativeDir(FileKind.DIAGNOSTICS_LOGS))
-        assertEquals("diagnostics/usb", openIrRelativeDir(FileKind.DIAGNOSTICS_USB))
+        assertEquals("Diagnostics/Logs", openIrRelativeDir(FileKind.DIAGNOSTICS_LOGS))
+        assertEquals("Diagnostics/USB", openIrRelativeDir(FileKind.DIAGNOSTICS_USB))
     }
 
     @Test fun settingsExportStaysInRoot() {

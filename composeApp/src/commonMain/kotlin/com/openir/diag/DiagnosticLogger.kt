@@ -10,7 +10,7 @@ expect fun installCrashHandler()
 
 /**
  * Convenience facade over [OpenIrLogger] for app-level (non-driver) code. It writes no files of its own: saved logs are
- * only the `.md` reports under `diagnostics/logs/{manual,background,crashes}/` (see [ReportStore]).
+ * only the `.md` reports under `Diagnostics/Logs/{Manual,Background,Crashes}/` (see [ReportStore]).
  * Never pass photos, thermal pixel data or personal data: only events, ids and error messages.
  */
 object DiagnosticLogger {
@@ -24,6 +24,6 @@ object DiagnosticLogger {
     fun w(tag: String, message: String, t: Throwable? = null) = OpenIrLogger.fromLegacy(LogLevel.WARN, tag, message, t)
     fun e(tag: String, message: String, t: Throwable? = null) = OpenIrLogger.fromLegacy(LogLevel.ERROR, tag, message, t)
 
-    /** Writes a fatal crash report (synchronously: the process is about to die) to `crashes/`. */
+    /** Writes a fatal crash report (synchronously: the process is about to die) to `Crashes/`. */
     fun crash(threadName: String, t: Throwable) = OpenIrLogger.crash(threadName, t)
 }

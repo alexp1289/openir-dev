@@ -379,7 +379,7 @@ class AndroidStorage(private val context: Context) : StorageService {
     override fun openFolder(location: String?, kind: FileKind): Boolean {
         val docUri: Uri
         if (location.isNullOrBlank()) {
-            // The root shows Photos/, Videos/, CSV/ and diagnostics/; diagnostics kinds open their own sub-folder.
+            // The root shows Photos/, Videos/, CSV/, and Diagnostics/; diagnostics kinds open their own sub-folder.
             val sub = kind.diagnosticsPath
             val rel: String
             if (hasAllFiles()) {
@@ -390,7 +390,7 @@ class AndroidStorage(private val context: Context) : StorageService {
             docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$rel")
         } else {
             val tree = Uri.parse(location)
-            // Prefer the diagnostics/ subfolder (created on demand); fall back to the chosen parent folder.
+            // Prefer the Diagnostics/ subfolder (created on demand); fall back to the chosen parent folder.
             val sub = if (kind.diagnosticsPath != null) runCatching { targetDir(tree, kind) }.getOrNull() else null
             val docId = sub?.let { runCatching { DocumentsContract.getDocumentId(it.uri) }.getOrNull() } ?: DocumentsContract.getTreeDocumentId(tree)
             docUri = DocumentsContract.buildDocumentUriUsingTree(tree, docId)

@@ -138,7 +138,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     // Footer: privacy note, folder, and folder utilities. Individual files are browsed through the system file manager.
     Text("Records USB and driver activity only\u2014never images or personal data.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = sub)
     Text("Saved to ${store.describeReportLocation()}", Modifier.padding(top = 2.dp), fontSize = 12.sp, color = sub)
-    Text("manual/, background/ and crashes/ subfolders", fontSize = 12.sp, color = sub)
+    Text("Manual/, Background/, and Crashes/ subfolders", fontSize = 12.sp, color = sub)
     OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
     OutlinedButton({ confirmClear = true }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Clear All Logs", maxLines = 1) }
 
@@ -157,7 +157,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
         AlertDialog(
             onDismissRequest = { confirmClear = false }, shape = RoundedCornerShape(4.dp),
             title = { Text("Clear All Logs?") },
-            text = { Text("This permanently deletes every saved log in manual/, background/ and crashes/, and clears the in-memory background log. This cannot be undone.") },
+            text = { Text("This permanently deletes every saved log in Manual/, Background/, and Crashes/, and clears the in-memory background log. This cannot be undone.") },
             confirmButton = {
                 TextButton({
                     confirmClear = false
