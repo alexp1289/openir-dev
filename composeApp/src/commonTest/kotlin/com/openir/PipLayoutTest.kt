@@ -1,0 +1,60 @@
+package com.openir
+
+import com.openir.core.PipLayout
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PipLayoutTest {
+    private fun plan(w: Float, h: Float, clearance: Float = 0f, reserve: Float = 0f, aspect: Float = 0.75f, d: Float = 1f) =
+        PipLayout.plan(w, h, d, 0f, 0f, 0f, 0f, clearance, reserve, aspect)
+
+    @Test fun widthIsAtMostAQuarterOfTheFreeWidth() {
+        val r = assertNotNull(plan(1200f, 800f, reserve = 200f))
+        val free = 1200f - 200f - 2 * PipLayout.MARGIN_DP
+        assertTrue(r.width <= free * PipLayout.MAX_WIDTH_FRACTION + 0.01f)
+    }
+
+    @Test fun boxKeepsTheCameraAspectRatio() {
+        for (a in listOf(0.75f, 0.5625f, 1.333f)) {
+            val r = assertNotNull(plan(1000f, 1400f, aspect = a))
+            assertEquals(a, r.height / r.width, 0.001f)
+        }
+    }
+
+    @Test fun landscapeBoxIsLargerThanTheOldFixedSizeButStaysBounded() {
+        val r = assertNotNull(plan(2400f, 1080f, clearance = 90f, d = 2f))
+        assertTrue(r.width <= PipLayout.MAX_WIDTH_DP * 2f + 0.01f)
+        assertTrue(r.width >= PipLayout.MIN_WIDTH_DP * 2f - 0.01f)
+        assertTrue(r.height <= (1080f - 90f - 2 * PipLayout.MARGIN_DP * 2f) * PipLayout.MAX_HEIGHT_FRACTION + 0.01f)
+    }
+
+    @Test fun staysInsideTheViewAndAboveTheHudClearance() {
+        val r = assertNotNull(PipLayout.plan(1000f, 700f, 1f, 24f, 30f, 0f, 40f, 120f, 150f, 0.75f))
+        assertTrue(r.left >= 24f && r.top >= 30f && r.right <= 1000f - 150f)
+        assertTrue(r.bottom <= 700f - 40f - 120f, "bottom ${r.bottom} must clear the HUD")
+    }
+
+    @Test fun movesDownWhenTheHudHidesAndUpWhenItReturns() {
+        val shown = assertNotNull(plan(1000f, 700f, clearance = 90f))
+        val hidden = assertNotNull(plan(1000f, 700f, clearance = 0f))
+        assertTrue(hidden.bottom > shown.bottom)
+        assertEquals(shown.width, hidden.width, 0.01f)
+    }
+
+    @Test fun neverEndsUpLargerThanTheSpaceOrWithoutRoom() {
+        val tiny = assertNotNull(plan(120f, 400f))
+        assertTrue(tiny.width <= 120f - 2 * PipLayout.MARGIN_DP)
+        assertNull(plan(40f, 400f))
+        assertNull(plan(1000f, 100f, clearance = 90f))
+        assertNull(plan(0f, 0f))
+    }
+
+    @Test fun orientationChangeJustRecomputes() {
+        val portrait = assertNotNull(plan(800f, 1400f, clearance = 200f))
+        val landscape = assertNotNull(plan(1400f, 800f, clearance = 90f))
+        assertEquals(portrait.height / portrait.width, landscape.height / landscape.width, 0.001f)
+    }
+}

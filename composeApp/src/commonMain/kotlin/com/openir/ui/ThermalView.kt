@@ -76,6 +76,11 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
     // Last drawn S1 temperature pill (plain holder, written during draw, read by the tap handler).
     val pillHolder = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     val spotPlacer = remember { com.openir.core.SpotLabelPlacer() }
+    // Picture-in-Picture clearance follows the HUD (bar, shutter row, plots, Show Controls) and eases in and out with it.
+    val pipClearanceDp by androidx.compose.animation.core.animateFloatAsState(hud?.pipClearanceDp ?: 0f, androidx.compose.animation.core.tween(200))
+    val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val insets = androidx.compose.foundation.layout.WindowInsets.safeDrawing
+    val dens = LocalDensity.current
     val planNow by rememberUpdatedState(plan)
     val multiWindowNow by rememberUpdatedState(multiWindow)
     Canvas(
@@ -182,7 +187,14 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
                     dstSize = IntSize(plan.dst.width.toInt(), plan.dst.height.toInt()), filterQuality = FilterQuality.High)
             } else drawThermal(native, plan, sharpener?.let { s -> { s.brush(native, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
         }
-        if (settings.pipEnabled) state.visible.image?.let { drawVisible(it, plan.dst, settings) }
+        if (settings.pipEnabled) state.visible.image?.let { vis ->
+            val box = if (settings.pipMode == com.openir.settings.PipMode.WINDOW) com.openir.core.PipLayout.plan(
+                size.width, size.height, density,
+                insets.getLeft(dens, ld).toFloat(), insets.getTop(dens).toFloat(), insets.getRight(dens, ld).toFloat(), insets.getBottom(dens).toFloat(),
+                pipClearanceDp * density, reservePx, vis.height.toFloat() / vis.width,
+            ) else null
+            drawVisible(vis, plan.dst, settings, box)
+        }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
             rightReserve = reservePx)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)

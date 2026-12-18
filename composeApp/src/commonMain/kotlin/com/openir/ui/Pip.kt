@@ -87,12 +87,9 @@ class VisibleCameraController(private val state: OpenIrState) {
 }
 
 /** Draws the visible-light image either as a PiP window or alpha-blended over the thermal image, with alignment offsets. */
-fun DrawScope.drawVisible(img: ImageBitmap, dst: Rect, s: com.openir.settings.AppSettings) {
+fun DrawScope.drawVisible(img: ImageBitmap, dst: Rect, s: com.openir.settings.AppSettings, pipBox: Rect?) {
     val window = s.pipMode == PipMode.WINDOW
-    val target = if (window) {
-        val w = (dst.width * s.pipWindowSize.toFloat()).coerceAtLeast(40f)
-        Rect(Offset(dst.left + 8f * density, dst.bottom - w * 0.75f - 8f * density), Size(w, w * 0.75f))
-    } else dst
+    val target = if (window) pipBox ?: return else dst
     val aspect = img.height.toFloat() / img.width
     val iw = target.width * s.pipScale.toFloat()
     val ih = iw * aspect
@@ -138,7 +135,7 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
             }
             cam.message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
             Box2 {
-                OutlinedButton({ cam.refresh(); menu = true }, shape = RoundedCornerShape(2.dp)) { Text(cam.cameras.getOrNull(s.pipCamera) ?: "Camera ${s.pipCamera + 1}") }
+                OutlinedButton({ cam.refresh(); menu = true }, shape = RoundedCornerShape(2.dp)) { Text(cam.cameras.getOrNull(s.pipCamera) ?: "Camera 1") }
                 DropdownMenu(menu, { menu = false }) {
                     if (cam.cameras.isEmpty()) DropdownMenuItem({ Text("No camera found") }, { menu = false })
                     cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (s.pipEnabled) cam.start() }) }
@@ -146,7 +143,7 @@ fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifi
             }
             ChoiceRowCompact(PipMode.entries, s.pipMode, { it.label }) { s.pipMode = it }
             if (s.pipMode == PipMode.OVERLAY) LabeledSlider("Opacity", s.pipAlpha, 0.05f..1f, { "${(it * 100).toInt()} %" }) { s.pipAlpha = it }
-            else LabeledSlider("Window size", s.pipWindowSize, 0.15f..0.7f, { "${(it * 100).toInt()} %" }) { s.pipWindowSize = it }
+            else Text("The window fills the free space in the lower-left corner and stays clear of the controls.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LabeledSlider("Offset X", s.pipOffsetX, -0.5f..0.5f, { fmt2(it) }) { s.pipOffsetX = it }
             LabeledSlider("Offset Y", s.pipOffsetY, -0.5f..0.5f, { fmt2(it) }) { s.pipOffsetY = it }
             LabeledSlider("Scale", s.pipScale, 0.5f..2.5f, { fmt2(it) + "×" }) { s.pipScale = it }

@@ -272,7 +272,6 @@ class AppSettings(private val store: Settings = Settings()) {
     var pipScale by doublePref("pip.scale", 1.0)
     var pipMirror by boolPref("pip.mirror", false)
     var pipEdges by boolPref("pip.edges", false)
-    var pipWindowSize by doublePref("pip.windowSize", 0.3) // fraction of the thermal image width
 
     // Per camera + gain user calibration: T_cal = slope * T_factory + offset (identity by default).
     private val calibrations = mutableStateMapOf<String, Calibration>()

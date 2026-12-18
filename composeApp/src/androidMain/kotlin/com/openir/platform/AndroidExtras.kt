@@ -58,16 +58,12 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
     private var permission: CompletableDeferred<Boolean>? = null
     private val permissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { permission?.complete(it) }
 
-    private fun ids(): List<String> = runCatching { manager.cameraIdList.toList() }.getOrDefault(emptyList())
+    /** Rear-facing cameras only: the overlay is for pointing at the same scene as the thermal camera, so front cameras are never offered. */
+    private fun ids(): List<String> = runCatching {
+        manager.cameraIdList.filter { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
+    }.getOrDefault(emptyList())
 
-    override suspend fun listCameras(): List<String> = ids().mapIndexed { i, id ->
-        val facing = runCatching { manager.getCameraCharacteristics(id).get(CameraCharacteristics.LENS_FACING) }.getOrNull()
-        when (facing) {
-            CameraCharacteristics.LENS_FACING_BACK -> "Rear camera ${i + 1}"
-            CameraCharacteristics.LENS_FACING_FRONT -> "Front camera ${i + 1}"
-            else -> "Camera ${i + 1}"
-        }
-    }
+    override suspend fun listCameras(): List<String> = ids().mapIndexed { i, _ -> "Rear camera ${i + 1}" }
 
     private suspend fun ensurePermission(): Boolean {
         if (activity.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return true
@@ -79,7 +75,9 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
 
     override suspend fun open(index: Int, onFrame: (Int, Int, IntArray) -> Unit): (() -> Unit)? {
         if (!ensurePermission()) return null
-        val id = ids().getOrNull(index) ?: return null
+        val rear = ids()
+        // A saved index from before front cameras were removed may be out of range: fall back to the first rear camera.
+        val id = rear.getOrNull(index) ?: rear.firstOrNull() ?: return null
         val thread = HandlerThread("openir-camera").also { it.start() }
         val handler = Handler(thread.looper)
         val device = suspendCoroutine<CameraDevice?> { cont ->
