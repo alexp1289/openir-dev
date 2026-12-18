@@ -30,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.animation.core.animateFloat
@@ -143,6 +144,8 @@ private fun OpenIrScreen(state: OpenIrState) {
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
     val hudShown = diagnosticHudShown(hud.visible, s.cleanView, multiWindow, diagCapture.active)
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
+    val pipClearance = if (multiWindow) 0f else if (hudShown) hud.hudBottomDp else if (s.cleanView) com.openir.core.PipLayout.SHOW_CONTROLS_CLEARANCE_DP else 0f
+    SideEffect { hud.pipClearanceDp = pipClearance }
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)

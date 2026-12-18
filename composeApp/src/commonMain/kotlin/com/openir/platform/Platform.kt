@@ -126,7 +126,7 @@ class PlatformServices(
     val allFilesAccess: AllFilesAccess? = null,
     /** Hardware-accelerated H.264/MP4 encoder factory (MediaCodec on Android, FFmpeg on desktop). */
     val videoEncoder: (() -> VideoEncoder)? = null,
-    /** USB webcam (desktop) / device camera (Android) used by the visible-light overlay. */
+    /** USB webcam (desktop) / device camera (Android) used by the Picture-in-Picture view. */
     val visibleCamera: VisibleCamera? = null,
     /** Lets the user pick a settings .json to import (null when unsupported). */
     val textFilePicker: TextFilePicker? = null,

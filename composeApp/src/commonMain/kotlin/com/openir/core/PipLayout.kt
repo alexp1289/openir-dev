@@ -1,0 +1,53 @@
+package com.openir.core
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import kotlin.math.min
+
+/**
+ * Where the Picture-in-Picture window of the visible-light camera sits. Pure pixel math so it can be unit-tested without Compose.
+ * The box grows with the free space (never more than [MAX_WIDTH_FRACTION] of the width that is actually available), keeps the
+ * camera image's exact aspect ratio, and docks in the lower-left corner above whatever the HUD currently occupies.
+ */
+object PipLayout {
+    const val MAX_WIDTH_FRACTION = 0.25f
+    const val MIN_WIDTH_DP = 96f
+    const val MAX_WIDTH_DP = 360f
+    /** Largest share of the free height the box may take, so it never crowds the thermal image on short landscape screens. */
+    const val MAX_HEIGHT_FRACTION = 0.40f
+    /** Below this width the window is too small to be useful, so it is not drawn at all. */
+    const val MIN_USABLE_DP = 48f
+    const val MARGIN_DP = 12f
+    /** Space the "Show Controls" pill takes in the lower-right corner of Clean View (10 dp padding + 44 dp button). */
+    const val SHOW_CONTROLS_CLEARANCE_DP = 54f
+
+    /**
+     * @param viewW view size in px
+     * @param insets safe-area insets in px (left, top, right, bottom): system bars and cutouts
+     * @param bottomClearancePx space from the safe-area bottom that the HUD bar, shutter row, or docked plots occupy right now
+     * @param rightReservePx space at the right edge reserved for the scale bar and shutter rail
+     * @param aspect camera image height / width (the box is locked to it)
+     * @return the box, or null when there is no room for a usable window
+     */
+    fun plan(
+        viewW: Float, viewH: Float, density: Float,
+        insetLeft: Float, insetTop: Float, insetRight: Float, insetBottom: Float,
+        bottomClearancePx: Float, rightReservePx: Float, aspect: Float,
+    ): Rect? {
+        if (viewW <= 0f || viewH <= 0f || aspect <= 0f || density <= 0f) return null
+        val margin = MARGIN_DP * density
+        val availW = viewW - insetLeft - insetRight - rightReservePx - 2 * margin
+        val availH = viewH - insetTop - insetBottom - bottomClearancePx - 2 * margin
+        if (availW < 1f || availH < 1f) return null
+        // Width: a quarter of the free width within sensible bounds, then shrunk (never grown) to fit the height and width limits.
+        var w = (availW * MAX_WIDTH_FRACTION).coerceIn(MIN_WIDTH_DP * density, MAX_WIDTH_DP * density)
+        w = min(w, availW)
+        w = min(w, availH * MAX_HEIGHT_FRACTION / aspect)
+        val h = w * aspect
+        if (w < MIN_USABLE_DP * density || h < 1f) return null
+        val left = insetLeft + margin
+        val top = viewH - insetBottom - bottomClearancePx - margin - h
+        return Rect(Offset(left, top), Size(w, h))
+    }
+}

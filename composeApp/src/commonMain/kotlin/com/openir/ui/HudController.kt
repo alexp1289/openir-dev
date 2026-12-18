@@ -13,6 +13,11 @@ import kotlin.time.TimeSource
 class HudController {
     private var lastActivity = TimeSource.Monotonic.markNow()
     var visible by mutableStateOf(true); private set
+
+    /** Height (dp, measured from the safe-area bottom) the drawn HUD currently occupies at the bottom edge; published by [Hud]. */
+    var hudBottomDp by mutableStateOf(0f)
+    /** Bottom space (dp) the Picture-in-Picture window must leave free right now: the HUD when shown, the Show Controls pill in Clean View, else none. */
+    var pipClearanceDp by mutableStateOf(0f)
     private var locks by mutableIntStateOf(0)
 
     /** True when the most recent press arrived while the HUD was idle-hidden: that press only wakes the HUD. */

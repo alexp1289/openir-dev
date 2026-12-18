@@ -15,7 +15,6 @@ import kotlin.reflect.KProperty
 
 enum class ThemeMode(val label: String) { SYSTEM("Follow System"), DARK("Dark"), LIGHT("Light") }
 enum class ScalingMode(val label: String) { AUTO("Auto (Safe Diagnostic Fit)"), SMOOTH("Smooth (Bicubic)"), CRISP("Crisp Pixels (Nearest)") }
-enum class PipMode(val label: String) { WINDOW("Picture-in-Picture"), OVERLAY("Overlay") }
 enum class HudTimeout(val label: String, val seconds: Int?) { S5("5 s", 5), S10("10 s", 10), S30("30 s", 30), ALWAYS("Keep Controls Visible", null) }
 
 internal class Pref<T>(
@@ -262,17 +261,14 @@ class AppSettings(private val store: Settings = Settings()) {
     val environment get() = Environment(emissivity, reflectedC, distanceM, humidityPct)
     fun resetEnvironment() { val d = Environment(); emissivity = d.emissivity; reflectedC = d.reflectedC; distanceM = d.distanceM; humidityPct = d.humidityPct }
 
-    // Visible-light camera Picture-in-Picture / overlay.
+    // Visible-light camera Picture-in-Picture (the only optical camera mode).
     var pipEnabled by boolPref("pip.enabled", false)
-    var pipMode by enumPref("pip.mode", PipMode.WINDOW)
     var pipCamera by intPref("pip.camera", 0)
-    var pipAlpha by doublePref("pip.alpha", 0.5)
-    var pipOffsetX by doublePref("pip.offsetX", 0.0)   // fraction of the thermal image width
-    var pipOffsetY by doublePref("pip.offsetY", 0.0)   // fraction of the thermal image height
-    var pipScale by doublePref("pip.scale", 1.0)
     var pipMirror by boolPref("pip.mirror", false)
-    var pipEdges by boolPref("pip.edges", false)
-    var pipWindowSize by doublePref("pip.windowSize", 0.3) // fraction of the thermal image width
+
+    /** Overlay mode (blend / edge outline), the manual window size, and the alignment offsets and scale were removed; forget their saved values, including any in an imported profile. */
+    private fun dropRetiredPipKeys() { listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize", "pip.offsetX", "pip.offsetY", "pip.scale").forEach { store.remove(it) } }
+    init { dropRetiredPipKeys() }
 
     // Per camera + gain user calibration: T_cal = slope * T_factory + offset (identity by default).
     private val calibrations = mutableStateMapOf<String, Calibration>()
@@ -304,6 +300,7 @@ class AppSettings(private val store: Settings = Settings()) {
     fun importJson(text: String): Int {
         val map = SettingsJson.decode(text)
         map.forEach { (k, v) -> store.putString(k, v) }
+        dropRetiredPipKeys()
         reloaders.forEach { it() }
         calibrations.clear()
         adoptLegacySettings() // an old (pre per-camera) profile moves onto the active camera

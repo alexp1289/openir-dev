@@ -61,9 +61,9 @@ private val topics = listOf(
         "Tap the Surface button in the top bar to change the whole view, or tap S1's temperature tag to change just that spot.",
     ),
     HelpTopic(
-        "3D View & Camera Overlay",
-        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Camera Overlay (Settings → HUD & Overlays → Camera overlay & alignment) blends your phone's or webcam's regular camera outline on top of the thermal view so you can easily recognize objects in the dark or up close.",
-        "Use 3D View to spot the single hottest point at a glance. Use Camera Overlay when you can't tell what you're looking at in the thermal picture.",
+        "3D View & Picture-in-Picture Camera",
+        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Picture-in-Picture Camera (Settings → HUD & Overlays → Picture-in-Picture camera) shows your phone's rear camera or a webcam in a small window in the lower-left corner. The window grows to fit your screen and stays clear of the controls, so you can easily recognize objects in the dark or up close.",
+        "Use 3D View to spot the single hottest point at a glance. Use Picture-in-Picture Camera when you can't tell what you're looking at in the thermal picture.",
     ),
     HelpTopic(
         "Denoising (Smooth Picture)",

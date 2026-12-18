@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -215,6 +216,15 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
 
         // Optional live histogram (Settings > HUD & Overlays): centred above the bottom bar, above the shutter row in portrait.
         // It lives inside the HUD, so idle auto-hide, Clean View and the diagnostic HUD all hide it with everything else.
+        val histPlanForClearance = if (s.showHistogram) com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value + transportH, shutterBlock.value) else null
+        val linePlotForClearance = if (com.openir.core.LineProbe.visible(state.line, s.showSpots, s.spot2Enabled))
+            com.openir.core.LinePlotDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value + transportH, shutterBlock.value, histPlanForClearance?.heightDp) else null
+        // Tell the Picture-in-Picture window how much bottom space the bar, shutter row, and docked plots take (the HUD box adds 10 dp of padding).
+        val clearanceDp = 10f + maxOf(
+            barHeight.value + transportH + 8f + (if (portrait) shutterBlock.value + 6f else 0f),
+            linePlotForClearance?.let { it.bottomPadDp + it.heightDp + 8f } ?: 0f,
+        )
+        SideEffect { hud.hudBottomDp = clearanceDp }
         val histPlan = if (s.showHistogram) com.openir.core.HistogramDock.plan(maxWidth.value, maxHeight.value, portrait, s.showScaleBar, barHeight.value + transportH, shutterBlock.value) else null
         histPlan?.let { plan -> HistogramPanel(state, hud, plan, Modifier.align(Alignment.BottomCenter).padding(bottom = plan.bottomPadDp.dp, end = plan.endPadDp.dp)) }
 
