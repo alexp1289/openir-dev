@@ -34,7 +34,7 @@ object LinuxUsbAccess : UsbAccessHelper {
             if (!p.waitFor(120, TimeUnit.SECONDS)) { p.destroyForcibly(); return@withContext "Timed out waiting for the password prompt." }
             when (val code = p.exitValue()) {
                 0 -> { DiagnosticLogger.i("USB", "Installed $RULE_FILE via pkexec"); null }
-                126 -> "Permission request was cancelled."
+                126 -> "Permission request was canceled."
                 else -> { DiagnosticLogger.w("USB", "pkexec failed (exit $code): $out"); "Could not set up USB access automatically (pkexec exit code $code)." }
             }
         } catch (e: java.io.IOException) {

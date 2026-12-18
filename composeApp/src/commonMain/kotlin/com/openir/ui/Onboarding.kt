@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openir.platform.FileKind
-import com.openir.platform.FriendlyMessages
 
 /** Page text of the first-run flow. Plain words, no jargon; US spelling. */
 object Onboarding {
@@ -37,20 +36,28 @@ object Onboarding {
     const val PAGE_COUNT = LAST_PAGE + 1
 
     const val WELCOME_TITLE = "Welcome to OpenIR"
-    const val WELCOME_INTRO = "OpenIR is a free, open-source app for thermal cameras. It works fully offline: no account, no cloud, no tracking."
-    const val DEMO_TITLE = "No camera with you? Try Demo Mode"
+    const val WELCOME_INTRO = "OpenIR is a free, open-source app for thermal cameras. It works fully offline—no account, no cloud, and no tracking."
+    const val DEMO_TITLE = "No Camera With You? Try Demo Mode"
     const val DEMO_BODY = "Demo Mode shows simulated heat so you can explore every button without a camera. When you plug in a supported thermal camera, OpenIR switches to it automatically."
-    const val HELP_TITLE = "Need a hand?"
-    const val HELP_BODY = "The Help guide explains every button and shortcut in plain language. You can open it any time from Settings → Controls & Help Guide."
+    const val HELP_TITLE = "Need a Hand?"
+    const val HELP_BODY = "The Help Guide explains every button and shortcut in plain language. You can open it any time from Settings → Controls & Help Guide."
 
-    const val STORAGE_TITLE = "Where your files are saved"
-    const val STORAGE_BODY = "Photos (PNG), videos (MP4), temperature logs (CSV) and playback data are saved straight to normal folders you can open with any file manager: never locked inside the app."
-    const val STORAGE_KEEP_DEFAULT = "Keep the default folder for now"
+    const val STORAGE_TITLE = "Where Your Files Are Saved"
+    const val STORAGE_BODY = "Your photos (PNG), videos (MP4), temperature logs (CSV), and playback data are saved straight to standard folders you can open with any file manager—never locked inside the app."
+    const val STORAGE_CURRENT_DEFAULT = "Current Folder (Default)"
+    const val STORAGE_CURRENT_CUSTOM = "Current Folder"
+    const val STORAGE_SLOW_TITLE = "Slower Storage"
+    const val STORAGE_SLOW_BODY = "For best results, save your files to fast, solid-state storage (such as your phone's internal storage or a computer's SSD). SD cards, USB drives, hard drives, and network shares are slower—photos and CSV logs may take longer to save, and videos recorded to them can skip frames or fail."
+    const val STORAGE_ALL_FILES_TITLE = "Optional: Save to /OpenIR on Internal Storage"
+    const val STORAGE_ALL_FILES_BODY = "Allow All Files Access to use a top-level OpenIR folder for your files. If you skip this, OpenIR will use Downloads/OpenIR with the same folder layout. Your files never leave your device."
+    const val STORAGE_ALLOW_ALL_FILES = "Allow All Files Access"
+    const val STORAGE_CHOOSE_FOLDER = "Choose Save Folder…"
+    const val STORAGE_KEEP_DEFAULT = "Keep the Default Folder for Now"
     const val STORAGE_LATER = "You can change this at any time in Settings → File Access and Storage."
 }
 
 /**
- * First-run flow and "replay" from the Help guide: two clean full-screen pages (Welcome, Save folder) on an opaque background. It replaces the
+ * First-run flow and "replay" from the Help Guide: two clean full-screen pages (Welcome, Save folder) on an opaque background. It replaces the
  * floating tip and the storage pop-up, so nothing is drawn over the live thermal view or the scale bar. Buttons sit in a fixed bottom bar and
  * the text scrolls above it, so nothing is clipped at any size or display scale.
  */
@@ -100,7 +107,7 @@ private fun WelcomePage(state: OpenIrState) {
     Text(Onboarding.WELCOME_INTRO, fontSize = 15.sp, lineHeight = 22.sp)
     SectionText(Onboarding.DEMO_TITLE, Onboarding.DEMO_BODY)
     SectionText(Onboarding.HELP_TITLE, Onboarding.HELP_BODY)
-    TextButton({ state.finishOnboarding(openHelp = true) }, shape = RoundedCornerShape(2.dp)) { Text("Open the Help guide now") }
+    TextButton({ state.finishOnboarding(openHelp = true) }, shape = RoundedCornerShape(2.dp)) { Text("Open the Help Guide Now") }
 }
 
 @Composable
@@ -109,15 +116,15 @@ private fun StoragePage(state: OpenIrState, onPickFolder: () -> Unit) {
     Text(Onboarding.STORAGE_TITLE, fontSize = 28.sp, fontWeight = FontWeight.Bold)
     Text(Onboarding.STORAGE_BODY, fontSize = 15.sp, lineHeight = 22.sp)
     val where = state.services.storage.describe(s.photoFolder, FileKind.DATA)
-    SectionText(if (s.photoFolder == null) "Current folder (default)" else "Current folder", where)
-    SectionText("Slower storage", FriendlyMessages.SLOW_STORAGE_WARNING)
+    SectionText(if (s.photoFolder == null) Onboarding.STORAGE_CURRENT_DEFAULT else Onboarding.STORAGE_CURRENT_CUSTOM, where)
+    SectionText(Onboarding.STORAGE_SLOW_TITLE, Onboarding.STORAGE_SLOW_BODY)
     val allFiles = state.services.allFilesAccess
     if (allFiles != null && !state.allFilesGranted) {
-        SectionText("Optional: save in /OpenIR on internal storage", "Allow All Files Access to use a top-level OpenIR folder. If you skip this, OpenIR uses Downloads/OpenIR with the same layout. Your files never leave your device.")
-        OutlinedButton({ s.allFilesPrompted = true; allFiles.request() }, shape = RoundedCornerShape(4.dp)) { Text("Allow All Files Access") }
+        SectionText(Onboarding.STORAGE_ALL_FILES_TITLE, Onboarding.STORAGE_ALL_FILES_BODY)
+        OutlinedButton({ s.allFilesPrompted = true; allFiles.request() }, shape = RoundedCornerShape(4.dp)) { Text(Onboarding.STORAGE_ALLOW_ALL_FILES) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Button(onPickFolder, Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) { Text("Choose save folder…") }
+        Button(onPickFolder, Modifier.fillMaxWidth(), shape = RoundedCornerShape(4.dp)) { Text(Onboarding.STORAGE_CHOOSE_FOLDER) }
         TextButton({ state.finishOnboarding() }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text(Onboarding.STORAGE_KEEP_DEFAULT) }
     }
     Text(Onboarding.STORAGE_LATER, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

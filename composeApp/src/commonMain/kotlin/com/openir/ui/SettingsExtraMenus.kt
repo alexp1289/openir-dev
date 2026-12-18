@@ -69,8 +69,8 @@ fun ProfileSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
     val storage = state.services.storage
     SubPage(state, hud, "Calibration & Profile", { state.screen = Screen.SETTINGS }) {
-        OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibrate (offset, emissivity & wizard)…") }
-        SubHint("Export or import every setting (palette, folders, calibration, overlay…) as a .json profile.", Modifier.padding(top = 6.dp))
+        OutlinedButton({ state.screen = Screen.CALIBRATION }, shape = RoundedCornerShape(2.dp)) { Text("Calibrate (Offset, Emissivity & Wizard)…") }
+        SubHint("Export or import every setting (palette, folders, calibration, overlays, and more) as a .json profile.", Modifier.padding(top = 6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({
                 state.scope.launch {
@@ -78,14 +78,14 @@ fun ProfileSettingsScreen(state: OpenIrState, hud: HudController) {
                     val r = storage.write(s.photoFolder, FileKind.DATA, name, "application/json", s.exportJson().encodeToByteArray())
                     state.toast = when (r) { is com.openir.platform.SaveResult.Saved -> r.description; is com.openir.platform.SaveResult.Failed -> r.message }
                 }
-            }, shape = RoundedCornerShape(2.dp)) { Text("Export profile") }
+            }, shape = RoundedCornerShape(2.dp)) { Text("Export Profile") }
             state.services.textFilePicker?.let { picker ->
                 OutlinedButton({
                     state.scope.launch {
-                        val text = picker.pickText("Import settings profile") ?: return@launch
-                        state.toast = runCatching { "Imported ${s.importJson(text).also { state.logSettingsFallbacks("import") }} settings" }.getOrElse { "Import failed: ${it.message}" }
+                        val text = picker.pickText("Import Settings Profile") ?: return@launch
+                        state.toast = runCatching { "Imported ${s.importJson(text).also { state.logSettingsFallbacks("import") }} settings" }.getOrElse { "Couldn't import that file. Choose a settings profile (.json) exported from OpenIR, then try again. (${it.message})" }
                     }
-                }, shape = RoundedCornerShape(2.dp)) { Text("Import profile") }
+                }, shape = RoundedCornerShape(2.dp)) { Text("Import Profile") }
             }
         }
     }
@@ -106,11 +106,11 @@ fun UsbSetupScreen(state: OpenIrState, hud: HudController) {
     SubPage(state, hud, "USB Driver & Access", { state.screen = Screen.SETTINGS }) {
         state.services.windowsDriver?.let { helper ->
             SubHint("Windows needs the WinUSB driver bound to the camera for the raw radiometric stream.")
-            OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB driver helper…") }
+            OutlinedButton({ showDriver = true }, shape = RoundedCornerShape(2.dp)) { Text("USB Driver Helper…") }
             if (showDriver) WindowsDriverDialog(helper, state) { showDriver = false }
         }
         state.services.installUsbPermissions?.let { install ->
-            TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Failed: ${it.message}" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB permissions (Linux udev rule)") }
+            TextButton({ state.scope.launch { state.toast = runCatching { install() }.getOrElse { "Couldn't install the USB permissions. Try again, or run the command shown in the USB access prompt. (${it.message})" } } }, shape = RoundedCornerShape(2.dp)) { Text("Install USB Permissions (Linux udev Rule)") }
         }
     }
 }

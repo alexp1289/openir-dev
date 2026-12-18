@@ -42,7 +42,7 @@ enum class Screen(val parentName: String?) {
     SUPPORTED_CAMERAS("SETTINGS"), SUPPORTED_MODELS("SUPPORTED_CAMERAS"),
     /** Required-description step after End Log (from the Diagnostic HUD or Debug Logs). Back keeps the staged capture; it is never lost. */
     DESCRIBE_LOG("LIVE"),
-    /** Full-screen first-run welcome + save-folder pages (also replayable from the Help guide). Never drawn over the live view. */
+    /** Full-screen first-run welcome + save-folder pages (also replayable from the Help Guide). Never drawn over the live view. */
     ONBOARDING("LIVE");
     /** Where Back / Escape / the top-bar arrow goes: one level up. */
     val parent: Screen get() = parentName?.let { valueOf(it) } ?: LIVE
@@ -232,7 +232,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var screen by mutableStateOf(if (settings.firstRunTipShown) Screen.LIVE else Screen.ONBOARDING)
     /** 0 = Welcome, 1 = Save folder. Only meaningful while [screen] is [Screen.ONBOARDING]. */
     var onboardingPage by mutableStateOf(0); private set
-    /** (Re)opens the onboarding pages from page 1 (Help guide → "Replay the welcome tour"). */
+    /** (Re)opens the onboarding pages from page 1 (Help Guide → "Replay the welcome tour"). */
     fun openOnboarding() { onboardingPage = 0; screen = Screen.ONBOARDING }
     fun onboardingNext() { onboardingPage = (onboardingPage + 1).coerceAtMost(Onboarding.LAST_PAGE) }
     /** Back / Escape: page 2 returns to page 1; page 1 leaves onboarding (same as skipping). */
@@ -292,7 +292,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     init {
         // The camera kept (or booted into) another gain than the stored one, e.g. after it reset on a gain change: show the truth.
-        scope.launch { camera.gainAdopted.collect { g -> settings.gainHigh = g == GainMode.HIGH; toast = "Camera restarted: running in ${g.label}" } }
+        scope.launch { camera.gainAdopted.collect { g -> settings.gainHigh = g == GainMode.HIGH; toast = "Camera restarted—now running in ${g.label}." } }
     }
 
     init {
@@ -301,7 +301,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             camera.status.collect { st ->
                 // Unplug / swap / fall back to Demo or Idle: finalise the MP4 now so it is playable instead of left half-written.
                 if (shouldStopRecording(recordingCameraId, st.profile?.id) && st !is com.openir.device.CameraStatus.Starting) {
-                    stopRecording(); toast = "Recording saved: camera disconnected"
+                    stopRecording(); toast = "Recording saved because the camera was disconnected."
                 }
                 if (csvLogging && st !is com.openir.device.CameraStatus.Starting && shouldStopRecording(csvCameraId, st.profile?.id)) stopCsvLog("camera disconnected")
                 val p = st.profile ?: return@collect
@@ -818,7 +818,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      * same physical spot. An MP4 has one fixed resolution, so an active recording is stopped.
      */
     fun setOrientation(new: com.openir.core.Orientation) {
-        if (playback != null) { toast = "Recorded frames keep the orientation they were saved in"; return }
+        if (playback != null) { toast = "Recorded frames keep the orientation they were saved in."; return }
         val old = settings.orientation
         if (old == new) return
         clearBaseline() // the saved picture would no longer line up with the turned / mirrored one
@@ -834,7 +834,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
         settings.setOrientation(new)
         denoiser.reset(); spanInit = false
-        if (recording != null) { stopRecording(); toast = "Recording stopped because the picture was rotated: a video keeps one orientation." }
+        if (recording != null) { stopRecording(); toast = "Recording stopped because the picture was rotated—a video keeps one orientation." }
     }
 
     /** True in High Gain when the hottest pixel is within ~10 degC of the High Gain ceiling (~150 degC). */

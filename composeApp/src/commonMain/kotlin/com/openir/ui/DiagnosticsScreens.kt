@@ -112,7 +112,7 @@ internal fun openSaveFolder(state: OpenIrState, kind: FileKind) {
     val storage = state.services.storage
     // diagnostics/ first, then the parent save folder, then a toast with the full path.
     if (!storage.openFolder(s.photoFolder, kind) && !storage.openFolder(s.photoFolder, FileKind.PHOTO))
-        state.toast = "No file manager found. Files are in " + saveFolderPath(state, kind)
+        state.toast = "No file manager found. Your files are in " + saveFolderPath(state, kind) + "."
 }
 
 private fun saveFolderPath(state: OpenIrState, kind: FileKind): String {
@@ -124,7 +124,7 @@ private fun saveFolderPath(state: OpenIrState, kind: FileKind): String {
 fun DiagnosticsScreen(state: OpenIrState, hud: HudController) {
     SubPage(state, hud, "Diagnostics & Logs", { state.screen = Screen.SETTINGS }) {
         NavCard("Debug Logs", "Capture a log or save a background log") { state.screen = Screen.DEBUG_LOGS }
-        NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras & export descriptors") { state.screen = Screen.USB_INFO }
+        NavCard("USB IR Camera Info", "Inspect attached USB thermal cameras and export descriptors") { state.screen = Screen.USB_INFO }
     }
 }
 
@@ -241,7 +241,7 @@ private fun CameraTelemetryCard(t: CameraTelemetry) {
     val sub = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(Modifier.fillMaxWidth().padding(top = 10.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)) {
         Column(Modifier.padding(12.dp)) {
-            Text("Camera telemetry", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text("Camera Telemetry", fontSize = 14.sp, fontWeight = FontWeight.Bold)
             t.rows().forEach { (label, value) ->
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(label, fontSize = 13.sp, color = sub); Text(value, fontSize = 13.sp)
@@ -267,7 +267,7 @@ private fun UsbDeviceCard(d: UsbDeviceInfo, driver: String, canGrant: Boolean, o
             Text(if (canGrant) "USB permission: ${if (d.hasPermission) "granted" else "not granted"}" else "Device access: ${if (d.hasPermission) "opened" else "could not open (raw descriptors skipped)"}", fontSize = 12.sp, color = sub)
             Text("Driver: $driver", fontSize = 12.sp, color = sub)
             if (canGrant && !d.hasPermission) OutlinedButton(onGrant, Modifier.padding(top = 6.dp), shape = RoundedCornerShape(2.dp)) { Text("Grant USB Permission") }
-            TextButton({ expanded = !expanded }, shape = RoundedCornerShape(2.dp)) { Text(if (expanded) "Hide configurations & endpoints" else "Show configurations & endpoints") }
+            TextButton({ expanded = !expanded }, shape = RoundedCornerShape(2.dp)) { Text(if (expanded) "Hide Configurations & Endpoints" else "Show Configurations & Endpoints") }
             if (expanded) Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 d.configurations.forEach { c ->
                     Text("Configuration ${c.id}${c.name?.let { " \"$it\"" } ?: ""} · ${c.maxPowerMa} mA", fontSize = 12.sp, fontWeight = FontWeight.Medium)

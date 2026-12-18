@@ -128,7 +128,7 @@ class WindowsDriverHelperImpl : WindowsDriverHelper {
         val script = devs.joinToString("\n") { d ->
             "& '${exe.absolutePath}' --name '${d.name.replace("'", "")}' --vid 0x${"%04X".format(d.vid)} --pid 0x${"%04X".format(d.pid)} --type 0"
         }
-        if (runElevated(script)) "WinUSB installation finished. Re-plug the camera, then press Check again." else "Driver installation was cancelled or failed."
+        if (runElevated(script)) "WinUSB installation finished. Re-plug the camera, then press Check Again." else "Driver installation was canceled or failed."
     }
 
     override suspend fun restoreFactoryDriver(): String = withContext(Dispatchers.IO) {
@@ -138,6 +138,6 @@ class WindowsDriverHelperImpl : WindowsDriverHelper {
                 "if (\$inf -like 'oem*') { pnputil /delete-driver \$inf /uninstall /force }\n" +
                 "pnputil /remove-device '${d.instanceId}'"
         } + "\npnputil /scan-devices"
-        if (runElevated(script)) "Factory driver restored. Re-plug the camera, then press Check again." else "Restore was cancelled or failed."
+        if (runElevated(script)) "Factory driver restored. Re-plug the camera, then press Check Again." else "Restore was canceled or failed."
     }
 }

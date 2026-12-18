@@ -86,7 +86,7 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxSize()) { // header paints edge-to-edge; content below applies its own insets
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Calibration & emissivity", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                Text("Calibration & Emissivity", Modifier.weight(1f).padding(start = 8.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1)
                 if (!state.services.capabilities.systemBack) TextButton({ s.flush(); onClose() }, shape = RoundedCornerShape(2.dp)) { Text("✕ Close") }
             }
             HorizontalDivider()
@@ -106,14 +106,14 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
 
                 // ---- Environment ------------------------------------------------------------------------------
                 H("Environment")
-                Note("Reflected ambient, distance and humidity refine the reading for low-emissivity or distant targets. Defaults (22 °C, 1 m, 50 %) apply no correction.")
+                Note("Reflected ambient, distance, and humidity refine the reading for low-emissivity or distant targets. Defaults (22 °C, 1 m, 50 %) apply no correction.")
                 ValueSlider("Reflected ambient", s.reflectedC, -20.0..120.0, s.unit.format(s.reflectedC, 0), 1.0) { s.reflectedC = kotlin.math.round(it) }
                 ValueSlider("Distance", s.distanceM, 0.1..30.0, formatFixed(s.distanceM, 1) + " m", 0.1) { s.distanceM = kotlin.math.round(it * 10) / 10.0 }
                 ValueSlider("Humidity", s.humidityPct, 0.0..100.0, formatFixed(s.humidityPct, 0) + " %", 1.0) { s.humidityPct = kotlin.math.round(it) }
-                TextButton({ s.resetEnvironment() }, shape = RoundedCornerShape(2.dp)) { Text("Reset emissivity & environment") }
+                TextButton({ s.resetEnvironment() }, shape = RoundedCornerShape(2.dp)) { Text("Reset Emissivity & Environment") }
 
                 // ---- Calibration ------------------------------------------------------------------------------
-                H("User calibration")
+                H("User Calibration")
                 if (frame == null) {
                     Note("Waiting for the first frame…")
                 } else {
@@ -124,10 +124,10 @@ fun CalibrationScreen(state: OpenIrState, hud: HudController, onClose: () -> Uni
                     LiveReading(state)
                     ManualOffset(cal) { s.setCalibration(id, gain, it) }
                     Wizard(state) { s.setCalibration(id, gain, it) }
-                    OutlinedButton({ s.setCalibration(id, gain, Calibration()); state.toast = "Calibration reset to factory defaults" }, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 10.dp)) { Text("Reset to factory defaults") }
+                    OutlinedButton({ s.setCalibration(id, gain, Calibration()); state.toast = "Calibration reset to factory defaults" }, shape = RoundedCornerShape(2.dp), modifier = Modifier.padding(top = 10.dp)) { Text("Reset to Factory Defaults") }
                 }
                 HorizontalDivider(Modifier.padding(top = 16.dp))
-                Note("A CAL badge is shown on the live view whenever a non-default correction is active. Export or import all of this from Settings → Profile (.json).")
+                Note("A CAL badge is shown on the live view whenever a non-default correction is active. Export or import all of this from Settings → Calibration & Profile (.json).")
             }
         }
     }
@@ -138,7 +138,7 @@ private fun LiveReading(state: OpenIrState) {
     val raw = state.spotRaw()
     val s = state.settings
     if (raw == null) return
-    val where = if (s.userSpotX >= 0) "S1" else "centre"
+    val where = if (s.userSpotX >= 0) "S1" else "center"
     Text("Live $where reading: ${s.unit.format(state.uncalibratedCelsius(raw), 2)} factory → ${s.unit.format(state.celsius(raw), 2)} calibrated", fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
 }
 
@@ -161,14 +161,14 @@ private fun Wizard(state: OpenIrState, onApply: (Calibration) -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     fun reset() { ref = ""; firstMeasured = null; firstRef = null; message = null }
 
-    H("Calibration wizard")
+    H("Calibration Wizard")
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        SquareButton("1-point (offset)", !twoPoint, Modifier.weight(1f).fillMaxHeight()) { twoPoint = false; reset() }
-        SquareButton("2-point (slope + offset)", twoPoint, Modifier.weight(1f).fillMaxHeight()) { twoPoint = true; reset() }
+        SquareButton("1-Point (Offset)", !twoPoint, Modifier.weight(1f).fillMaxHeight()) { twoPoint = false; reset() }
+        SquareButton("2-Point (Slope + Offset)", twoPoint, Modifier.weight(1f).fillMaxHeight()) { twoPoint = true; reset() }
     }
     val step2 = twoPoint && firstMeasured != null
     Note(
-        if (!twoPoint) "Aim the centre (or your S1 spot) at a surface of known temperature, e.g. an ice-water bath (0 °C) or a reference blackbody. Enter its true temperature, let the reading settle, then capture."
+        if (!twoPoint) "Aim the center (or your S1 spot) at a surface of known temperature, such as an ice-water bath (0 °C) or a reference blackbody. Enter its true temperature, let the reading settle, then capture."
         else if (!step2) "Step 1 of 2: aim at the first reference (e.g. ice-water bath, 0 °C), enter its true temperature and capture."
         else "Step 2 of 2: aim at a second reference at least 2 °C away (e.g. 37 °C or boiling water), enter its true temperature and capture.",
     )
@@ -177,7 +177,7 @@ private fun Wizard(state: OpenIrState, onApply: (Calibration) -> Unit) {
     Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button({
             val r = ref.toTemp(); val raw = state.spotRaw()
-            if (r == null || raw == null) { message = "Enter a valid reference temperature first"; return@Button }
+            if (r == null || raw == null) { message = "Enter a valid reference temperature first."; return@Button }
             val m = state.uncalibratedCelsius(raw)
             if (!twoPoint) {
                 val frame = state.frame ?: return@Button
@@ -192,7 +192,7 @@ private fun Wizard(state: OpenIrState, onApply: (Calibration) -> Unit) {
                 if (cal == null) message = "Points are too close together (need ≥ 2 °C apart and a sensible slope). Try a different second reference."
                 else { onApply(cal); reset(); message = "Calibration applied: slope ${formatFixed(cal.slope, 4)}, offset ${formatFixed(cal.offsetC, 2)} °C" }
             }
-        }, shape = RoundedCornerShape(2.dp)) { Text(if (!twoPoint) "Capture & apply" else if (!step2) "Capture point 1" else "Capture point 2 & apply") }
+        }, shape = RoundedCornerShape(2.dp)) { Text(if (!twoPoint) "Capture & Apply" else if (!step2) "Capture Point 1" else "Capture Point 2 & Apply") }
         TextButton({ reset() }, shape = RoundedCornerShape(2.dp)) { Text("Cancel") }
     }
     message?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(top = 6.dp)) }

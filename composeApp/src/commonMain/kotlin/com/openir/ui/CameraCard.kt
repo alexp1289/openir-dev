@@ -56,10 +56,10 @@ data class CameraHeadline(val title: String, val subtitle: String)
 fun cameraHeadline(d: ConnectedCameraDetails?, demoMode: Boolean): CameraHeadline = when (cameraDot(d?.connectionState)) {
     CameraDot.DISCONNECTED -> CameraHeadline(
         "No Camera Connected",
-        "Plug in a supported thermal camera via USB. Until then OpenIR can show simulated heat in Demo Mode.",
+        "Plug in a supported thermal camera via USB. Until then, OpenIR can show simulated heat in Demo Mode.",
     )
     CameraDot.CHECKING -> CameraHeadline(
-        "Connecting to Camera...",
+        "Connecting to Camera…",
         "${d!!.modelName} · " + if (demoMode) "Paused in Demo Mode" else "Initializing stream",
     )
     CameraDot.CONNECTED -> CameraHeadline(

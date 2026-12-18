@@ -26,7 +26,7 @@ private class HelpTopic(val title: String, val body: String, val tip: String)
 
 private val topics = listOf(
     HelpTopic(
-        "Shutter & Photo / Video toggle",
+        "Shutter & Photo / Video Toggle",
         "The round button is your shutter, just like on a phone camera. The small Photo | Video switch next to it chooses what the shutter does: Photo snaps a still thermal picture, Video records a thermal movie. While a video is recording the switch is locked, the red dot turns into a stop square, and a little timer counts up.",
         "Use Photo to capture a moment you want to keep or share. Use Video when something changes over time, like a circuit board warming up.",
     ),
@@ -37,23 +37,23 @@ private val topics = listOf(
     ),
     HelpTopic(
         "ΔT Baseline (What Changed Since Now)",
-        "Tap ΔT Baseline (or press B) to remember how things look right now. The colors then show how much each spot has changed since that moment: warmer than before toward the hot end of the color bar, cooler toward the cold end, and no change in the middle. It is great for seeing what a circuit, battery or motor heats up while it runs.",
-        "The color bar shows the change (for example +2.0° to -2.0°) instead of absolute temperatures, but spots, boxes, CSV and saved photos still measure the real temperature. Tap ΔT Baseline or press B again to go back to normal. It also clears if you rotate or mirror the picture, change camera, or open a saved capture.",
+        "Tap ΔT Baseline (or press B) to remember how things look right now. The colors then show how much each spot has changed since that moment: warmer than before toward the hot end of the color bar, cooler toward the cold end, and no change in the middle. It is great for seeing what a circuit, battery, or motor heats up while it runs.",
+        "The color bar shows the change (for example +2.0° to -2.0°) instead of absolute temperatures, but spots, boxes, CSV, and saved photos still measure the real temperature. Tap ΔT Baseline or press B again to go back to normal. It also clears if you rotate or mirror the picture, change camera, or open a saved capture.",
     ),
     HelpTopic(
         "NUC (Refresh Image)",
         "Thermal sensors slowly build up grain or faint lines as they warm up. Tap NUC to briefly click the camera's tiny internal shutter and refresh the picture so it looks crisp and reads accurately again. The picture freezes for about half a second while it happens.",
-        "Use it when the image looks grainy, streaky or blotchy, or after moving from a cold place to a warm one.",
+        "Use it when the image looks grainy, streaky, or blotchy, or after moving from a cold place to a warm one.",
     ),
     HelpTopic(
         "High Gain / Low Gain (Temperature Range)",
-        "High Gain gives you maximum detail for everyday temperatures, like checking walls, pets or circuit boards. Switch to Low Gain if you are looking at extreme heat, like engines, exhausts or ovens, so the sensor doesn't max out.",
+        "High Gain gives you maximum detail for everyday temperatures, like checking walls, pets, or circuit boards. Switch to Low Gain if you are looking at extreme heat, like engines, exhausts, or ovens, so the sensor doesn't max out.",
         "Start with High Gain. If hot things look washed out or stuck at the top of the scale, try Low Gain.",
     ),
     HelpTopic(
         "Calibration & Emissivity (Surface Type)",
-        "Different surfaces radiate heat differently. Matte surfaces, like electrical tape or skin, read accurately right away, while shiny bare metal reflects heat around it like a mirror. Open Settings → Calibrate to pick your surface type, or to fine-tune temperature accuracy against something whose temperature you already know. A small CAL badge appears on screen while you're using a custom setting.",
-        "Use it when measuring shiny metal, or when a reading looks off compared with a thermometer. For tape, paint and skin you can usually leave it alone.",
+        "Different surfaces radiate heat differently. Matte surfaces, like electrical tape or skin, read accurately right away, while shiny bare metal reflects heat around it like a mirror. Open Settings → Calibration & Profile → Calibrate to pick your surface type, or to fine-tune temperature accuracy against something whose temperature you already know. A small CAL badge appears on screen while you're using a custom setting.",
+        "Use it when measuring shiny metal, or when a reading looks off compared with a thermometer. For tape, paint, and skin, you can usually leave it alone.",
     ),
     HelpTopic(
         "How to Pick a Surface Finish",
@@ -62,37 +62,37 @@ private val topics = listOf(
     ),
     HelpTopic(
         "3D View & Camera Overlay",
-        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Camera Overlay (Settings → Camera overlay) blends your phone's or webcam's regular camera outline on top of the thermal view so you can easily recognize objects in the dark or up close.",
+        "3D View turns heat into a 3D terrain map where hot spots rise up like peaks; drag to look around and pinch to zoom. Camera Overlay (Settings → HUD & Overlays → Camera overlay & alignment) blends your phone's or webcam's regular camera outline on top of the thermal view so you can easily recognize objects in the dark or up close.",
         "Use 3D View to spot the single hottest point at a glance. Use Camera Overlay when you can't tell what you're looking at in the thermal picture.",
     ),
     HelpTopic(
         "Denoising (Smooth Picture)",
-        "Smooths out static snow or grain on stationary objects by averaging a few frames together. You'll find it in Settings → Image quality. It's off by default so the picture stays instant.",
+        "Smooths out static snow or grain on stationary objects by averaging a few frames together. You'll find it in Settings → Display & GPU. It's off by default so the picture stays instant.",
         "Leave it off while moving around quickly, and turn it on when holding still on a tiny target.",
     ),
     HelpTopic(
         "Spots, Boxes & the Color Bar",
-        "Turn on Spots in the bottom bar. Then tap the image to place a spot meter (up to 5). Drag a spot to move it, tap it or press and hold to remove it. Drag across empty image to draw a box that shows the lowest, highest and average temperature inside it. Clear All removes every spot, box and line. The hottest and coldest points can also be marked automatically (Settings → HUD & Overlays).\n\nThe color bar on the right shows which color means which temperature. Tap the bar to switch color styles, like Ironbow or White Hot. Tap the top or bottom temperature on the bar to type exact limits, or drag it up and down to move that limit (this also locks the span).",
+        "Turn on Spots in the bottom bar. Then tap the image to place a spot meter (up to 5). Drag a spot to move it, tap it or press and hold to remove it. Drag across empty image to draw a box that shows the lowest, highest, and average temperature inside it. Clear All removes every spot, box, and line. The hottest and coldest points can also be marked automatically (Settings → HUD & Overlays).\n\nThe color bar on the right shows which color means which temperature. Tap the bar to switch color styles, like Ironbow or White Hot. Tap the top or bottom temperature on the bar to type exact limits, or drag it up and down to move that limit (this also locks the span).",
         "Use spots when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
     ),
     HelpTopic(
         "Line Profile (Temperature Along a Line)",
-        "A line profile graphs the temperature along any line you draw, handy for checking how heat spreads along a wire, trace or pipe. Turn on Spots, tap the Tool chip in the top-left box so it says Tool: Line, then drag across the image. A graph appears at the bottom-left. Touch or hover over the graph or line to read the temperature at that point, and tap the graph readout to switch its bottom axis between pixels and percent. Tap away from the line to remove it.",
+        "A line profile graphs the temperature along any line you draw, handy for checking how heat spreads along a wire, trace, or pipe. Turn on Spots, tap the Tool chip in the top-left box so it says Tool: Line, then drag across the image. A graph appears at the bottom-left. Touch or hover over the graph or line to read the temperature at that point, and tap the graph readout to switch its bottom axis between pixels and percent. Tap away from the line to remove it.",
         "Use it to compare many points at once instead of placing lots of spots. Switch the chip back to Tool: Spot to place spots again.",
     ),
     HelpTopic(
         "Histogram (How Much Is How Hot)",
         "The histogram is a small chart of how many pixels are at each temperature. A tall bar means a lot of the picture is at that temperature, and a lone bar far to the right is a small hot area. Markers show your color limits and any highlight or alarm temperatures. Turn it on in Settings → HUD & Overlays → Live histogram. Tap the chart to switch between linear and log (log makes small hot areas easier to see).",
-        "Look at it when the image looks washed out: it shows whether the scene has one big temperature or several.",
+        "Look at it when the image looks washed out—it shows whether the scene has one big temperature or several.",
     ),
     HelpTopic(
         "Highlight Hot or Cold Areas (Isotherm)",
-        "This paints every pixel above (or below) a temperature you choose in a bright color, so anything past your limit jumps out. Turn it on in Settings → HUD & Overlays → Highlight pixels crossing a temperature, pick Above or Below, set the temperature with the + and − buttons and choose a color. An ALARM pill appears on the main screen while something crosses the line; tap it to adjust.",
+        "This paints every pixel above (or below) a temperature you choose in a bright color, so anything past your limit jumps out. Turn it on in Settings → HUD & Overlays → Highlight pixels crossing a temperature, pick Above or Below, set the temperature with the + and − buttons, and choose a color. An ALARM pill appears on the main screen while something crosses the line; tap it to adjust.",
         "Great for finding anything hotter than a safe limit, like a part over 60°C.",
     ),
     HelpTopic(
         "Temperature Alarms",
-        "Alarms warn you when something gets too hot or too cold. In Settings → HUD & Overlays, turn on the High alarm, the Low alarm or both, and set each limit. A banner shows while the hottest or coldest point in view is past a limit. Audible alert adds a beep.",
+        "Alarms warn you when something gets too hot or too cold. In Settings → HUD & Overlays, turn on the High alarm, the Low alarm, or both, and set each limit. A banner shows while the hottest or coldest point in view is past a limit. Audible alert adds a beep.",
         "Use the High alarm to watch something that might overheat while you do other work.",
     ),
     HelpTopic(
@@ -102,7 +102,7 @@ private val topics = listOf(
     ),
     HelpTopic(
         "Log CSV (Temperature Over Time)",
-        "Log CSV saves the center, hottest and coldest temperature to a spreadsheet file (CSV) as time passes: a tiny alternative to video. Tap Log CSV in the bottom bar to start and tap it again to stop. Choose how often it saves in Settings → Capture & Media. The file is saved in the CSV folder inside your save folder and opens in any spreadsheet app.",
+        "Log CSV saves the center, hottest, and coldest temperature to a spreadsheet file (CSV) as time passes—a tiny alternative to video. Tap Log CSV in the bottom bar to start and tap it again to stop. Choose how often it saves in Settings → Capture & Media. The file is saved in the CSV folder inside your save folder and opens in any spreadsheet app.",
         "Use it to see how a part warms up over minutes or hours, then make a chart in your spreadsheet.",
     ),
     HelpTopic(
@@ -113,11 +113,11 @@ private val topics = listOf(
     HelpTopic(
         "Rotate & Mirror",
         "If the picture is sideways or upside down, such as with a right-angle USB-C adapter, tap the Rotate chip in the top-left box to turn it 90° at a time. For mirror options, go to Settings → Display & GPU → Orientation. Spots and boxes follow the picture. The setting is saved separately for each camera.",
-        "Rotate before you start recording: a video keeps one fixed orientation.",
+        "Rotate before you start recording—a video keeps one fixed orientation.",
     ),
     HelpTopic(
         "Clean View (Hide the Buttons)",
-        "Hide HUD in the bottom bar hides all the buttons for a clean picture, with spot readouts left in place. Tap Show controls at the bottom-right to bring them back. On desktop, the H key does the same. Buttons also fade by themselves after a few seconds of no touching; change how long in Settings → HUD & Overlays.",
+        "Hide HUD in the bottom bar hides all the buttons for a clean picture, with spot readouts left in place. Tap Show Controls at the bottom-right to bring them back. On desktop, the H key does the same. Buttons also fade by themselves after a few seconds of no touching; change how long in Settings → HUD & Overlays.",
         "Use Clean View when you want to screenshot or show the picture without buttons covering it.",
     ),
     HelpTopic(
@@ -127,8 +127,8 @@ private val topics = listOf(
     ),
     HelpTopic(
         "Play Back & Measure a Saved Capture",
-        "Playback lets you look back at a photo or video you saved earlier and measure it, with no camera connected. Add spots, draw a box or a line, change colors, switch units: it all works on the saved capture just like live.\n\nSaving for playback:\n• Photos: on by default. Every photo also saves a small data file with its full temperature data.\n• Videos: off by default, because these data files are large (much bigger than the video itself). To turn it on: Settings → Capture & Media → Open a saved capture for playback → Turn on saving for playback, or switch on \"Save data for playback with videos\" in Settings → Capture & Media.\n\nThen capture something:\n• Photo: set the switch next to the round shutter to Photo and tap the shutter.\n• Video: set the switch to Video, tap the shutter to start and tap it again to stop. (No Video switch means video recording isn't available on this device.)\n\nThen play it back:\n1. Settings → Capture & Media → Open a saved capture for playback, or press and hold Files on the main screen.\n2. Pick a capture. A video shows Play / Pause, frame step, a slider to scrub and a speed button (0.25x to 4x). On desktop, Space plays or pauses and the left / right arrows step.\n3. Measure as normal. The live camera is paused while a capture is open.\n4. Tap Close, press Esc or use Back to return to live.\n\nFor the curious: photos save as .oir files and videos as .oirs files, next to your normal photos and videos.",
-        "Turn video saving on before you record, because it only applies to new videos. Open captures from your computer's SSD or your phone's internal storage; SD cards and other slower storage can stutter.",
+        "Playback lets you look back at a photo or video you saved earlier and measure it, with no camera connected. Add spots, draw a box or a line, change colors, or switch units—it all works on the saved capture just like live.\n\nSaving for playback:\n• Photos: on by default. Every photo also saves a small data file with its full temperature data.\n• Videos: off by default, because these data files are large (much bigger than the video itself). To turn it on: Settings → Capture & Media → Open a Saved Capture for Playback → Turn On Saving for Playback, or switch on \"Save data for playback with videos\" in Settings → Capture & Media.\n\nThen capture something:\n• Photo: set the switch next to the round shutter to Photo and tap the shutter.\n• Video: set the switch to Video, tap the shutter to start and tap it again to stop. (No Video switch means video recording isn't available on this device.)\n\nThen play it back:\n1. Settings → Capture & Media → Open a Saved Capture for Playback, or press and hold Files on the main screen.\n2. Pick a capture. A video shows Play / Pause, frame step, a slider to scrub, and a speed button (0.25x to 4x). On desktop, Space plays or pauses and the left / right arrows step.\n3. Measure as normal. The live camera is paused while a capture is open.\n4. Tap Close, press Esc or use Back to return to live.\n\nFor the curious: photos save as .oir files and videos as .oirs files, next to your normal photos and videos.",
+        "Turn video saving on before you record, because it only applies to new videos. Open captures from your computer's SSD or your phone's internal storage—SD cards and other slower storage can stutter.",
     ),
 )
 

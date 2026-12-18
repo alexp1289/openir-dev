@@ -136,7 +136,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     }
 
     // Footer: privacy note, folder, and folder utilities. Individual files are browsed through the system file manager.
-    Text("Records USB & driver activity only \u2014 never images or personal data.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = sub)
+    Text("Records USB and driver activity only\u2014never images or personal data.", Modifier.padding(top = 10.dp), fontSize = 12.sp, color = sub)
     Text("Saved to ${store.describeReportLocation()}", Modifier.padding(top = 2.dp), fontSize = 12.sp, color = sub)
     Text("manual/, background/ and crashes/ subfolders", fontSize = 12.sp, color = sub)
     OutlinedButton({ openSaveFolder(state, FileKind.DIAGNOSTICS_LOGS) }, Modifier.fillMaxWidth().padding(top = 8.dp), shape = RoundedCornerShape(2.dp)) { Text("Open Save Folder", maxLines = 1) }
@@ -146,7 +146,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     pending?.let { frozen ->
         Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.padding(14.dp)) {
-                Text("Unsaved log", style = MaterialTheme.typography.titleMedium)
+                Text("Unsaved Log", style = MaterialTheme.typography.titleMedium)
                 Text("${frozen.entries.size} events are staged and waiting for a description.", Modifier.padding(top = 2.dp), fontSize = 13.sp, color = sub)
                 Button({ state.screen = Screen.DESCRIBE_LOG }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Describe & Save Log") }
             }
@@ -156,7 +156,7 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false }, shape = RoundedCornerShape(4.dp),
-            title = { Text("Clear all logs?") },
+            title = { Text("Clear All Logs?") },
             text = { Text("This permanently deletes every saved log in manual/, background/ and crashes/, and clears the in-memory background log. This cannot be undone.") },
             confirmButton = {
                 TextButton({
@@ -207,7 +207,7 @@ fun DescribeLogScreen(state: OpenIrState, hud: HudController) {
         OutlinedTextField(
             description, { description = it }, Modifier.fillMaxWidth().padding(top = 10.dp),
             label = { Text("Description (required)") },
-            placeholder = { Text("Subject #1: ...\nSubject #2: ...") },
+            placeholder = { Text("Subject #1: …\nSubject #2: …") },
             minLines = 5, maxLines = 12,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         )
@@ -223,6 +223,6 @@ fun DescribeLogScreen(state: OpenIrState, hud: HudController) {
         }, Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = description.isNotBlank(), shape = RoundedCornerShape(2.dp)) { Text("Save Log") }
         OutlinedButton({ OpenIrLogger.discardPending(); description = ""; state.toast = "Log discarded"; state.screen = Screen.LIVE },
             Modifier.padding(top = 8.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp)) { Text("Discard Log") }
-        Text("Back keeps the log staged; find it again under Settings \u2192 Diagnostics \u2192 Debug Logs.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
+        Text("Back keeps the log staged; find it again under Settings \u2192 Diagnostics & Logs \u2192 Debug Logs.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
     }
 }

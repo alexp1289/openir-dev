@@ -59,7 +59,7 @@ fun UsbAccessDialog(helper: UsbAccessHelper, denied: StateFlow<Boolean>, onDismi
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         shape = RoundedCornerShape(4.dp),
-        title = { Text("USB camera needs permission") },
+        title = { Text("USB Camera Needs Permission") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Linux needs a one-time USB permission setup before OpenIR can talk to your Thermal Master camera. " +
