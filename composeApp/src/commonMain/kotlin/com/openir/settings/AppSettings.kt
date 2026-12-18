@@ -176,7 +176,7 @@ class AppSettings(private val store: Settings = Settings()) {
     var showHotSpot by boolPref("showHotSpot", true)
     var showColdSpot by boolPref("showColdSpot", true)
     /** Master switch for the auto hot / cold spot markers (the HUD "Spots" button). */
-    var showSpots by boolPref("showSpots", true)
+    var showSpots by boolPref("showSpots", false)
     var showScaleBar by boolPref("showScaleBar", true)
     /** Live raw histogram docked in the HUD (off by default so the HUD stays uncluttered). */
     var showHistogram by boolPref("showHistogram", false)
