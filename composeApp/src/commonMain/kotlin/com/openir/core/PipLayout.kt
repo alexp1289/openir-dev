@@ -23,11 +23,26 @@ object PipLayout {
     const val SHOW_CONTROLS_CLEARANCE_DP = 54f
 
     /**
+     * Height / width of the window. It depends only on the screen (4:3 on wide screens, 3:4 on tall ones), never on the lens, so the
+     * window stays the same size whichever camera is picked; the image fills it with [fillSource] instead of changing its shape.
+     */
+    fun boxAspect(viewW: Float, viewH: Float): Float = if (viewW >= viewH) 0.75f else 4f / 3f
+
+    /** The centered part of an [imgW] × [imgH] image that fills a [boxW] × [boxH] box with no stretching (the edges are trimmed, not squeezed). */
+    fun fillSource(imgW: Float, imgH: Float, boxW: Float, boxH: Float): Rect {
+        if (imgW <= 0f || imgH <= 0f || boxW <= 0f || boxH <= 0f) return Rect(0f, 0f, imgW, imgH)
+        val boxAspect = boxW / boxH
+        val imgAspect = imgW / imgH
+        return if (imgAspect > boxAspect) { val w = imgH * boxAspect; Rect((imgW - w) / 2f, 0f, (imgW + w) / 2f, imgH) }
+        else { val h = imgW / boxAspect; Rect(0f, (imgH - h) / 2f, imgW, (imgH + h) / 2f) }
+    }
+
+    /**
      * @param viewW view size in px
      * @param insets safe-area insets in px (left, top, right, bottom): system bars and cutouts
      * @param bottomClearancePx space from the safe-area bottom that the HUD bar, shutter row, or docked plots occupy right now
      * @param rightReservePx space at the right edge reserved for the scale bar and shutter rail
-     * @param aspect camera image height / width (the box is locked to it)
+     * @param aspect box height / width, normally [boxAspect] (the same for every lens)
      * @return the box, or null when there is no room for a usable window
      */
     fun plan(

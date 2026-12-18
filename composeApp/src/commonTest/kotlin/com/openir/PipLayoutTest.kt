@@ -24,6 +24,20 @@ class PipLayoutTest {
         }
     }
 
+    @Test fun boxShapeNeverDependsOnTheLens() {
+        assertEquals(0.75f, PipLayout.boxAspect(1200f, 800f), 0.001f)
+        assertEquals(4f / 3f, PipLayout.boxAspect(800f, 1200f), 0.001f)
+    }
+
+    @Test fun imageFillsTheBoxByTrimmingNotStretching() {
+        for ((iw, ih) in listOf(640f to 480f, 1280f to 720f, 480f to 640f, 800f to 800f)) {
+            val s = PipLayout.fillSource(iw, ih, 300f, 225f)
+            assertEquals(300f / 225f, s.width / s.height, 0.01f)
+            assertEquals(iw / 2f, s.center.x, 0.01f); assertEquals(ih / 2f, s.center.y, 0.01f)
+            assertTrue(s.left >= 0f && s.top >= 0f && s.right <= iw + 0.01f && s.bottom <= ih + 0.01f)
+        }
+    }
+
     @Test fun landscapeBoxIsLargerThanTheOldFixedSizeButStaysBounded() {
         val r = assertNotNull(plan(2400f, 1080f, clearance = 90f, d = 2f))
         assertTrue(r.width <= PipLayout.MAX_WIDTH_DP * 2f + 0.01f)

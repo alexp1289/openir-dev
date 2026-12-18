@@ -91,11 +91,14 @@ class VisibleCameraController(private val state: OpenIrState) {
     }
 }
 
-/** Draws the visible-light image filling the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]); the box already has the image's aspect ratio. */
+/** Draws the visible-light image filling the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]). */
 fun DrawScope.drawVisible(img: ImageBitmap, mirror: Boolean, target: Rect) {
     clipRect(target.left, target.top, target.right, target.bottom) {
         scale(if (mirror) -1f else 1f, 1f, pivot = target.center) {
-            drawImage(img, dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt().coerceAtLeast(1), target.height.toInt().coerceAtLeast(1)))
+            // Fill the fixed-size box with the middle of the image (never stretched), so every lens shows at the same window size.
+            val src = com.openir.core.PipLayout.fillSource(img.width.toFloat(), img.height.toFloat(), target.width, target.height)
+            drawImage(img, srcOffset = IntOffset(src.left.toInt(), src.top.toInt()), srcSize = IntSize(src.width.toInt().coerceAtLeast(1), src.height.toInt().coerceAtLeast(1)),
+                dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt().coerceAtLeast(1), target.height.toInt().coerceAtLeast(1)), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
         }
     }
     drawRect(Color.White.copy(alpha = 0.8f), target.topLeft, target.size, style = Stroke(1.5f * density))
