@@ -73,6 +73,25 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         return d.await()
     }
 
+    /**
+     * Picks the stream size from what the selected lens reports it can output (YUV_420_888), so each lens is shown at its own native shape.
+     * Takes the largest size up to about 0.8 megapixels (the window is small and every pixel is converted on the CPU), preferring the lens's
+     * full-sensor aspect ratio. Falls back to 640×480 when the camera reports nothing usable.
+     */
+    private fun previewSize(id: String): Pair<Int, Int> = runCatching {
+        val ch = manager.getCameraCharacteristics(id)
+        val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty().toList()
+        if (sizes.isEmpty()) return@runCatching 640 to 480
+        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val sensorAspect = if (active != null && active.height() > 0) active.width().toDouble() / active.height() else 4.0 / 3
+        val cap = 800_000
+        val fits = sizes.filter { it.width * it.height <= cap && it.width >= 160 && it.height >= 120 }
+        val pool = fits.ifEmpty { listOf(sizes.minBy { it.width * it.height }) }
+        val native = pool.filter { kotlin.math.abs(it.width.toDouble() / it.height - sensorAspect) < 0.03 }.ifEmpty { pool }
+        val best = native.maxBy { it.width * it.height }
+        best.width to best.height
+    }.getOrDefault(640 to 480)
+
     override suspend fun open(index: Int, onFrame: (Int, Int, IntArray) -> Unit): (() -> Unit)? {
         if (!ensurePermission()) return null
         val rear = ids()
@@ -92,7 +111,7 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         }
         if (device == null) { thread.quitSafely(); return null }
 
-        val w = 640; val h = 480
+        val (w, h) = previewSize(id)
         val sensorOrientation = runCatching { manager.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_ORIENTATION) }.getOrNull() ?: 90
         val reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ r ->
