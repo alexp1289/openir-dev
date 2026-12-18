@@ -95,7 +95,7 @@ internal fun renderSnapshotSized(
         drawRect(androidx.compose.ui.graphics.Color.Black)
         drawImage(img, dstOffset = IntOffset.Zero, dstSize = IntSize(w, h), filterQuality = FilterQuality.None)
         if (overlays) {
-            val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot && s.showSpots, s.showColdSpot && s.showSpots, s.showAverage, unitPx)
+            val style = MarkerStyle(s.unit, s.decimals, s.showCenterSpot, s.showHotSpot, s.showColdSpot, s.showAverage, unitPx)
             drawMarkers(a, Rect(Offset.Zero, Size(w.toFloat(), h.toFloat())), style, state::celsius, measurer)
             val whole = Rect(Offset.Zero, Size(w.toFloat(), h.toFloat()))
             val two = s.spot2Enabled

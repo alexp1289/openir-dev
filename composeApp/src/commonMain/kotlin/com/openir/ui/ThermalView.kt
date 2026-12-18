@@ -195,7 +195,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
                 pipClearanceDp * density, reservePx, com.openir.core.PipLayout.boxAspect(size.width, size.height),
             )?.let { box -> drawVisible(vis, settings.pipMirror, box) }
         }
-        val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
+        val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot, settings.showColdSpot, settings.showAverage, density,
             rightReserve = reservePx)
         drawMarkers(a, plan.dst, style, state::celsius, measurer)
         pillHolder[0] = null

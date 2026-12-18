@@ -155,7 +155,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val roiCache = com.openir.core.RoiStatsCache()
     /** Everything (besides the raw matrix) that changes raw -> Celsius; equal keys mean cached ROI stats are still valid. */
     fun radiometryKey(): Any? { val f = frame ?: return null; return listOf(settings.calibration(f.profile.id, f.gain), settings.environment, f.gain, f.profile.id) }
-    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted); the HUD Tool chip and Settings → HUD & Overlays → Measuring tool both write it. */
+    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted); the HUD Spot / Line buttons and Settings → HUD & Overlays → Measuring both go through [setMeasureMode]. */
     var measureTool by mutableStateOf(com.openir.core.MeasureTool.SPOT)
     /** The line probe in normalised displayed-frame space; camera-bound like [spots] and carried through orientation changes. */
     var line by mutableStateOf<com.openir.core.LineProbe?>(null)
@@ -1001,7 +1001,18 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
     /** The one place Spots turns on or off (HUD button and Settings switch): turning it off also clears every placed spot, box, and line. */
     fun setSpotsEnabled(on: Boolean) { settings.showSpots = on; if (!on) clearAllMeasurements() }
-    fun toggleSpots() = setSpotsEnabled(!settings.showSpots)
+    /** Off, Spot, or Line: the one measuring mode shared by the HUD Spot / Line buttons and the Settings row. */
+    val measureMode: com.openir.core.MeasureMode get() = com.openir.core.MeasureMode.of(settings.showSpots, measureTool, settings.spot2Enabled)
+    /** Sets the measuring mode. Off clears every spot, box, and line; Spot and Line keep what is already placed. Line is refused in the legacy S2 flow. */
+    fun setMeasureMode(mode: com.openir.core.MeasureMode) {
+        when (mode) {
+            com.openir.core.MeasureMode.OFF -> setSpotsEnabled(false)
+            com.openir.core.MeasureMode.SPOT -> { measureTool = com.openir.core.MeasureTool.SPOT; settings.showSpots = true }
+            com.openir.core.MeasureMode.LINE -> if (!settings.spot2Enabled) { measureTool = com.openir.core.MeasureTool.LINE; settings.showSpots = true }
+        }
+    }
+    /** A tap on the HUD Spot or Line button: the lit one turns measuring off, the other one switches to it. */
+    fun tapMeasureButton(button: com.openir.core.MeasureMode) = setMeasureMode(com.openir.core.MeasureMode.afterTap(measureMode, button))
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         settings.palette = com.openir.core.PaletteCycle.next(settings.palette, settings.paletteFavorites); render()

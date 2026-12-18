@@ -125,7 +125,10 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
 
         // These mirror the buttons on the main screen. Both sides read and write the same state, so a change on either side shows up on the other at once.
-        SwitchRow(SettingsCatalog.SPOTS, s.showSpots) { state.setSpotsEnabled(it) }
+        Text(SettingsCatalog.MEASURING.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MEASURING.id))
+        // Same state as the joined Spot / Line buttons on the HUD. The legacy S2 flow has no line tool, so Line is not offered there.
+        ChoiceRow(com.openir.core.MeasureMode.entries.filter { it != com.openir.core.MeasureMode.LINE || !s.spot2Enabled }, state.measureMode, { it.label }) { state.setMeasureMode(it) }
+        Hint(SettingsCatalog.MEASURING.summary)
         SwitchRow(SettingsCatalog.CLEAN_VIEW, s.cleanView) { s.cleanView = it }
         SwitchRow(SettingsCatalog.LOCK_SPAN, state.spanLockActive) { state.setSpanLockActive(it) }
         if (state.playback == null) SwitchRow(SettingsCatalog.BASELINE, state.baselineActive) { if (it != state.baselineActive) state.toggleBaseline() }
@@ -141,9 +144,6 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         Text(SettingsCatalog.UNIT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.UNIT.id))
         ChoiceRow(com.openir.core.TempUnit.entries, s.unit, { it.symbol }) { s.unit = it } // the same property the HUD °C / °F / K buttons write
         Hint(SettingsCatalog.UNIT.summary)
-        Text(SettingsCatalog.MEASURE_TOOL.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MEASURE_TOOL.id))
-        ChoiceRow(com.openir.core.MeasureTool.entries, state.measureTool, { if (it == com.openir.core.MeasureTool.LINE) "Line" else "Spot" }) { state.measureTool = it } // same state as the HUD Tool chip
-        Hint(SettingsCatalog.MEASURE_TOOL.summary)
         SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
         SwitchRow(SettingsCatalog.SCALE_BAR, s.showScaleBar) { s.showScaleBar = it }
         SwitchRow(SettingsCatalog.HISTOGRAM, s.showHistogram) { s.showHistogram = it }
@@ -154,7 +154,7 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.HOT_SPOT, s.showHotSpot) { s.showHotSpot = it }
         SwitchRow(SettingsCatalog.COLD_SPOT, s.showColdSpot) { s.showColdSpot = it }
         SwitchRow(SettingsCatalog.SPOT2, s.spot2Enabled) { s.spot2Enabled = it; if (!it) state.dismissSpot2() }
-        Hint("Spot meters: turn on Spots in the bottom bar, then tap the image to place up to 5 spots (drag to move, tap one to remove) or drag a box for min / max / average. With the S2 switch on, you get the classic two-spot S1 / S2 mode with ΔT instead.")
+        Hint("Spot meters: choose Spot above or tap Spot in the bottom bar, then tap the image to place up to 5 spots (drag to move, tap one to remove) or drag a box for min / max / average. With the S2 switch on, you get the classic two-spot S1 / S2 mode with ΔT instead.")
 
         Section(SettingsSections.HUD_ISOTHERM)
         SwitchRow(SettingsCatalog.ISOTHERM, s.isothermEnabled) { s.isothermEnabled = it }

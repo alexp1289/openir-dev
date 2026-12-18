@@ -5,6 +5,24 @@ import kotlin.math.min
 
 /** Pure (dp) layout rules for the edge HUD, kept free of Compose so they can be unit-tested for clipping. */
 object HudLayout {
+    /**
+     * Splits the bottom-bar items into rows of at most [perRow] slots. An item for which [startsPair] is true is joined with the
+     * next one (two slots wide in total), and a joined pair is never split across two rows.
+     */
+    fun <T> chunkKeepingPairs(items: List<T>, perRow: Int, startsPair: (T) -> Boolean): List<List<T>> {
+        val rows = mutableListOf<List<T>>()
+        var cur = mutableListOf<T>()
+        var i = 0
+        while (i < items.size) {
+            val width = if (startsPair(items[i]) && i + 1 < items.size) 2 else 1
+            if (cur.isNotEmpty() && cur.size + width > perRow) { rows += cur; cur = mutableListOf() }
+            repeat(width) { cur += items[i + it] }
+            i += width
+        }
+        if (cur.isNotEmpty()) rows += cur
+        return rows
+    }
+
     /** Height of each colour-bar endpoint pill (Max / Min). */
     const val ENDPOINT_PILL_DP = 36f
     /** Padding inside the scale card (top and bottom) and gap between pills and gradient. */
