@@ -64,7 +64,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
     // Scale bar (and, in landscape, the shutter rail) sit at the right edge: spot labels / S1 stay clear of them.
     val landscape = viewSize.width > viewSize.height
     val multiWindow by state.services.multiWindow.collectAsState()
-    val reservePx = if (multiWindow) 0f else if (settings.showScaleBar) (if (landscape) 200f else 96f) * density else if (landscape) 104f * density else 0f
+    val reservePx = pipReservePx(multiWindow, settings.showScaleBar, landscape, density)
     // Re-clamp an existing S1 (e.g. after rotation, or enabling the scale bar) so it never sits under the bar.
     LaunchedEffect(plan?.dst, reservePx, settings.userSpotX) {
         val pl = plan ?: return@LaunchedEffect; val f = frame ?: return@LaunchedEffect

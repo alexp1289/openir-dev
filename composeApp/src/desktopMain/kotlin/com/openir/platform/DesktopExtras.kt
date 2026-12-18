@@ -6,7 +6,6 @@ import kotlinx.coroutines.withContext
 import org.bytedeco.ffmpeg.global.avutil
 import org.bytedeco.javacpp.Loader
 import org.bytedeco.javacv.FFmpegFrameGrabber
-import org.bytedeco.javacv.Java2DFrameConverter
 import java.awt.FileDialog
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -26,6 +25,10 @@ class DesktopTextFilePicker : TextFilePicker {
         }.getOrNull()
     }
 }
+
+/** Desktop has no native camera surface: webcam frames go through [DesktopVisibleCamera.open] and Skia draws them on the GPU. */
+@androidx.compose.runtime.Composable
+actual fun VisibleCameraSurface(camera: VisibleCamera, modifier: androidx.compose.ui.Modifier, mirror: Boolean, streamWidth: Int, streamHeight: Int) {}
 
 /** USB webcams through FFmpeg: v4l2 on Linux, DirectShow on Windows. */
 class DesktopVisibleCamera : VisibleCamera {
@@ -47,19 +50,20 @@ class DesktopVisibleCamera : VisibleCamera {
         val grabber = runCatching {
             (if (isWindows) FFmpegFrameGrabber("video=$name").apply { format = "dshow" } else FFmpegFrameGrabber(name).apply { format = "v4l2" }).apply {
                 imageWidth = 640; imageHeight = 480
-                pixelFormat = avutil.AV_PIX_FMT_BGR24
+                pixelFormat = avutil.AV_PIX_FMT_BGRA // FFmpeg converts natively; the bytes already are little-endian ARGB ints
                 start()
             }
         }.getOrNull() ?: return@withContext null
         val running = AtomicBoolean(true)
         thread(isDaemon = true, name = "openir-webcam") {
-            val conv = Java2DFrameConverter()
             try {
                 while (running.get()) {
-                    val img = grabber.grabImage()?.let { conv.convert(it) } ?: continue
-                    val w = img.width; val h = img.height
+                    val f = grabber.grabImage() ?: continue
+                    val w = f.imageWidth; val h = f.imageHeight
+                    val buf = (f.image?.getOrNull(0) as? java.nio.ByteBuffer)?.duplicate()?.order(java.nio.ByteOrder.LITTLE_ENDIAN)?.asIntBuffer() ?: continue
+                    val stride = f.imageStride / 4 // pixels per row in the buffer (may include padding)
                     val px = IntArray(w * h)
-                    img.getRGB(0, 0, w, h, px, 0, w)
+                    for (row in 0 until h) { buf.position(row * stride); buf.get(px, row * w, w) }
                     onFrame(w, h, px)
                 }
             } finally { runCatching { grabber.stop(); grabber.release() } }

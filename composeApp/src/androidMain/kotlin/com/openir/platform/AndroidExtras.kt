@@ -9,7 +9,16 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.graphics.Matrix
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
 import android.media.ImageReader
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
@@ -78,19 +87,113 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
      * Takes the smallest size with a long edge of at least 640 px (the window is small and every pixel is converted on the CPU, so more only costs frame rate), preferring the lens's
      * full-sensor aspect ratio. Falls back to 640×480 when the camera reports nothing usable.
      */
-    private fun previewSize(id: String): Pair<Int, Int> = runCatching {
+    private fun previewSize(id: String, surface: Boolean = false): Pair<Int, Int> = runCatching {
         val ch = manager.getCameraCharacteristics(id)
-        val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty().toList()
+        val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+        val sizes = (if (surface) map?.getOutputSizes(SurfaceTexture::class.java) else map?.getOutputSizes(ImageFormat.YUV_420_888)).orEmpty().toList()
         if (sizes.isEmpty()) return@runCatching 640 to 480
         val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
         val sensorAspect = if (active != null && active.height() > 0) active.width().toDouble() / active.height() else 4.0 / 3
         // Smallest size whose long edge is at least 640 px: the window is small, and every extra pixel only costs frame rate.
         val usable = sizes.filter { it.width >= 160 && it.height >= 120 }.ifEmpty { sizes.toList() }
         val native = usable.filter { kotlin.math.abs(it.width.toDouble() / it.height - sensorAspect) < 0.03 }.ifEmpty { usable }
-        val big = native.filter { maxOf(it.width, it.height) >= 640 }
+        val big = native.filter { maxOf(it.width, it.height) >= (if (surface) 1280 else 640) } // the GPU path costs no CPU per pixel, so it can be sharper
         val best = if (big.isNotEmpty()) big.minBy { it.width * it.height } else native.maxBy { it.width * it.height }
         best.width to best.height
     }.getOrDefault(640 to 480)
+
+    // ---- GPU path: the camera renders straight into a TextureView; no pixel ever visits the CPU -------------------------------------------
+
+    override val supportsSurface = true
+    private var texView: TextureView? = null
+    private var bufW = 0
+    private var bufH = 0
+
+    /** The one preview view, created on first use (main thread) and reused across starts. */
+    fun previewView(): TextureView = texView ?: TextureView(activity).also { tv ->
+        tv.isOpaque = true
+        tv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> applyTransform(v as TextureView) }
+        texView = tv
+    }
+
+    /**
+     * Turns the camera buffer upright for the current display rotation (the framework already rotates it to the device's natural orientation, so only
+     * landscape needs a correction) and keeps it filling the view without stretching. Re-run on every layout and rotation.
+     */
+    fun applyTransform(tv: TextureView, w: Int = bufW, h: Int = bufH) {
+        val vw = tv.width.toFloat(); val vh = tv.height.toFloat()
+        if (vw <= 0f || vh <= 0f || w <= 0 || h <= 0) return
+        @Suppress("DEPRECATION")
+        val rotation = runCatching { activity.windowManager.defaultDisplay.rotation }.getOrDefault(Surface.ROTATION_0)
+        val m = Matrix()
+        val cx = vw / 2f; val cy = vh / 2f
+        when (rotation) {
+            Surface.ROTATION_90, Surface.ROTATION_270 -> {
+                val view = RectF(0f, 0f, vw, vh)
+                val buffer = RectF(0f, 0f, h.toFloat(), w.toFloat())
+                buffer.offset(cx - buffer.centerX(), cy - buffer.centerY())
+                m.setRectToRect(view, buffer, Matrix.ScaleToFit.FILL)
+                val scale = maxOf(vh / h, vw / w)
+                m.postScale(scale, scale, cx, cy)
+                m.postRotate(90f * (rotation - 2), cx, cy)
+            }
+            Surface.ROTATION_180 -> m.postRotate(180f, cx, cy)
+        }
+        tv.setTransform(m)
+    }
+
+    private suspend fun awaitTexture(tv: TextureView): SurfaceTexture = suspendCancellableCoroutine { cont ->
+        tv.surfaceTexture?.takeIf { tv.isAvailable }?.let { cont.resume(it); return@suspendCancellableCoroutine }
+        tv.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) { if (cont.isActive) cont.resume(st) }
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture) = true
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+        cont.invokeOnCancellation { tv.surfaceTextureListener = null }
+    }
+
+    override suspend fun openSurface(index: Int, onSize: (Int, Int) -> Unit): (() -> Unit)? {
+        if (!ensurePermission()) return null
+        val rear = ids()
+        val id = rear.getOrNull(index) ?: rear.firstOrNull() ?: return null
+        val (w, h) = previewSize(id, surface = true)
+        bufW = w; bufH = h
+        onSize(w, h) // lets the window compose (and its view attach) before the camera needs its surface
+        val tv = withContext(Dispatchers.Main) { previewView() }
+        val texture = withTimeoutOrNull(3000) { awaitTexture(tv) } ?: return null
+        texture.setDefaultBufferSize(w, h)
+        val surface = Surface(texture)
+        val thread = HandlerThread("openir-camera").also { it.start() }
+        val handler = Handler(thread.looper)
+        val device = suspendCoroutine<CameraDevice?> { cont ->
+            var done = false
+            runCatching {
+                manager.openCamera(id, object : CameraDevice.StateCallback() {
+                    override fun onOpened(camera: CameraDevice) { if (!done) { done = true; cont.resume(camera) } }
+                    override fun onDisconnected(camera: CameraDevice) { camera.close(); if (!done) { done = true; cont.resume(null) } }
+                    override fun onError(camera: CameraDevice, error: Int) { camera.close(); if (!done) { done = true; cont.resume(null) } }
+                }, handler)
+            }.onFailure { if (!done) { done = true; cont.resume(null) } }
+        }
+        fun releaseAll(session: CameraCaptureSession?) { runCatching { session?.close() }; runCatching { device?.close() }; runCatching { surface.release() }; thread.quitSafely() }
+        if (device == null) { releaseAll(null); return null }
+        val session = suspendCoroutine<CameraCaptureSession?> { cont ->
+            runCatching {
+                @Suppress("DEPRECATION")
+                device.createCaptureSession(listOf(surface), object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(s: CameraCaptureSession) {
+                        runCatching { s.setRepeatingRequest(device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply { addTarget(surface) }.build(), null, handler) }
+                        cont.resume(s)
+                    }
+                    override fun onConfigureFailed(s: CameraCaptureSession) { cont.resume(null) }
+                }, handler)
+            }.onFailure { cont.resume(null) }
+        }
+        if (session == null) { releaseAll(null); return null }
+        withContext(Dispatchers.Main) { applyTransform(tv) }
+        return { releaseAll(session) }
+    }
 
     override suspend fun open(index: Int, onFrame: (Int, Int, IntArray) -> Unit): (() -> Unit)? {
         if (!ensurePermission()) return null
@@ -186,4 +289,15 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         if (session == null) { close(); return null }
         return { close() }
     }
+}
+
+/** Hosts the camera's GPU preview ([TextureView]) inside Compose. The preview is mirrored and kept upright by [AndroidVisibleCamera.applyTransform]. */
+@androidx.compose.runtime.Composable
+actual fun VisibleCameraSurface(camera: VisibleCamera, modifier: Modifier, mirror: Boolean, streamWidth: Int, streamHeight: Int) {
+    val cam = camera as? AndroidVisibleCamera ?: return
+    AndroidView(
+        factory = { cam.previewView() },
+        modifier = modifier,
+        update = { v -> v.scaleX = if (mirror) -1f else 1f; cam.applyTransform(v, streamWidth, streamHeight) },
+    )
 }
