@@ -36,6 +36,6 @@ class PipOnlyTest {
         for (q in listOf("picture", "pip", "webcam", "overlay", "rear camera")) {
             assertTrue(SettingsSearch.search(q, all).any { it.entry.id == SettingsCatalog.VISIBLE_CAMERA.id }, "'$q' should find the PiP entry")
         }
-        assertEquals("Picture-in-Picture camera…", SettingsCatalog.VISIBLE_CAMERA.title)
+        assertEquals("Picture-in-Picture camera", SettingsCatalog.VISIBLE_CAMERA.title)
     }
 }

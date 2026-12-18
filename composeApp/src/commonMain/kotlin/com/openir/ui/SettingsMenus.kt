@@ -149,7 +149,7 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.ALARM_SOUND, s.alarmSound) { s.alarmSound = it }
         if (state.visible.available) {
             Section("Visible-light camera")
-            SettingAnchor(SettingsCatalog.VISIBLE_CAMERA) { OutlinedButton({ state.screen = Screen.LIVE; state.pipPanelOpen = true }, shape = RoundedCornerShape(2.dp)) { Text(SettingsCatalog.VISIBLE_CAMERA.title) } }
+            SettingAnchor(SettingsCatalog.VISIBLE_CAMERA) { PipSettings(state) }
         }
     }
 }

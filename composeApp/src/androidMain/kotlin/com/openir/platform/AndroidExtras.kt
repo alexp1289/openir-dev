@@ -73,6 +73,25 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         return d.await()
     }
 
+    /**
+     * Picks the stream size from what the selected lens reports it can output (YUV_420_888), so each lens is shown at its own native shape.
+     * Takes the largest size up to about 0.8 megapixels (the window is small and every pixel is converted on the CPU), preferring the lens's
+     * full-sensor aspect ratio. Falls back to 640×480 when the camera reports nothing usable.
+     */
+    private fun previewSize(id: String): Pair<Int, Int> = runCatching {
+        val ch = manager.getCameraCharacteristics(id)
+        val sizes = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(ImageFormat.YUV_420_888).orEmpty().toList()
+        if (sizes.isEmpty()) return@runCatching 640 to 480
+        val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+        val sensorAspect = if (active != null && active.height() > 0) active.width().toDouble() / active.height() else 4.0 / 3
+        val cap = 800_000
+        val fits = sizes.filter { it.width * it.height <= cap && it.width >= 160 && it.height >= 120 }
+        val pool = fits.ifEmpty { listOf(sizes.minBy { it.width * it.height }) }
+        val native = pool.filter { kotlin.math.abs(it.width.toDouble() / it.height - sensorAspect) < 0.03 }.ifEmpty { pool }
+        val best = native.maxBy { it.width * it.height }
+        best.width to best.height
+    }.getOrDefault(640 to 480)
+
     override suspend fun open(index: Int, onFrame: (Int, Int, IntArray) -> Unit): (() -> Unit)? {
         if (!ensurePermission()) return null
         val rear = ids()
@@ -92,11 +111,22 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         }
         if (device == null) { thread.quitSafely(); return null }
 
-        val w = 640; val h = 480
+        val (w, h) = previewSize(id)
+        val sensorOrientation = runCatching { manager.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_ORIENTATION) }.getOrNull() ?: 90
         val reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ r ->
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
+                // Re-read the display rotation for every frame so the preview follows the phone through portrait, landscape and reverse rotations.
+                @Suppress("DEPRECATION")
+                val displayDegrees = when (runCatching { activity.windowManager.defaultDisplay.rotation }.getOrDefault(0)) {
+                    android.view.Surface.ROTATION_90 -> 90
+                    android.view.Surface.ROTATION_180 -> 180
+                    android.view.Surface.ROTATION_270 -> 270
+                    else -> 0
+                }
+                // Rear-facing sensors: clockwise rotation that makes the image upright for the current display.
+                val turn = ((sensorOrientation - displayDegrees) % 360 + 360) % 360
                 val px = IntArray(w * h)
                 val y = img.planes[0]; val u = img.planes[1]; val v = img.planes[2]
                 val yb = y.buffer; val ub = u.buffer; val vb = v.buffer
@@ -109,9 +139,16 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
                     val rr = ((c + 409 * cv + 128) shr 8).coerceIn(0, 255)
                     val gg = ((c - 100 * cu - 208 * cv + 128) shr 8).coerceIn(0, 255)
                     val bb = ((c + 516 * cu + 128) shr 8).coerceIn(0, 255)
-                    px[row * w + col] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
+                    val dst = when (turn) {
+                        90 -> col * h + (h - 1 - row)
+                        180 -> (h - 1 - row) * w + (w - 1 - col)
+                        270 -> (w - 1 - col) * h + row
+                        else -> row * w + col
+                    }
+                    px[dst] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
                 }
-                onFrame(w, h, px)
+                // Quarter turns swap width and height, so the aspect ratio (and the PiP box built from it) tracks orientation.
+                if (turn == 90 || turn == 270) onFrame(h, w, px) else onFrame(w, h, px)
             } finally { img.close() }
         }, handler)
 

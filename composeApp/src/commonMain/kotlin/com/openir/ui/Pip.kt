@@ -48,6 +48,7 @@ class VisibleCameraController(private val state: OpenIrState) {
     var message by mutableStateOf<String?>(null); private set
     private var stopper: (() -> Unit)? = null
     private var generation = 0
+    private var starting = false
 
     val available get() = state.services.visibleCamera != null
 
@@ -56,20 +57,32 @@ class VisibleCameraController(private val state: OpenIrState) {
         state.scope.launch { cameras = runCatching { svc.listCameras() }.getOrDefault(emptyList()); if (cameras.isEmpty()) message = "No camera found" }
     }
 
+    /**
+     * Brings the stream in line with what the user wants: running only while Picture-in-Picture is enabled in Settings, shown on the HUD, and the app is in front.
+     * Called on every relevant change, so it is cheap and idempotent. Going to the background releases the camera; coming back reopens it.
+     */
+    fun sync(foreground: Boolean) {
+        val s = state.settings
+        val wanted = available && foreground && s.pipEnabled && s.pipShown
+        if (wanted) { if (!active && !starting) start() } else if (active || starting) stop()
+    }
+
     fun start() {
         val svc = state.services.visibleCamera ?: return
         val gen = ++generation
+        starting = true
         state.scope.launch {
             stopStream()
             message = null
             val s = state.settings
             val st = runCatching { svc.open(s.pipCamera) { w, h, argb -> if (gen == generation) publish(w, h, argb) } }.getOrNull()
-            if (st == null) { message = "Camera unavailable or permission denied"; s.pipEnabled = false }
+            if (gen == generation) starting = false
+            if (st == null) { if (gen == generation) { message = "Camera unavailable or permission denied. Check that OpenIR may use the camera, then turn Picture-in-Picture on again."; s.pipEnabled = false } }
             else if (gen != generation) st() else { stopper = st; active = true }
         }
     }
 
-    fun stop() { generation++; stopStream() }
+    fun stop() { generation++; starting = false; stopStream() }
 
     private fun stopStream() { stopper?.invoke(); stopper = null; active = false; image = null }
 
@@ -78,47 +91,40 @@ class VisibleCameraController(private val state: OpenIrState) {
     }
 }
 
-/** Draws the visible-light image filling the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]); the box already has the image's aspect ratio. */
+/** Draws the visible-light image filling the Picture-in-Picture box [target] (from [com.openir.core.PipLayout]). */
 fun DrawScope.drawVisible(img: ImageBitmap, mirror: Boolean, target: Rect) {
     clipRect(target.left, target.top, target.right, target.bottom) {
         scale(if (mirror) -1f else 1f, 1f, pivot = target.center) {
-            drawImage(img, dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt().coerceAtLeast(1), target.height.toInt().coerceAtLeast(1)))
+            // Fill the fixed-size box with the middle of the image (never stretched), so every lens shows at the same window size.
+            val src = com.openir.core.PipLayout.fillSource(img.width.toFloat(), img.height.toFloat(), target.width, target.height)
+            drawImage(img, srcOffset = IntOffset(src.left.toInt(), src.top.toInt()), srcSize = IntSize(src.width.toInt().coerceAtLeast(1), src.height.toInt().coerceAtLeast(1)),
+                dstOffset = IntOffset(target.left.toInt(), target.top.toInt()), dstSize = IntSize(target.width.toInt().coerceAtLeast(1), target.height.toInt().coerceAtLeast(1)), filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
         }
     }
     drawRect(Color.White.copy(alpha = 0.8f), target.topLeft, target.size, style = Stroke(1.5f * density))
 }
 
-/** Floating panel for the Picture-in-Picture camera. Keeps the live view visible while adjusting. */
+/** Picture-in-Picture camera controls, shown inside Settings → HUD & Overlays so nothing floats over the live view. */
 @Composable
-fun PipPanel(state: OpenIrState, hud: HudController, modifier: Modifier = Modifier) {
-    DisposableEffect(Unit) { hud.lock(); onDispose { hud.unlock() } }
+fun PipSettings(state: OpenIrState) {
     val s = state.settings
     val cam = state.visible
     var menu by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { cam.refresh() }
-    androidx.compose.material3.Surface(
-        modifier.widthIn(max = 460.dp).fillMaxWidth(), shape = RoundedCornerShape(4.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), shadowElevation = 8.dp,
-    ) {
-        Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Picture-in-Picture Camera", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton({ state.pipPanelOpen = false }, shape = RoundedCornerShape(2.dp)) { Text("Close") }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show the rear camera", Modifier.weight(1f), fontSize = 15.sp)
-                Switch(s.pipEnabled, { s.pipEnabled = it; if (it) cam.start() else cam.stop() })
-            }
-            cam.message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
-            Box2 {
-                OutlinedButton({ cam.refresh(); menu = true }, shape = RoundedCornerShape(2.dp)) { Text(cam.cameras.getOrNull(s.pipCamera) ?: "Camera 1") }
-                DropdownMenu(menu, { menu = false }) {
-                    if (cam.cameras.isEmpty()) DropdownMenuItem({ Text("No camera found") }, { menu = false })
-                    cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (s.pipEnabled) cam.start() }) }
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Show the rear camera", Modifier.weight(1f), fontSize = 15.sp)
+            Switch(s.pipEnabled, { s.pipEnabled = it; if (it) s.pipShown = true })
         }
+        cam.message?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error) }
+        Box2 {
+            OutlinedButton({ cam.refresh(); menu = true }, shape = RoundedCornerShape(2.dp)) { Text(cam.cameras.getOrNull(s.pipCamera) ?: "Camera 1") }
+            DropdownMenu(menu, { menu = false }) {
+                if (cam.cameras.isEmpty()) DropdownMenuItem({ Text("No camera found") }, { menu = false })
+                cam.cameras.forEachIndexed { i, n -> DropdownMenuItem({ Text(n) }, { s.pipCamera = i; menu = false; if (cam.active) cam.start() }) }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text("Mirror", Modifier.weight(1f), fontSize = 14.sp); Switch(s.pipMirror, { s.pipMirror = it }) }
     }
 }
 

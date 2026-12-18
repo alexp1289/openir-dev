@@ -24,11 +24,27 @@ class PipLayoutTest {
         }
     }
 
-    @Test fun landscapeBoxIsLargerThanTheOldFixedSizeButStaysBounded() {
-        val r = assertNotNull(plan(2400f, 1080f, clearance = 90f, d = 2f))
-        assertTrue(r.width <= PipLayout.MAX_WIDTH_DP * 2f + 0.01f)
-        assertTrue(r.width >= PipLayout.MIN_WIDTH_DP * 2f - 0.01f)
-        assertTrue(r.height <= (1080f - 90f - 2 * PipLayout.MARGIN_DP * 2f) * PipLayout.MAX_HEIGHT_FRACTION + 0.01f)
+    @Test fun boxShapeNeverDependsOnTheLens() {
+        assertEquals(0.75f, PipLayout.boxAspect(1200f, 800f), 0.001f)
+        assertEquals(4f / 3f, PipLayout.boxAspect(800f, 1200f), 0.001f)
+    }
+
+    @Test fun imageFillsTheBoxByTrimmingNotStretching() {
+        for ((iw, ih) in listOf(640f to 480f, 1280f to 720f, 480f to 640f, 800f to 800f)) {
+            val s = PipLayout.fillSource(iw, ih, 300f, 225f)
+            assertEquals(300f / 225f, s.width / s.height, 0.01f)
+            assertEquals(iw / 2f, s.center.x, 0.01f); assertEquals(ih / 2f, s.center.y, 0.01f)
+            assertTrue(s.left >= 0f && s.top >= 0f && s.right <= iw + 0.01f && s.bottom <= ih + 0.01f)
+        }
+    }
+
+    @Test fun widthIsExactlyAQuarterForEveryLensShape() {
+        for (a in listOf(0.5625f, 0.75f, 1f, 1.333f)) {
+            val r = assertNotNull(plan(2400f, 1800f, clearance = 90f, d = 2f, aspect = a))
+            val free = 2400f - 2 * PipLayout.MARGIN_DP * 2f
+            assertEquals(free * PipLayout.MAX_WIDTH_FRACTION, r.width, 0.01f)
+            assertEquals(a, r.height / r.width, 0.001f)
+        }
     }
 
     @Test fun staysInsideTheViewAndAboveTheHudClearance() {
@@ -45,8 +61,8 @@ class PipLayoutTest {
     }
 
     @Test fun neverEndsUpLargerThanTheSpaceOrWithoutRoom() {
-        val tiny = assertNotNull(plan(120f, 400f))
-        assertTrue(tiny.width <= 120f - 2 * PipLayout.MARGIN_DP)
+        val tiny = assertNotNull(plan(300f, 400f))
+        assertTrue(tiny.width <= 300f - 2 * PipLayout.MARGIN_DP)
         assertNull(plan(40f, 400f))
         assertNull(plan(1000f, 100f, clearance = 90f))
         assertNull(plan(0f, 0f))
