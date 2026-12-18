@@ -3,7 +3,13 @@ package com.openir.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -37,6 +43,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.openir.platform.VisibleCameraSurface
 import com.openir.platform.argbToImageBitmap
 import kotlinx.coroutines.launch
 
@@ -49,6 +56,13 @@ class VisibleCameraController(private val state: OpenIrState) {
     private var stopper: (() -> Unit)? = null
     private var generation = 0
     private var starting = false
+
+    /** True when this platform renders the camera on the GPU through [VisibleCameraSurface] instead of copying frames into [image]. */
+    val surfaceMode get() = state.services.visibleCamera?.supportsSurface == true
+    /** Stream size reported by the GPU path (sensor-shaped); null until the camera has chosen it. */
+    var surfaceSize by mutableStateOf<Pair<Int, Int>?>(null); private set
+    /** True while the on-screen surface host ([PipSurfaceOverlay]) is composed. The GPU camera only runs while something can show it. */
+    var hostAttached by mutableStateOf(false)
 
     val available get() = state.services.visibleCamera != null
 
@@ -63,7 +77,7 @@ class VisibleCameraController(private val state: OpenIrState) {
      */
     fun sync(foreground: Boolean) {
         val s = state.settings
-        val wanted = available && foreground && s.pipEnabled && s.pipShown
+        val wanted = available && foreground && s.pipEnabled && s.pipShown && (!surfaceMode || hostAttached)
         if (wanted) { if (!active && !starting) start() } else if (active || starting) stop()
     }
 
@@ -75,7 +89,10 @@ class VisibleCameraController(private val state: OpenIrState) {
             stopStream()
             message = null
             val s = state.settings
-            val st = runCatching { svc.open(s.pipCamera) { w, h, argb -> if (gen == generation) publish(w, h, argb) } }.getOrNull()
+            val st = runCatching {
+                if (svc.supportsSurface) svc.openSurface(s.pipCamera) { w, h -> if (gen == generation) surfaceSize = w to h }
+                else svc.open(s.pipCamera) { w, h, argb -> if (gen == generation) publish(w, h, argb) }
+            }.getOrNull()
             if (gen == generation) starting = false
             if (st == null) { if (gen == generation) { message = "Camera unavailable or permission denied. Check that OpenIR may use the camera, then turn Picture-in-Picture on again."; s.pipEnabled = false } }
             else if (gen != generation) st() else { stopper = st; active = true }
@@ -84,7 +101,7 @@ class VisibleCameraController(private val state: OpenIrState) {
 
     fun stop() { generation++; starting = false; stopStream() }
 
-    private fun stopStream() { stopper?.invoke(); stopper = null; active = false; image = null }
+    private fun stopStream() { stopper?.invoke(); stopper = null; active = false; image = null; surfaceSize = null }
 
     private fun publish(w: Int, h: Int, argb: IntArray) {
         image = argbToImageBitmap(w, h, argb)
@@ -131,3 +148,44 @@ fun PipSettings(state: OpenIrState) {
 
 @Composable
 private fun Box2(content: @Composable () -> Unit) = androidx.compose.foundation.layout.Box { content() }
+
+/** Space (px) reserved at the right edge for the scale bar and shutter rail; the Picture-in-Picture window stays clear of it. */
+fun pipReservePx(multiWindow: Boolean, showScaleBar: Boolean, landscape: Boolean, density: Float): Float =
+    if (multiWindow) 0f else if (showScaleBar) (if (landscape) 200f else 96f) * density else if (landscape) 104f * density else 0f
+
+/**
+ * GPU Picture-in-Picture: hosts the camera's native surface in the window planned by [com.openir.core.PipLayout] (25% of the free width, shaped like the
+ * lens, docked above the HUD). Composed only on the live view; while it is gone the camera is stopped (see [VisibleCameraController.sync]).
+ */
+@Composable
+fun PipSurfaceOverlay(state: OpenIrState, hud: HudController, modifier: Modifier = Modifier) {
+    val svc = state.services.visibleCamera ?: return
+    val cam = state.visible
+    val s = state.settings
+    if (!cam.surfaceMode || !s.pipEnabled || !s.pipShown) return
+    DisposableEffect(Unit) { cam.hostAttached = true; onDispose { cam.hostAttached = false } }
+    val multiWindow by state.services.multiWindow.collectAsState()
+    val clearanceDp by androidx.compose.animation.core.animateFloatAsState(hud.pipClearanceDp, androidx.compose.animation.core.tween(200))
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val ld = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val insets = androidx.compose.foundation.layout.WindowInsets.safeDrawing
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.fillMaxSize()) {
+        val vw = constraints.maxWidth.toFloat(); val vh = constraints.maxHeight.toFloat()
+        val landscape = vw > vh
+        val ss = cam.surfaceSize
+        // The stream is sensor-shaped (landscape); the upright picture is that shape in landscape and turned on its side in portrait.
+        val aspect = if (ss == null) (if (landscape) 0.75f else 4f / 3f) else if (landscape) ss.second.toFloat() / ss.first else ss.first.toFloat() / ss.second
+        val box = com.openir.core.PipLayout.plan(
+            vw, vh, dens.density,
+            insets.getLeft(dens, ld).toFloat(), insets.getTop(dens).toFloat(), insets.getRight(dens, ld).toFloat(), insets.getBottom(dens).toFloat(),
+            clearanceDp * dens.density, pipReservePx(multiWindow, s.showScaleBar, landscape, dens.density), aspect,
+        )
+        if (box != null && ss != null) {
+            androidx.compose.foundation.layout.Box(
+                Modifier.offset { IntOffset(box.left.toInt(), box.top.toInt()) }
+                    .size(with(dens) { box.width.toDp() }, with(dens) { box.height.toDp() })
+                    .border(1.5.dp, Color.White.copy(alpha = 0.8f)),
+            ) { VisibleCameraSurface(svc, Modifier.fillMaxSize(), s.pipMirror, ss.first, ss.second) }
+        }
+    }
+}

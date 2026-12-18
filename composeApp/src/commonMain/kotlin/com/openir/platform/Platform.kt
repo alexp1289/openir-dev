@@ -1,6 +1,7 @@
 package com.openir.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Brush
@@ -168,7 +169,23 @@ interface VisibleCamera {
     suspend fun listCameras(): List<String>
     /** Starts streaming camera [index] (may ask for OS permission first). Returns a stopper, or null if unavailable / denied. */
     suspend fun open(index: Int, onFrame: (width: Int, height: Int, argb: IntArray) -> Unit): (() -> Unit)?
+
+    /**
+     * True when the camera can render straight into a GPU surface drawn by [VisibleCameraSurface] (no per-frame pixel copies or CPU color conversion).
+     * Platforms that return false keep using [open].
+     */
+    val supportsSurface: Boolean get() = false
+
+    /**
+     * GPU path. Reports the stream's [onSize] (sensor-shaped width and height) as soon as it is known, then starts streaming into the surface
+     * shown by [VisibleCameraSurface]. Returns a stopper, or null if unavailable / denied. Only called when [supportsSurface] is true.
+     */
+    suspend fun openSurface(index: Int, onSize: (width: Int, height: Int) -> Unit): (() -> Unit)? = null
 }
+
+/** The on-screen surface for [VisibleCamera.openSurface]. [streamWidth] × [streamHeight] is the size reported through `onSize`. Draws nothing where unsupported. */
+@Composable
+expect fun VisibleCameraSurface(camera: VisibleCamera, modifier: Modifier, mirror: Boolean, streamWidth: Int, streamHeight: Int)
 
 interface TextFilePicker { suspend fun pickText(title: String): String? }
 

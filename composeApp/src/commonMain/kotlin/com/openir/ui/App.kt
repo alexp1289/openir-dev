@@ -110,7 +110,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     run {
         val fg by state.services.appInForeground.collectAsState()
         LaunchedEffect(state, fg) {
-            androidx.compose.runtime.snapshotFlow { s.pipEnabled && s.pipShown }.collect { state.visible.sync(fg) }
+            androidx.compose.runtime.snapshotFlow { Triple(s.pipEnabled && s.pipShown, state.visible.hostAttached, state.visible.surfaceMode) }.collect { state.visible.sync(fg) }
         }
     }
     LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
@@ -191,6 +191,7 @@ private fun OpenIrScreen(state: OpenIrState) {
             .focusRequester(focus).focusable(),
     ) {
         if (state.view3d) Surface3DView(state) else ThermalView(state, hud = hud)
+        if (!state.view3d && state.screen == Screen.LIVE && !multiWindow) PipSurfaceOverlay(state, hud)
         if (camStatus is com.openir.device.CameraStatus.Idle && state.playback == null) IdleScreen(onDemo = { state.camera.setDemoMode(true) }, onHelp = { state.screen = Screen.SETTINGS_HELP })
         if (alpha > 0.01f) {
             Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha }) {
