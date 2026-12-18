@@ -162,9 +162,31 @@ class SettingsHudSyncTest {
         assertTrue(settings.showSpots); assertTrue(settings.cleanView); assertTrue(state.spanLockActive)
     }
 
+    @Test fun temperatureUnitStartsAsCelsiusWhateverTheLocale() {
+        val saved = java.util.Locale.getDefault()
+        try {
+            for (l in listOf(java.util.Locale.US, java.util.Locale.GERMANY, java.util.Locale.UK, java.util.Locale.JAPAN, java.util.Locale("en", "LR"))) {
+                java.util.Locale.setDefault(l)
+                assertEquals(com.openir.core.TempUnit.CELSIUS, AppSettings(MapSettings()).unit, "first run is °C in $l")
+            }
+        } finally { java.util.Locale.setDefault(saved) }
+    }
+
+    @Test fun temperatureUnitFromEitherSideDrivesEveryReadout() {
+        settings.unit = com.openir.core.TempUnit.FAHRENHEIT                   // HUD °F button
+        assertEquals(com.openir.core.TempUnit.FAHRENHEIT, settings.unit)      // what the Settings row shows
+        assertEquals("212.0°F", settings.unit.format(100.0, settings.decimals), "spots, scale bar, and overlays format through settings.unit")
+        settings.unit = com.openir.core.TempUnit.KELVIN                       // Settings row
+        assertEquals(com.openir.core.TempUnit.KELVIN, settings.unit)          // what the HUD highlights
+        assertEquals("373 K", settings.unit.format(100.0, 0))
+        assertEquals(com.openir.core.TempUnit.KELVIN, restarted().unit, "an explicit choice survives a restart")
+        settings.unit = com.openir.core.TempUnit.CELSIUS
+        assertEquals(com.openir.core.TempUnit.CELSIUS, restarted().unit, "choosing °C again is saved too")
+    }
+
     @Test fun newSettingsRowsAreInTheSearchCatalog() {
         val ids = SettingsCatalog.all.map { it.id }
-        listOf("spots", "clean_view", "lock_span", "baseline", "gain").forEach { assertTrue(it in ids, "$it is searchable") }
+        listOf("spots", "clean_view", "lock_span", "baseline", "gain", "temperature_unit").forEach { assertTrue(it in ids, "$it is searchable") }
         assertFalse(SettingsCatalog.GAIN.available(SettingsAvailability()), "Gain mode is hidden for a camera without gain switching")
         assertTrue(SettingsCatalog.GAIN.available(SettingsAvailability(hasGainSwitching = true)))
     }

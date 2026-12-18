@@ -135,6 +135,9 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         if (state.services.capabilities.hotkeys) Hint("Keyboard shortcuts: Space photo · R record · N refresh image (NUC) · L lock span · B ΔT baseline · P next palette · H hide / show controls · 3 3D view. Full list in Controls & Help Guide.")
 
         Section(SettingsSections.HUD_READOUTS)
+        Text(SettingsCatalog.UNIT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.UNIT.id))
+        ChoiceRow(com.openir.core.TempUnit.entries, s.unit, { it.symbol }) { s.unit = it } // the same property the HUD °C / °F / K buttons write
+        Hint(SettingsCatalog.UNIT.summary)
         SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
         SwitchRow(SettingsCatalog.SCALE_BAR, s.showScaleBar) { s.showScaleBar = it }
         SwitchRow(SettingsCatalog.HISTOGRAM, s.showHistogram) { s.showHistogram = it }

@@ -103,6 +103,7 @@ internal object SettingsCatalog {
     val BASELINE = SettingEntry("baseline", Screen.SETTINGS_HUD, "ΔT baseline", SettingsSections.HUD_CONTROLS, "Shows how much each point has warmed or cooled since you turned this on. This is the same as the ΔT Baseline button on the main screen.", listOf("delta", "difference", "change", "subtract", "reference frame", "b"))
     val GAIN = SettingEntry("gain", Screen.SETTINGS_HUD, "Gain mode", SettingsSections.HUD_CONTROLS, "High Gain is best for everyday temperatures; Low Gain reaches much hotter targets. This is the same as the Gain button on the main screen.", listOf("high gain", "low gain", "range", "hot targets"), available = { it.hasGainSwitching })
     val HUD_TIMEOUT = SettingEntry("hud_timeout", Screen.SETTINGS_HUD, "Auto-hide controls after", SettingsSections.HUD_CONTROLS, "Idle time before the HUD fades", listOf("hud", "idle", "timeout", "hide", "5s", "10s", "30s", "always visible", "clean view"))
+    val UNIT = SettingEntry("temperature_unit", Screen.SETTINGS_HUD, "Temperature unit", SettingsSections.HUD_READOUTS, "Show temperatures in °C, °F, or K. This is the same as the unit buttons on the main screen, and it starts as °C.", listOf("celsius", "fahrenheit", "kelvin", "degrees", "units", "metric", "imperial", "c", "f", "k"))
     val PRECISE = SettingEntry("precise_decimals", Screen.SETTINGS_HUD, "Precise temperature (0.1°)", SettingsSections.HUD_READOUTS, "Show temperatures to 0.1° instead of whole degrees.", keywords = listOf("decimal", "precision", "digits", "0.1"))
     val SCALE_BAR = SettingEntry("scale_bar", Screen.SETTINGS_HUD, "Temperature scale bar", SettingsSections.HUD_READOUTS, "The color-to-temperature bar on the right edge. Tap it to change the color palette.", keywords = listOf("color bar", "colour bar", "legend", "gradient"))
     val HISTOGRAM = SettingEntry("histogram", Screen.SETTINGS_HUD, "Live histogram", SettingsSections.HUD_READOUTS, "A small chart of how many pixels are at each temperature. Tap it to switch between linear and log.", listOf("distribution", "graph", "chart"))
@@ -132,7 +133,7 @@ internal object SettingsCatalog {
     val all: List<SettingEntry> = listOf(
         CAMERA, SUPPORTED, HELP, STORAGE, DEMO, REFLECTED, PROFILE, USB, DIAGNOSTICS, DEBUG_LOGS, USB_INFO,
         MIN_SPAN, DENOISE, DDE, SUPER_RES, SCALING, BRIGHTNESS, COLORMAP, INVERT, ROTATION, MIRROR_H, MIRROR_V, THEME,
-        HUD_TIMEOUT, SPOTS, CLEAN_VIEW, LOCK_SPAN, BASELINE, GAIN, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
+        HUD_TIMEOUT, SPOTS, CLEAN_VIEW, LOCK_SPAN, BASELINE, GAIN, UNIT, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
         OVERLAYS_IN_MEDIA, RAW_SIDECAR, RADIOMETRIC_JSON, PROMPT_RENAME, SAVE_FOLDER, RECORD_RADIOMETRIC, RECORD_AUDIO, CSV_RATE, ALL_FILES,
     )
 
