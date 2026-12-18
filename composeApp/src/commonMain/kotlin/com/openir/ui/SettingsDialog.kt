@@ -107,7 +107,7 @@ fun SettingsDialog(state: OpenIrState, hud: HudController, onClose: () -> Unit) 
     val availability = SettingsAvailability(
         hasUsbSetup = hasUsbSetup(state), hasBrightnessBoost = caps.brightnessBoost, hasMicrophone = state.services.microphone != null,
         hasAllFilesAccess = state.services.allFilesAccess != null, hasVisibleCamera = state.visible.available,
-        hasGainSwitching = gainSwitchingAvailable(state),
+        hasGainSwitching = gainSwitchingAvailable(state), hasVideoRecording = state.services.videoEncoder != null,
     )
     Box(Modifier.fillMaxSize()) {
     Surface(Modifier.fillMaxSize(), shape = RoundedCornerShape(0.dp), color = MaterialTheme.colorScheme.background) {

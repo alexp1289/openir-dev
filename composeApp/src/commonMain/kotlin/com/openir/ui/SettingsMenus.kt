@@ -98,6 +98,9 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
         SwitchRow(SettingsCatalog.MIRROR_H, s.mirrorH) { state.setOrientation(s.orientation.copy(mirrorH = it)) }
         SwitchRow(SettingsCatalog.MIRROR_V, s.mirrorV) { state.setOrientation(s.orientation.copy(mirrorV = it)) }
 
+        Section(SettingsSections.DISPLAY_VIEW)
+        SwitchRow(SettingsCatalog.VIEW_3D, state.view3d) { state.view3d = it } // the same state the HUD 3D View button and the 3 hotkey flip
+
         Section(SettingsSections.DISPLAY_APPEARANCE)
         SettingAnchor(SettingsCatalog.THEME) { ChoiceRow(ThemeMode.entries, s.themeMode, { it.label }) { s.themeMode = it } }
     }
@@ -138,6 +141,9 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         Text(SettingsCatalog.UNIT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.UNIT.id))
         ChoiceRow(com.openir.core.TempUnit.entries, s.unit, { it.symbol }) { s.unit = it } // the same property the HUD °C / °F / K buttons write
         Hint(SettingsCatalog.UNIT.summary)
+        Text(SettingsCatalog.MEASURE_TOOL.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MEASURE_TOOL.id))
+        ChoiceRow(com.openir.core.MeasureTool.entries, state.measureTool, { if (it == com.openir.core.MeasureTool.LINE) "Line" else "Spot" }) { state.measureTool = it } // same state as the HUD Tool chip
+        Hint(SettingsCatalog.MEASURE_TOOL.summary)
         SwitchRow(SettingsCatalog.PRECISE, s.preciseDecimals) { s.preciseDecimals = it }
         SwitchRow(SettingsCatalog.SCALE_BAR, s.showScaleBar) { s.showScaleBar = it }
         SwitchRow(SettingsCatalog.HISTOGRAM, s.showHistogram) { s.showHistogram = it }
@@ -192,6 +198,13 @@ fun CaptureSettingsScreen(state: OpenIrState, hud: HudController) {
         OutlinedButton({ state.playbackPicker = true }, Modifier.padding(top = 4.dp), shape = RoundedCornerShape(2.dp)) { Text("Open a Saved Capture for Playback…") }
         Text("Playback needs the same fast, solid-state storage. Slower storage, such as SD cards, USB drives, hard drives, or network shares, can't keep up with frame-by-frame reads, so stuttering or failed playback from them is expected and comes from the storage, not from OpenIR. Copy your files to fast internal storage before opening them.",
             fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        if (state.services.videoEncoder != null) {
+            Section(SettingsSections.CAPTURE_MODE)
+            Text(SettingsCatalog.CAPTURE_MODE_ENTRY.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.CAPTURE_MODE_ENTRY.id))
+            ChoiceRow(listOf(false, true), s.captureVideo, { if (it) "Record video" else "Take photo" }) { s.captureVideo = it } // same setting as the HUD Photo / Video buttons
+            Hint(SettingsCatalog.CAPTURE_MODE_ENTRY.summary)
+        }
 
         Section(SettingsSections.CAPTURE_VIDEO)
         SwitchRow(SettingsCatalog.RECORD_RADIOMETRIC, s.recordRadiometric) { s.recordRadiometric = it }

@@ -178,6 +178,27 @@ Start from `device/template/TemplateCameraDriver.kt` (compiled but deliberately 
 - **Applies to stateful controls:** PiP, `ΔT Baseline`, `Lock Span`, Spots, Hide HUD (Clean View), Gain mode, Mirror / Rotation, Invert palette, palette, and the **temperature unit** (`°C` / `°F` / `K`). Each has a Settings row (with a catalog entry and a one-line summary) and a HUD control, and both go through the same setter. Where a change has side effects, route both sides through one `OpenIrState` method (e.g. `setSpotsEnabled`, `setSpanLockActive`, `setOrientation`, `setGain`) so they can never behave differently.
 - **Exception — one-shot actions:** actions that do something once instead of holding a state (`NUC` shutter, Snap Photo, Clear All, Files, Settings, Open Folder) are **not** mirrored in Settings and have nothing to sync. Runtime-only state tied to the current camera or session (3D View, Tool: Spot / Line, a running Log CSV or recording) also stays on the HUD only.
 - **Temperature unit:** `AppSettings.unit` is the single source. It defaults to Celsius (`°C`) on first run **regardless of device locale** (never read `Locale` or the OS region), and the user can switch to `°F` or `K` from either the HUD unit buttons or **Settings → HUD & Overlays → Temperature unit**. The HUD, scale bar, spots, ROI, line probe, alarms, isotherm threshold, calibration readouts, and saved overlays all format through `settings.unit`; internal storage and measurements stay in Celsius.
+- **HUD → Settings mapping (final):** every stateful HUD control has exactly one home in an existing submenu. No new submenu was created.
+
+  | HUD control | Settings home | Shared state |
+  |---|---|---|
+  | `°C` / `°F` / `K` buttons | HUD & Overlays → Readouts → Temperature unit | `AppSettings.unit` |
+  | Palette menu, Invert | Display & GPU → Colormap, Invert palette | `AppSettings.palette`, `invertPalette` |
+  | Rotate chip | Display & GPU → Orientation → Rotation | `AppSettings.rotationDeg` via `OpenIrState.setOrientation` |
+  | Mirror H / V | Display & GPU → Orientation | `AppSettings.mirrorH` / `mirrorV` via `setOrientation` |
+  | 3D View (and `3` hotkey) | Display & GPU → View mode → 3D view | `OpenIrState.view3d` (runtime, starts off) |
+  | PiP | HUD & Overlays → Visible-light camera | `AppSettings.pipEnabled` |
+  | Spots | HUD & Overlays → Controls → Spot meters | `AppSettings.showSpots` via `setSpotsEnabled` |
+  | Tool: Spot / Line chip | HUD & Overlays → Readouts → Measuring tool | `OpenIrState.measureTool` (runtime, starts as Spot) |
+  | Hide HUD / Show Controls (`H`) | HUD & Overlays → Controls → Hide controls | `AppSettings.cleanView` |
+  | Lock Span (`L`) | HUD & Overlays → Controls → Lock span | `spanLocked` / `spanManual` via `setSpanLockActive` |
+  | ΔT Baseline (`B`) | HUD & Overlays → Controls → ΔT baseline | `OpenIrState.baselineActive` via `toggleBaseline` |
+  | High Gain / Low Gain | HUD & Overlays → Controls → Gain mode (only when `capabilities.gainSwitching`) | `AppSettings.gainHigh` via `setGain` |
+  | Surface chip (emissivity) | Calibration & Profile (Reflected Ambient Temperature page for the environment) | `AppSettings.emissivity` (per camera) |
+  | Photo / Video buttons | Capture & Media → Shutter mode → Camera button does (only when video recording exists) | `AppSettings.captureVideo` |
+  | Scale bar and histogram taps | HUD & Overlays → Readouts (Temperature scale bar, Live histogram, Histogram: logarithmic counts) | `showScaleBar`, `showHistogram`, `histogramLog` |
+
+- **Not mirrored (by design):** one-shot actions — `NUC`, Snap Photo, the round shutter / record button (the action itself; its mode is mirrored above), Clear All, Start / End Subject — and pure navigation / export buttons — Files, Settings, the playback transport bar. `Log CSV` start / stop is a session action like recording; its sample rate is in Capture & Media → CSV temperature log.
 - **Tests:** `SettingsHudSyncTest` covers both directions plus restart persistence for every shared setting. Add a case there whenever a new shared toggle is introduced.
 
 ## Settings: File Access and Storage

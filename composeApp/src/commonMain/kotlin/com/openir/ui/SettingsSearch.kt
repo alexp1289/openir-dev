@@ -16,12 +16,14 @@ internal object SettingsSections {
     const val DISPLAY_COLORMAP = "Colormap"
     const val DISPLAY_ORIENTATION = "Orientation (saved for this camera)"
     const val DISPLAY_APPEARANCE = "Appearance"
+    const val DISPLAY_VIEW = "View mode"
     const val HUD_CONTROLS = "Controls"
     const val HUD_READOUTS = "Readouts"
     const val HUD_ISOTHERM = "Isotherm / Threshold Alarm"
     const val HUD_ALARMS = "Temperature alarms"
     const val CAPTURE_PHOTOS = "Photos & storage"
     const val CAPTURE_VIDEO = "Video recording"
+    const val CAPTURE_MODE = "Shutter mode"
     const val CAPTURE_CSV = "CSV temperature log"
     const val STORAGE_LOCATION = "Save location"
     const val STORAGE_ACCESS = "File access"
@@ -60,6 +62,7 @@ internal data class SettingsAvailability(
     val hasVisibleCamera: Boolean = false,
     val hasTextFilePicker: Boolean = true,
     val hasGainSwitching: Boolean = false,
+    val hasVideoRecording: Boolean = true,
 )
 
 /** A [SettingEntry] that matched, with its score and the breadcrumb shown under the title. */
@@ -94,6 +97,7 @@ internal object SettingsCatalog {
     val ROTATION = SettingEntry("rotation", Screen.SETTINGS_DISPLAY, "Rotation", SettingsSections.DISPLAY_ORIENTATION, "Rotate 0° / 90° / 180° / 270°", listOf("orientation", "rotate", "upside down", "mount", "adapter", "90"))
     val MIRROR_H = SettingEntry("mirror_h", Screen.SETTINGS_DISPLAY, "Mirror horizontally", SettingsSections.DISPLAY_ORIENTATION, keywords = listOf("flip", "left right", "selfie", "orientation"))
     val MIRROR_V = SettingEntry("mirror_v", Screen.SETTINGS_DISPLAY, "Mirror vertically", SettingsSections.DISPLAY_ORIENTATION, keywords = listOf("flip", "up down", "orientation"))
+    val VIEW_3D = SettingEntry("view_3d", Screen.SETTINGS_DISPLAY, "3D view", SettingsSections.DISPLAY_VIEW, "Shows the picture as a 3D heat landscape you can turn and tilt. This is the same as the 3D View button on the main screen, and it starts off each time you open OpenIR.", listOf("3d", "surface", "heightmap", "elevation", "landscape", "mountain"))
     val THEME = SettingEntry("theme", Screen.SETTINGS_DISPLAY, "Theme", SettingsSections.DISPLAY_APPEARANCE, "Follow System, Dark, or Light", listOf("dark mode", "light mode", "appearance", "night", "color scheme"))
 
     // ---- HUD & Overlays ----
@@ -104,6 +108,7 @@ internal object SettingsCatalog {
     val GAIN = SettingEntry("gain", Screen.SETTINGS_HUD, "Gain mode", SettingsSections.HUD_CONTROLS, "High Gain is best for everyday temperatures; Low Gain reaches much hotter targets. This is the same as the Gain button on the main screen.", listOf("high gain", "low gain", "range", "hot targets"), available = { it.hasGainSwitching })
     val HUD_TIMEOUT = SettingEntry("hud_timeout", Screen.SETTINGS_HUD, "Auto-hide controls after", SettingsSections.HUD_CONTROLS, "Idle time before the HUD fades", listOf("hud", "idle", "timeout", "hide", "5s", "10s", "30s", "always visible", "clean view"))
     val UNIT = SettingEntry("temperature_unit", Screen.SETTINGS_HUD, "Temperature unit", SettingsSections.HUD_READOUTS, "Show temperatures in °C, °F, or K. This is the same as the unit buttons on the main screen, and it starts as °C.", listOf("celsius", "fahrenheit", "kelvin", "degrees", "units", "metric", "imperial", "c", "f", "k"))
+    val MEASURE_TOOL = SettingEntry("measure_tool", Screen.SETTINGS_HUD, "Measuring tool", SettingsSections.HUD_READOUTS, "What dragging on the picture does while Spot meters is on: place spots and boxes, or draw a line that graphs temperature along it. This is the same as the Tool chip on the main screen, and it starts as Spot each time you open OpenIR.", listOf("line", "profile", "spot", "tool", "draw", "graph", "box", "roi"))
     val PRECISE = SettingEntry("precise_decimals", Screen.SETTINGS_HUD, "Precise temperature (0.1°)", SettingsSections.HUD_READOUTS, "Show temperatures to 0.1° instead of whole degrees.", keywords = listOf("decimal", "precision", "digits", "0.1"))
     val SCALE_BAR = SettingEntry("scale_bar", Screen.SETTINGS_HUD, "Temperature scale bar", SettingsSections.HUD_READOUTS, "The color-to-temperature bar on the right edge. Tap it to change the color palette.", keywords = listOf("color bar", "colour bar", "legend", "gradient"))
     val HISTOGRAM = SettingEntry("histogram", Screen.SETTINGS_HUD, "Live histogram", SettingsSections.HUD_READOUTS, "A small chart of how many pixels are at each temperature. Tap it to switch between linear and log.", listOf("distribution", "graph", "chart"))
@@ -124,6 +129,7 @@ internal object SettingsCatalog {
     val RADIOMETRIC_JSON = SettingEntry("radiometric_json", Screen.SETTINGS_CAPTURE, "Also save a temperature table with photos (.radiometric.json)", SettingsSections.CAPTURE_PHOTOS, "A file listing the temperature of every pixel, for use in spreadsheets and other tools.", keywords = listOf("json", "celsius matrix", "sidecar", "data", "temperatures", "table", "spreadsheet"))
     val PROMPT_RENAME = SettingEntry("prompt_rename", Screen.SETTINGS_CAPTURE, "Prompt to name after capture", SettingsSections.CAPTURE_PHOTOS, "Ask for a name and tags right after each photo or video.", keywords = listOf("rename", "tag", "filename", "label"))
     val SAVE_FOLDER = SettingEntry("save_folder", Screen.SETTINGS_STORAGE, "Change Save Folder", SettingsSections.STORAGE_LOCATION, "Where your photos, videos, CSV files, and logs are saved", listOf("directory", "path", "storage", "sd card", "microsd", "save folder", "usb drive", "otg", "external", "network share", "choose folder", "location"))
+    val CAPTURE_MODE_ENTRY = SettingEntry("capture_mode", Screen.SETTINGS_CAPTURE, "Camera button does", SettingsSections.CAPTURE_MODE, "Choose whether the big round button takes a photo or records a video. This is the same as the Photo and Video buttons on the main screen.", listOf("photo", "video", "shutter", "record", "snap", "mode"), available = { it.hasVideoRecording })
     val RECORD_RADIOMETRIC = SettingEntry("record_radiometric", Screen.SETTINGS_CAPTURE, "Save data for playback with videos (.oirs)", SettingsSections.CAPTURE_VIDEO, "Keeps the full temperature data of every video frame so you can scrub and measure it later in Playback. These files are much larger than the video itself, so this is off by default.", keywords = listOf("oirs", "video", "mp4", "recording", "raw", "radiometric", "stream", "synchronized", "playback", "scrub"))
     val RECORD_AUDIO = SettingEntry("record_audio", Screen.SETTINGS_CAPTURE, "Record microphone audio (narration)", SettingsSections.CAPTURE_VIDEO, keywords = listOf("mic", "sound", "voice", "narration", "video"), available = { it.hasMicrophone })
     val CSV_RATE = SettingEntry("csv_rate", Screen.SETTINGS_CAPTURE, "CSV sample interval", SettingsSections.CAPTURE_CSV, "Log CSV sample rate (0.5 / 1 / 2 / 5 s)", listOf("log", "csv", "sample rate", "interval", "temperature log", "export", "spreadsheet"))
@@ -132,9 +138,9 @@ internal object SettingsCatalog {
     /** Declaration order = root-menu order = tie-break order. */
     val all: List<SettingEntry> = listOf(
         CAMERA, SUPPORTED, HELP, STORAGE, DEMO, REFLECTED, PROFILE, USB, DIAGNOSTICS, DEBUG_LOGS, USB_INFO,
-        MIN_SPAN, DENOISE, DDE, SUPER_RES, SCALING, BRIGHTNESS, COLORMAP, INVERT, ROTATION, MIRROR_H, MIRROR_V, THEME,
-        HUD_TIMEOUT, SPOTS, CLEAN_VIEW, LOCK_SPAN, BASELINE, GAIN, UNIT, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
-        OVERLAYS_IN_MEDIA, RAW_SIDECAR, RADIOMETRIC_JSON, PROMPT_RENAME, SAVE_FOLDER, RECORD_RADIOMETRIC, RECORD_AUDIO, CSV_RATE, ALL_FILES,
+        MIN_SPAN, DENOISE, DDE, SUPER_RES, SCALING, BRIGHTNESS, COLORMAP, INVERT, ROTATION, MIRROR_H, MIRROR_V, VIEW_3D, THEME,
+        HUD_TIMEOUT, SPOTS, CLEAN_VIEW, LOCK_SPAN, BASELINE, GAIN, UNIT, MEASURE_TOOL, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
+        OVERLAYS_IN_MEDIA, RAW_SIDECAR, RADIOMETRIC_JSON, PROMPT_RENAME, SAVE_FOLDER, CAPTURE_MODE_ENTRY, RECORD_RADIOMETRIC, RECORD_AUDIO, CSV_RATE, ALL_FILES,
     )
 
     private val pageNames = mapOf(

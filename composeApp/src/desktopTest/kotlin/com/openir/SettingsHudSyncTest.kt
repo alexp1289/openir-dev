@@ -184,9 +184,29 @@ class SettingsHudSyncTest {
         assertEquals(com.openir.core.TempUnit.CELSIUS, restarted().unit, "choosing °C again is saved too")
     }
 
+    @Test fun view3dMeasureToolAndShutterModeShareOneStateWithTheHud() {
+        state.view3d = true                               // Settings switch / HUD 3D View button / the 3 hotkey all write this one flag
+        assertTrue(state.view3d)
+        state.view3d = !state.view3d; assertFalse(state.view3d)
+        state.measureTool = com.openir.core.MeasureTool.LINE // Settings choice or HUD Tool chip
+        assertEquals(com.openir.core.MeasureTool.LINE, state.measureTool)
+        settings.captureVideo = true                      // Settings choice or HUD Photo / Video button
+        assertTrue(restarted().captureVideo, "shutter mode is saved")
+        assertEquals(com.openir.core.MeasureTool.SPOT, OpenIrState(state.services, AppSettings(MapSettings()), CoroutineScope(Dispatchers.Default + Job())).measureTool, "the tool starts as Spot")
+        assertFalse(OpenIrState(state.services, AppSettings(MapSettings()), CoroutineScope(Dispatchers.Default + Job())).view3d, "3D view starts off")
+    }
+
+    @Test fun placedHudTogglesAreInTheCatalogOnTheRightPages() {
+        fun page(id: String) = SettingsCatalog.all.first { it.id == id }.screen
+        assertEquals(com.openir.ui.Screen.SETTINGS_DISPLAY, page("view_3d"))
+        assertEquals(com.openir.ui.Screen.SETTINGS_HUD, page("measure_tool"))
+        assertEquals(com.openir.ui.Screen.SETTINGS_CAPTURE, page("capture_mode"))
+        assertFalse(SettingsCatalog.CAPTURE_MODE_ENTRY.available(SettingsAvailability(hasVideoRecording = false)), "hidden where video recording is unavailable")
+    }
+
     @Test fun newSettingsRowsAreInTheSearchCatalog() {
         val ids = SettingsCatalog.all.map { it.id }
-        listOf("spots", "clean_view", "lock_span", "baseline", "gain", "temperature_unit").forEach { assertTrue(it in ids, "$it is searchable") }
+        listOf("spots", "clean_view", "lock_span", "baseline", "gain", "temperature_unit", "view_3d", "measure_tool", "capture_mode").forEach { assertTrue(it in ids, "$it is searchable") }
         assertFalse(SettingsCatalog.GAIN.available(SettingsAvailability()), "Gain mode is hidden for a camera without gain switching")
         assertTrue(SettingsCatalog.GAIN.available(SettingsAvailability(hasGainSwitching = true)))
     }

@@ -155,7 +155,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     val roiCache = com.openir.core.RoiStatsCache()
     /** Everything (besides the raw matrix) that changes raw -> Celsius; equal keys mean cached ROI stats are still valid. */
     fun radiometryKey(): Any? { val f = frame ?: return null; return listOf(settings.calibration(f.profile.id, f.gain), settings.environment, f.gain, f.profile.id) }
-    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted, no Settings entry). */
+    /** Active Spots-mode gesture: spot meters / ROI box, or the two-point line profile. Transient (not persisted); the HUD Tool chip and Settings → HUD & Overlays → Measuring tool both write it. */
     var measureTool by mutableStateOf(com.openir.core.MeasureTool.SPOT)
     /** The line probe in normalised displayed-frame space; camera-bound like [spots] and carried through orientation changes. */
     var line by mutableStateOf<com.openir.core.LineProbe?>(null)
