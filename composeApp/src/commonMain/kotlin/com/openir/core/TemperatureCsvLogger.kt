@@ -104,21 +104,40 @@ class AsyncCsvSink(
     private val delegate: CsvSink,
     scope: kotlinx.coroutines.CoroutineScope,
     dispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+    /** Counters for diagnostics (queue depth, write timing, drops). */
+    val stats: CsvQueueStats = CsvQueueStats(),
+    /**
+     * Backpressure limit: when the storage stalls and this many writes are already waiting, further rows are dropped (and counted)
+     * instead of growing memory without bound. A row is about 100 bytes at one row per 0.5 s or slower, so this is hours of a stall.
+     */
+    private val maxQueued: Long = MAX_QUEUED,
 ) : CsvSink {
     private val queue = kotlinx.coroutines.channels.Channel<ByteArray>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private fun perform(b: ByteArray) {
+        var ok = true
+        stats.writeTimes.time { ok = runCatching { delegate.write(b) }.isSuccess }
+        stats.noteWrite(b.size, ok)
+    }
     private val worker = scope.launch(dispatcher) {
         try {
-            for (b in queue) runCatching { delegate.write(b) }
+            for (b in queue) perform(b)
         } finally {
             kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                while (true) { val b = queue.tryReceive().getOrNull() ?: break; runCatching { delegate.write(b) } }
+                while (true) { val b = queue.tryReceive().getOrNull() ?: break; perform(b) }
+                val t0 = kotlin.time.TimeSource.Monotonic.markNow()
                 runCatching { delegate.finish() }
+                stats.noteFinish(t0.elapsedNow().inWholeNanoseconds / 1e6)
             }
         }
     }
 
-    override fun write(bytes: ByteArray) { queue.trySend(bytes) }
+    override fun write(bytes: ByteArray) {
+        if (!stats.tryEnqueue(maxQueued)) return
+        if (queue.trySend(bytes).isFailure) stats.undoEnqueue()
+    }
     override fun finish() { queue.close() }
     /** Suspends until every queued write has been performed and the file is finished (after [finish]). */
     suspend fun awaitFinished() = worker.join()
+
+    companion object { const val MAX_QUEUED = 10_000L }
 }

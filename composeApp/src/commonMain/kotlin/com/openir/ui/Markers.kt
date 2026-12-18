@@ -32,6 +32,9 @@ class MarkerStyle(
  */
 const val OVERLAY_TEXT_CACHE = 64
 
+/** Reuse / rebuild counts for [overlayTextStyle] (diagnostics). The `TextMeasurer`'s own layout cache is not observable from here. */
+internal val overlayTextStats = com.openir.core.LabelCacheStats()
+
 private class StyleMemo(val size: TextUnit, val style: TextStyle)
 @kotlin.concurrent.Volatile private var styleMemo: List<StyleMemo> = emptyList()
 
@@ -41,7 +44,8 @@ private class StyleMemo(val size: TextUnit, val style: TextStyle)
  */
 internal fun overlayTextStyle(size: TextUnit): TextStyle {
     val cur = styleMemo
-    for (i in cur.indices) { val e = cur[i]; if (e.size == size) return e.style }
+    for (i in cur.indices) { val e = cur[i]; if (e.size == size) { overlayTextStats.noteReuse(); return e.style } }
+    overlayTextStats.noteBuild()
     val s = TextStyle(color = Color.White, fontSize = size)
     styleMemo = if (cur.size >= 8) listOf(StyleMemo(size, s)) else cur + StyleMemo(size, s)
     return s

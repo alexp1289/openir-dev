@@ -46,4 +46,16 @@ class RoiStatsStore {
     fun clear() { caches.values.forEach { it.clear() }; caches.clear() }
     /** Total real matrix scans across all shapes (tests and diagnostics). */
     val scans: Int get() = caches.values.sumOf { it.scans }
+    /** Results refused because something newer (or a different generation) was already shown; see [accept]. */
+    var staleDropped = 0L; private set
+
+    /**
+     * The one place a produced [incoming] result meets the one currently [shown]: returns the one to show and counts the refusal
+     * when [incoming] is stale. Today every scan runs inline in the draw pass, so nothing can arrive late and the count stays 0;
+     * a background worker must go through here so diagnostics can see it.
+     */
+    fun accept(shown: RoiResult?, incoming: RoiResult, epoch: Long, width: Int, height: Int, shapeVersion: Int): RoiResult? {
+        if (!incoming.isCurrent(epoch, width, height, shapeVersion) || !incoming.supersedes(shown)) { staleDropped++; return shown }
+        return incoming
+    }
 }

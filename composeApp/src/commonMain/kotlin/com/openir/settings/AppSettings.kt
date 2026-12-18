@@ -279,11 +279,14 @@ class AppSettings(private val store: Settings = Settings()) {
      * (cameras x gains), so it is safe to read from any thread; [setCalibration] and [importJson] drop stale entries.
      */
     @Volatile private var loadedCalibrations: Map<String, Calibration> = emptyMap()
+    /** How `calibration()` was answered (user value, remembered read, or a real store read); diagnostics only. */
+    val calibrationStats = com.openir.core.CalibrationLookupStats()
     fun calibration(cameraId: String, gain: GainMode): Calibration {
         val k = calKey(cameraId, gain)
-        calibrations[k]?.let { return it }
-        loadedCalibrations[k]?.let { return it }
+        calibrations[k]?.let { calibrationStats.noteOverride(); return it }
+        loadedCalibrations[k]?.let { calibrationStats.noteMemo(); return it }
         val c = loadCalibration(k)
+        calibrationStats.noteStoreRead(foundNothing = c.isDefault)
         loadedCalibrations = loadedCalibrations + (k to c)
         return c
     }

@@ -101,9 +101,32 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val tool = when { line != null -> "active"; settings.showSpots && measureTool == com.openir.core.MeasureTool.LINE -> "armed"; else -> "off" }
         return com.openir.diag.FeatureDiagnostics.displayLine(settings.palette.name, settings.invertPalette, settings.paletteFavorites.size, settings.showHistogram, tool)
     }
+    /** Counters for the last / current CSV log (kept after it stops so its closing line can report them). */
+    private var csvStats: com.openir.core.CsvQueueStats? = null
+    private var csvSink: com.openir.core.AsyncCsvSink? = null
+    private var csvDropsReported = 0L
+    /** Counts-and-timing lines for the optimization counters; no temperatures or pixels. */
+    fun optimizationLines(): List<String> {
+        val fd = com.openir.diag.FeatureDiagnostics
+        val box = if (roi != null) 1 else 0; val ln = if (line != null) 1 else 0
+        return listOfNotNull(
+            fd.lutSummaryText(lutStats, settings.calibrationStats),
+            fd.roiSummaryText(spots.size + box + ln, spots.size, box, ln, roiCache, roiStore.staleDropped),
+            csvStats?.let { fd.csvSummaryText(it) },
+            fd.labelSummaryText(com.openir.ui.overlayTextStats),
+        )
+    }
+    /** Store through which any produced ROI result must pass (counts stale ones). */
+    val roiStore = com.openir.core.RoiStatsStore()
+    /** Writes [optimizationLines] to the log (capture only). Called at Start Log, End Log, and every 30 s in between. */
+    fun logOptimizationSummary(reason: String) {
+        if (!OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) return
+        com.openir.diag.FeatureDiagnostics.perfSummary(reason, optimizationLines(), com.openir.diag.SimulatedData.note(simulatedSource))
+    }
     /** Capture-only (DEBUG) totals for the histogram and line tool, at most every 30 s and only while they are in use. */
     private fun logFeatureSummaries(nowMs: Long) {
         if (!summaryGate.due(nowMs) || !OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) return
+        logOptimizationSummary("periodic")
         if (settings.showHistogram) com.openir.diag.FeatureDiagnostics.histogramSummary(histogram.stats())
         if (line != null) lineProfile()?.let { com.openir.diag.FeatureDiagnostics.lineSummary(lineCache.lookups, lineCache.samples, it.count, it.lengthPx) }
     }
@@ -171,6 +194,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     /** Bump on anything that changes what a pixel position or a frame serial means; see [com.openir.core.MeasurementEpoch]. */
     val measurementEpoch = com.openir.core.MeasurementEpoch()
 
+    /** Table rebuild / reuse counters (diagnostics). */
+    val lutStats = com.openir.core.LutStats()
     private var lutMemo: com.openir.core.RawCelsiusLut? = null
     private var lutKey: Any? = null
     /**
@@ -181,10 +206,14 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     fun radiometryLut(): com.openir.core.RawCelsiusLut? {
         val f = frame ?: return null
         val key = radiometryKeyMemo(f)
-        lutMemo?.let { if (key === lutKey) return it }
+        lutMemo?.let { if (key === lutKey) { lutStats.noteHit(); return it } }
         val r = Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment)
         val profile = f.profile; val gain = f.gain
-        return com.openir.core.RawCelsiusLut.build { raw -> r.celsius(profile, gain, raw) }.also { lutMemo = it; lutKey = key }
+        val t0 = kotlin.time.TimeSource.Monotonic.markNow()
+        val built = com.openir.core.RawCelsiusLut.build { raw -> r.celsius(profile, gain, raw) }
+        lutStats.noteBuild(t0.elapsedNow().inWholeNanoseconds / 1e6)
+        lutMemo = built; lutKey = key
+        return built
     }
 
     /** Same equality as [radiometryKey] but allocates only when an input changes, so the per-frame line cache lookup is churn-free. */
@@ -563,6 +592,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val env = settings.environment
         val t = kotlinx.datetime.Clock.System.now()
         if (log.offer(nowMs, t.toString(), CsvSample(celsius(a.center.raw), celsius(a.max.raw), celsius(a.min.raw), env.emissivity))) csvSamples = log.samples
+        csvStats?.let { if (it.dropped > csvDropsReported) { csvDropsReported = it.dropped; com.openir.diag.FeatureDiagnostics.csvDropped(it.dropped) } }
     }
 
     /** Toggles live CSV temperature logging (Log CSV button). */
@@ -709,11 +739,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var gainStepsVersion by mutableStateOf(0); private set
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
+        if (ok) logOptimizationSummary("Start Log baseline")
         if (ok) { stepStats = null; stepResults.clear(); subjectMarker.reset(); sequence.reset(); gainSwitchTarget = null; sequenceEndedAt = null; subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
     }
     /** Ends the capture; an open subject is closed first (autoClosed=true) so its END lands inside the capture. */
     fun endLogCapture() {
+        logOptimizationSummary("End Log totals")
         val f = frame
         finishStepStats(OpenIrLogger.clock())
         if (subjectActive) logGainComparison(subjectNumber)
@@ -746,9 +778,10 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                     ?: run { toast = com.openir.platform.FriendlyMessages.SAVE_FOLDER_UNAVAILABLE; return@launch }
                 // The file is written by a background worker (IO dispatcher): the frame pump only queues bytes, so slow storage can't stall it.
                 val sink = com.openir.core.AsyncCsvSink(object : com.openir.core.CsvSink {
-                    override fun write(bytes: ByteArray) { runCatching { out.write(bytes) } }
+                    override fun write(bytes: ByteArray) { out.write(bytes) } // a failure is counted by the sink
                     override fun finish() = out.finish()
                 }, scope)
+                csvStats = sink.stats; csvDropsReported = 0L; csvSink = sink
                 csvFileName = name; csvCameraId = f.profile.id; csvStartMs = lastFrameMs; csvSamples = 0; csvElapsedMs = 0
                 csvLogger = TemperatureCsvLogger(sink, settings.unit, settings.csvRate.ms, startMs = csvStartMs)
                 csvLogging = true
@@ -761,6 +794,13 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val log = csvLogger ?: return
         csvLogger = null; csvLogging = false; csvCameraId = null
         log.stop()
+        val sink = csvSink; csvSink = null
+        if (sink != null) scope.launch {
+            sink.awaitFinished() // the closing numbers include the last writes and how long finishing the file took
+            val st = sink.stats
+            if (st.dropped > 0) com.openir.diag.FeatureDiagnostics.csvDropped(st.dropped)
+            if (OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) OpenIrLogger.d("Perf", com.openir.diag.FeatureDiagnostics.csvSummaryText(st) + " (log closed)${com.openir.diag.SimulatedData.note(simulatedSource)}")
+        }
         val name = csvFileName; csvFileName = null
         if (why != null && name != null) { toast = "Saved $CSV_DIR/$name (${log.samples} samples)"; filesVersion++ }
     }

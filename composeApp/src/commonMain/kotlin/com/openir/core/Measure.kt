@@ -137,6 +137,10 @@ class RoiStatsCache {
     private var stats: RoiStats? = null
     /** Number of real matrix scans performed (for tests and diagnostics). */
     var scans = 0; private set
+    /** Calls answered from the memo without scanning. */
+    var hits = 0L; private set
+    /** How long each real scan took (written by the thread that draws, the UI thread). */
+    val scanTimes = DurationWindow()
 
     fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, celsius: (Int) -> Double): RoiStats =
         memo(raw, width, height, box, radiometryKey, 0L) { RoiStats.measure(raw, width, height, box, celsius) }
@@ -152,8 +156,8 @@ class RoiStatsCache {
         val b = box.pixelBounds(width, height)
         val hit = stats
         if (hit != null && raw === this.raw && width == this.width && height == this.height &&
-            b[0] == x0 && b[1] == y0 && b[2] == x1 && b[3] == y1 && radiometryKey == key && epoch == this.epoch) return hit
-        val st = scan()
+            b[0] == x0 && b[1] == y0 && b[2] == x1 && b[3] == y1 && radiometryKey == key && epoch == this.epoch) { hits++; return hit }
+        val st = scanTimes.time(scan)
         scans++
         this.raw = raw; this.width = width; this.height = height
         x0 = b[0]; y0 = b[1]; x1 = b[2]; y1 = b[3]; key = radiometryKey; this.epoch = epoch; stats = st

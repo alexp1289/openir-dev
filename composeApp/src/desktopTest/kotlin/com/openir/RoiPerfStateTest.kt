@@ -120,6 +120,45 @@ class RoiPerfStateTest {
         assertEquals(13.sp, overlayTextStyle(13.sp).fontSize)
     }
 
+    // ---- diagnostics counters and the capture log ----
+    @Test fun tableRebuildAndReuseCountersFollowRadiometryChanges() {
+        feed()
+        val g0 = state.lutStats.generation
+        state.radiometryLut(); state.radiometryLut(); state.radiometryLut()
+        assertEquals(g0 + 1, state.lutStats.generation, "first use builds once")
+        assertEquals(2L, state.lutStats.hits, "the next two calls reuse it")
+        feed(seed = 5); state.radiometryLut()
+        assertEquals(g0 + 1, state.lutStats.generation, "a new frame does not rebuild")
+        settings.emissivity = 0.8; state.radiometryLut()
+        assertEquals(g0 + 2, state.lutStats.generation, "an environment change rebuilds and advances the generation")
+        assertTrue(state.lutStats.lastBuildMs >= 0.0)
+    }
+
+    @Test fun uncalibratedCameraReadsTheStoreOnceThenIsRemembered() {
+        val before = settings.calibrationStats.storeReads
+        repeat(50) { settings.calibration(p.id, GainMode.HIGH) }
+        assertEquals(before + 1, settings.calibrationStats.storeReads)
+        assertTrue(settings.calibrationStats.defaultMisses >= 1 && settings.calibrationStats.memoHits >= 49)
+    }
+
+    @Test fun summaryIsWrittenOnlyDuringACaptureAndCarriesTheDemoTag() {
+        com.openir.diag.OpenIrLogger.resetForTest()
+        try {
+            val demo = CameraDriverRegistry.Default.profiles.firstOrNull { it.isSimulated }
+            feed(demo ?: p)
+            state.logOptimizationSummary("outside a capture")
+            assertTrue(com.openir.diag.OpenIrLogger.snapshot().none { it.tag == "Perf" }, "nothing is recorded when no capture is running")
+            assertTrue(state.startLogCapture(listOf("header")))
+            state.radiometryLut(); state.roi = RoiBox(NormPoint(0.1f, 0.1f), NormPoint(0.9f, 0.9f))
+            state.endLogCapture()
+            val perf = com.openir.diag.OpenIrLogger.pendingCapture.value!!.entries.filter { it.tag == "Perf" }.map { it.message }
+            assertTrue(perf.any { it.startsWith("Optimization counters (Start Log baseline)") }, perf.toString())
+            assertTrue(perf.any { it.startsWith("Optimization counters (End Log totals)") })
+            for (k in listOf("Raw-to-temperature table: generation", "Measurement scans: active shapes", "Overlay labels:")) assertTrue(perf.any { k in it }, k)
+            if (demo != null) assertTrue(perf.all { "[DEMO-SIMULATED]" in it }, "Demo Mode lines are tagged as simulated")
+        } finally { com.openir.diag.OpenIrLogger.resetForTest() }
+    }
+
     // ---- benchmark: per-pixel conversion vs the table ----
     @Test fun benchmarkTableAgainstPerPixelConversion() {
         settings.emissivity = 0.6 // a non-trivial environment so the conversion does real work
