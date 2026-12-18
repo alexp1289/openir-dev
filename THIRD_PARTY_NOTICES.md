@@ -11,7 +11,7 @@ OpenH264 (BSD-2-Clause). If OpenH264 is unavailable the recorder falls back to M
 
 | Component | Where it is used | License |
 |---|---|---|
-| FFmpeg (libavcodec, libavformat, libavutil, libswscale, libswresample, libavfilter, libavdevice) | Desktop recording and webcam overlay | LGPL-3.0-or-later |
+| FFmpeg (libavcodec, libavformat, libavutil, libswscale, libswresample, libavfilter, libavdevice) | Desktop recording and webcam Picture-in-Picture | LGPL-3.0-or-later |
 | OpenH264 | H.264 encoder inside the FFmpeg build | BSD-2-Clause (+ Cisco patent terms, see below) |
 | JavaCV, JavaCPP, Bytedeco FFmpeg presets | Java bindings and native packaging for FFmpeg | Apache-2.0 |
 | usb4java | Desktop USB access | Apache-2.0 |

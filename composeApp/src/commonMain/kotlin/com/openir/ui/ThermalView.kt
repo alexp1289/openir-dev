@@ -188,12 +188,11 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
             } else drawThermal(native, plan, sharpener?.let { s -> { s.brush(native, plan.dst.topLeft, plan.dst.size, plan.sharpenStrength) } })
         }
         if (settings.pipEnabled) state.visible.image?.let { vis ->
-            val box = if (settings.pipMode == com.openir.settings.PipMode.WINDOW) com.openir.core.PipLayout.plan(
+            com.openir.core.PipLayout.plan(
                 size.width, size.height, density,
                 insets.getLeft(dens, ld).toFloat(), insets.getTop(dens).toFloat(), insets.getRight(dens, ld).toFloat(), insets.getBottom(dens).toFloat(),
                 pipClearanceDp * density, reservePx, vis.height.toFloat() / vis.width,
-            ) else null
-            drawVisible(vis, plan.dst, settings, box)
+            )?.let { box -> drawVisible(vis, settings, box) }
         }
         val style = MarkerStyle(settings.unit, settings.decimals, settings.showCenterSpot, settings.showHotSpot && settings.showSpots, settings.showColdSpot && settings.showSpots, settings.showAverage, density,
             rightReserve = reservePx)

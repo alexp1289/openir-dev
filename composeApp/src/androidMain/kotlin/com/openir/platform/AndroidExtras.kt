@@ -51,14 +51,14 @@ class AndroidMicrophoneAccess(private val activity: ComponentActivity) : Microph
     }
 }
 
-/** Device camera (Camera2) for the visible-light overlay. Asks for the CAMERA permission only when first enabled. */
+/** Device camera (Camera2) for the Picture-in-Picture view. Asks for the CAMERA permission only when first enabled. */
 @SuppressLint("MissingPermission")
 class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCamera {
     private val manager = activity.getSystemService(android.content.Context.CAMERA_SERVICE) as CameraManager
     private var permission: CompletableDeferred<Boolean>? = null
     private val permissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { permission?.complete(it) }
 
-    /** Rear-facing cameras only: the overlay is for pointing at the same scene as the thermal camera, so front cameras are never offered. */
+    /** Rear-facing cameras only: the Picture-in-Picture view is for pointing at the same scene as the thermal camera, so front cameras are never offered. */
     private fun ids(): List<String> = runCatching {
         manager.cameraIdList.filter { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK }
     }.getOrDefault(emptyList())

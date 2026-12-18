@@ -1,0 +1,41 @@
+package com.openir
+
+import com.openir.settings.AppSettings
+import com.openir.ui.SettingsAvailability
+import com.openir.ui.SettingsCatalog
+import com.openir.ui.SettingsSearch
+import com.russhwolf.settings.MapSettings
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class PipOnlyTest {
+    private val retired = listOf("pip.mode", "pip.alpha", "pip.edges", "pip.windowSize")
+
+    @Test fun retiredOverlayKeysAreForgottenOnStartup() {
+        val store = MapSettings()
+        retired.forEach { store.putString(it, "OVERLAY") }
+        store.putBoolean("pip.enabled", true)
+        val s = AppSettings(store)
+        retired.forEach { assertFalse(store.hasKey(it), "$it should be removed") }
+        assertTrue(s.pipEnabled, "the PiP on/off setting is kept")
+    }
+
+    @Test fun importingAnOldProfileDropsTheRetiredKeys() {
+        val store = MapSettings()
+        val s = AppSettings(store)
+        val old = """{"pip.mode":"OVERLAY","pip.alpha":"0.5","pip.offsetX":"0.2"}"""
+        s.importJson(old)
+        assertEquals(0.2, s.pipOffsetX, "current keys are still imported")
+        retired.forEach { assertFalse(store.hasKey(it), "$it should be removed") }
+    }
+
+    @Test fun searchFindsThePipEntryByOldAndNewWords() {
+        val all = SettingsAvailability(hasVisibleCamera = true)
+        for (q in listOf("picture", "pip", "webcam", "overlay", "rear camera")) {
+            assertTrue(SettingsSearch.search(q, all).any { it.entry.id == SettingsCatalog.VISIBLE_CAMERA.id }, "'$q' should find the PiP entry")
+        }
+        assertEquals("Picture-in-Picture camera…", SettingsCatalog.VISIBLE_CAMERA.title)
+    }
+}

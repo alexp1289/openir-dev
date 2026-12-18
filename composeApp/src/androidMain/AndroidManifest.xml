@@ -5,7 +5,7 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- Only requested at runtime when the user turns on the visible-light camera overlay. -->
+    <!-- Only requested at runtime when the user turns on the Picture-in-Picture camera. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Only requested at runtime when the user starts a video recording with "Record microphone audio" on. Denial records silent video. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
