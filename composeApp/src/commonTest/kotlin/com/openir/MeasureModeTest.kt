@@ -28,7 +28,7 @@ class MeasureModeTest {
         assertEquals(listOf("Off", "Spot", "Line"), MeasureMode.entries.map { it.label })
     }
 
-    @Test fun aJoinedPairIsNeverSplitAcrossRows() {
+    @Test fun aSpotLinePairIsNeverSplitAcrossRows() {
         // "S" starts a pair with the item after it.
         val items = listOf("a", "b", "c", "d", "S", "L", "e", "f", "g")
         for (perRow in 3..8) {

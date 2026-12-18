@@ -126,7 +126,7 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
 
         // These mirror the buttons on the main screen. Both sides read and write the same state, so a change on either side shows up on the other at once.
         Text(SettingsCatalog.MEASURING.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.MEASURING.id))
-        // Same state as the joined Spot / Line buttons on the HUD. The legacy S2 flow has no line tool, so Line is not offered there.
+        // Same state as the Spot / Line buttons on the HUD. The legacy S2 flow has no line tool, so Line is not offered there.
         ChoiceRow(com.openir.core.MeasureMode.entries.filter { it != com.openir.core.MeasureMode.LINE || !s.spot2Enabled }, state.measureMode, { it.label }) { state.setMeasureMode(it) }
         Hint(SettingsCatalog.MEASURING.summary)
         SwitchRow(SettingsCatalog.CLEAN_VIEW, s.cleanView) { s.cleanView = it }

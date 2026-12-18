@@ -181,7 +181,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true && state.playback == null) { state.setGain(!s.gainHigh) },
             Action("Log CSV", state.csvLogging, state.playback == null) { state.toggleCsvLog() },
         ) + (if (logCapturing) listOf(Action(if (state.subjectActive) "End Subject #${state.subjectNumber}" else "Start Subject", state.subjectActive, true) { state.tapSubject() }) else emptyList()) + listOf(
-            // One joined pair: neither lit = measuring off; tap the lit one to turn it off (which clears placed spots and the line).
+            // Two adjacent buttons: neither lit = measuring off; tap the lit one to turn it off (which clears placed spots and the line).
             Action("Spot", state.measureMode == com.openir.core.MeasureMode.SPOT, true, segment = Segment.START) { state.tapMeasureButton(com.openir.core.MeasureMode.SPOT) },
             Action("Line", state.measureMode == com.openir.core.MeasureMode.LINE, !s.spot2Enabled, segment = Segment.END) { state.tapMeasureButton(com.openir.core.MeasureMode.LINE) },
         ) + (if (state.measureMode != com.openir.core.MeasureMode.OFF && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
@@ -200,20 +200,8 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
                         val cell: @Composable (Action, Modifier) -> Unit = { a, m -> HudButton(a.label, m, selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, onClick = a.onClick) }
-                        var i = 0
-                        while (i < row.size) {
-                            val a = row[i]
-                            val b = row.getOrNull(i + 1)
-                            if (a.segment == Segment.START && b != null && b.segment == Segment.END) {
-                                // Joined pair: one outlined control two slots wide, so the cells are as wide as every other button.
-                                Row(Modifier.weight(2f).height(androidx.compose.foundation.layout.IntrinsicSize.Min).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp)), verticalAlignment = Alignment.CenterVertically) {
-                                    cell(a, Modifier.weight(1f).fillMaxHeight())
-                                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
-                                    cell(b, Modifier.weight(1f).fillMaxHeight())
-                                }
-                                i += 2
-                            } else { cell(a, Modifier.weight(1f)); i++ }
-                        }
+                        // Spot and Line are ordinary borderless buttons like the rest; the lit one is filled, exactly like 3D View or Lock Span.
+                        row.forEach { a -> cell(a, Modifier.weight(1f)) }
                     }
                 }
             }
@@ -298,7 +286,7 @@ private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boo
     }
 }
 
-/** Position of a bottom-bar button inside a joined pair (the Spot / Line control). */
+/** Marks the Spot / Line buttons: adjacent, and kept on the same row in portrait (see [com.openir.core.HudLayout.chunkKeepingPairs]). */
 private enum class Segment { NONE, START, END }
 
 private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val segment: Segment = Segment.NONE, val onClick: () -> Unit)

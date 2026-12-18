@@ -8,7 +8,7 @@ import kotlin.math.max
 enum class MeasureTool { SPOT, LINE }
 
 /**
- * The single measuring control shown on the HUD (a joined Spot / Line pair, neither lit = off) and in Settings (Off / Spot / Line).
+ * The single measuring control shown on the HUD (adjacent Spot / Line buttons, neither lit = off) and in Settings (Off / Spot / Line).
  * It is derived from the saved Spots switch and the live [MeasureTool], so no new setting is stored.
  */
 enum class MeasureMode(val label: String) {
