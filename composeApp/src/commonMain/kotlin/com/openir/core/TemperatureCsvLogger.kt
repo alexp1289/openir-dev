@@ -118,7 +118,8 @@ class AsyncCsvSink(
         stats.writeTimes.time { ok = runCatching { delegate.write(b) }.isSuccess }
         stats.noteWrite(b.size, ok)
     }
-    private val worker = scope.launch(dispatcher) {
+    // ATOMIC: even when the scope is canceled before the worker first runs, the body starts, so queued rows are still written and the file is finished.
+    private val worker = scope.launch(dispatcher, start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
         try {
             for (b in queue) perform(b)
         } finally {
