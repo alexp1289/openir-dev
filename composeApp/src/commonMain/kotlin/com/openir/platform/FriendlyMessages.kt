@@ -28,6 +28,10 @@ object FriendlyMessages {
         "Playback stopped because the file couldn't be read" + (detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "") +
             ". If it is on an SD card or USB drive, copy it to internal storage and open it again."
 
+    /** Shown instead of the plain "Saved" toast when some CSV rows could not be written ([lost] rows). */
+    fun csvSavedWithLosses(path: String, samples: Int, lost: Long) =
+        "Saved $path ($samples samples), but $lost ${if (lost == 1L) "row" else "rows"} couldn't be written because the drive stopped accepting files. Check that your save folder's drive is connected and has free space."
+
     const val RECORDING_FAILED_HINT = " The video wasn't saved. If your save folder is on an SD card or USB drive, choose an internal folder and try again."
     const val DROPPED_FRAMES_HINT = " The storage couldn't keep up, so some frames were skipped. Saving to internal storage avoids this."
 

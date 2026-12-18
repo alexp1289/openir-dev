@@ -31,7 +31,7 @@ private fun startDiagnostics(): DesktopLogStore {
         )
     }
     OpenIrLogger.consoleSink = { e -> println(e.format()) }
-    OpenIrLogger.init(store)
+    OpenIrLogger.init(store, background = true)
     installCrashHandler()
     DiagnosticLogger.i("App", "OpenIR $APP_VERSION started")
     return store

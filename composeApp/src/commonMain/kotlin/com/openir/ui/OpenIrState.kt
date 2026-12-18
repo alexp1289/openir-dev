@@ -592,7 +592,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         val env = settings.environment
         val t = kotlinx.datetime.Clock.System.now()
         if (log.offer(nowMs, t.toString(), CsvSample(celsius(a.center.raw), celsius(a.max.raw), celsius(a.min.raw), env.emissivity))) csvSamples = log.samples
-        csvStats?.let { if (it.dropped > csvDropsReported) { csvDropsReported = it.dropped; com.openir.diag.FeatureDiagnostics.csvDropped(it.dropped) } }
+        csvStats?.let { val lost = it.dropped + it.failures; if (lost > csvDropsReported) { csvDropsReported = lost; com.openir.diag.FeatureDiagnostics.csvWriteLosses(it.failures, it.dropped) } }
     }
 
     /** Toggles live CSV temperature logging (Log CSV button). */
@@ -795,14 +795,20 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         csvLogger = null; csvLogging = false; csvCameraId = null
         log.stop()
         val sink = csvSink; csvSink = null
-        if (sink != null) scope.launch {
-            sink.awaitFinished() // the closing numbers include the last writes and how long finishing the file took
-            val st = sink.stats
-            if (st.dropped > 0) com.openir.diag.FeatureDiagnostics.csvDropped(st.dropped)
-            if (OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) OpenIrLogger.d("Perf", com.openir.diag.FeatureDiagnostics.csvSummaryText(st) + " (log closed)${com.openir.diag.SimulatedData.note(simulatedSource)}")
-        }
         val name = csvFileName; csvFileName = null
-        if (why != null && name != null) { toast = "Saved $CSV_DIR/$name (${log.samples} samples)"; filesVersion++ }
+        val samples = log.samples
+        if (sink == null) { if (why != null && name != null) { toast = "Saved $CSV_DIR/$name ($samples samples)"; filesVersion++ }; return }
+        scope.launch {
+            sink.awaitFinished() // the final numbers include the last writes, so the message below can be exact
+            val st = sink.stats
+            val lost = st.failures + st.dropped
+            if (lost > 0) com.openir.diag.FeatureDiagnostics.csvWriteLosses(st.failures, st.dropped)
+            if (OpenIrLogger.isLoggable(com.openir.diag.LogLevel.DEBUG)) OpenIrLogger.d("Perf", com.openir.diag.FeatureDiagnostics.csvSummaryText(st) + " (log closed)${com.openir.diag.SimulatedData.note(simulatedSource)}")
+            if (why != null && name != null) {
+                toast = if (lost > 0) com.openir.platform.FriendlyMessages.csvSavedWithLosses("$CSV_DIR/$name", samples, lost) else "Saved $CSV_DIR/$name ($samples samples)"
+                filesVersion++
+            }
+        }
     }
     private var csvStarting = false
 
@@ -835,7 +841,8 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 val loc = s.photoFolder
                 val video = services.storage.openOutput(loc, FileKind.VIDEO, "$name.mp4", "video/mp4")
                     ?: run { toast = com.openir.platform.FriendlyMessages.SAVE_FOLDER_UNAVAILABLE; return@launch }
-                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream") else null
+                // One record per frame is small; batch them (1 MB or 2 s, whichever comes first, and on stop) instead of one disk write per frame.
+                val rad = if (s.recordRadiometric) services.storage.openOutput(loc, FileKind.VIDEO_DATA, "$name.oirs", "application/octet-stream")?.let { com.openir.platform.BufferedStorageOutput(it) } else null
                 // Microphone narration: ask for permission only now, and fall back to silent video if it is refused.
                 val mic = services.microphone
                 var wantAudio = false

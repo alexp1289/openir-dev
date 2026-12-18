@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
             val prio = when (e.level) { LogLevel.VERBOSE -> android.util.Log.VERBOSE; LogLevel.DEBUG -> android.util.Log.DEBUG; LogLevel.INFO -> android.util.Log.INFO; LogLevel.WARN -> android.util.Log.WARN; LogLevel.ERROR -> android.util.Log.ERROR }
             android.util.Log.println(prio, "OpenIR/" + e.tag, line)
         }
-        OpenIrLogger.init(logStore)
+        OpenIrLogger.init(logStore, background = true)
         installCrashHandler()
         DiagnosticLogger.i("App", "OpenIR $version started")
     }

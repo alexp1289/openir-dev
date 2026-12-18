@@ -97,9 +97,9 @@ object FeatureDiagnostics {
         for (l in lines) OpenIrLogger.d(TAG_PERF, l + simulatedNote)
     }
 
-    /** WARN (saves a report): rows were dropped because the storage stalled. One per throttle window. */
-    fun csvDropped(dropped: Long) = OpenIrLogger.throttled(LogLevel.WARN, TAG_PERF, "csv.dropped",
-        "CSV rows were dropped because the drive stopped accepting writes ($dropped so far). Check the save folder's storage.")
+    /** WARN (saves a report): CSV rows were lost, either because a write failed or because the drive stalled and the queue filled. One per throttle window. */
+    fun csvWriteLosses(failed: Long, dropped: Long) = OpenIrLogger.throttled(LogLevel.WARN, TAG_PERF, "csv.lost",
+        "CSV rows were lost: $failed failed to write, $dropped dropped while the drive was not accepting writes. Check the save folder's storage.")
 
     /** The `Display:` line of the session header: which display features were in effect for this capture. */
     fun displayLine(palette: String, inverted: Boolean, favourites: Int, histogramOn: Boolean, lineTool: String) =

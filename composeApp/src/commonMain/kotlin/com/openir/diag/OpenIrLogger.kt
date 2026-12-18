@@ -1,5 +1,10 @@
 package com.openir.diag
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Clock
@@ -38,6 +43,7 @@ object OpenIrLogger {
     const val MAX_CRASH_FILES = 10
     const val MAX_ERROR_FILE_BYTES = 256 * 1024
     const val DEFAULT_THROTTLE_MS = 2000L
+    private const val PERSIST_QUEUE = 64
 
     /** Source of "now" (epoch ms); replaced in tests. */
     @Volatile var clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
@@ -53,8 +59,17 @@ object OpenIrLogger {
     private val lock = LogLock()
     private val ring = ArrayDeque<LogEntry>()
     private var store: ReportStore? = null
-    private var errorFile: String? = null
-    private var errorBytes = 0
+    /**
+     * True once this run's crash file has been started (guarded by [lock]). The file name and size live with the writer
+     * ([persistLock]), because choosing a name lists the report folder and that disk work must not happen under [lock].
+     */
+    private var errorStarted = false
+    private val persistLock = LogLock()
+    private var errorFile: String? = null   // guarded by persistLock
+    private var errorBytes = 0              // guarded by persistLock
+    @Volatile private var persistQueue: Channel<PersistMsg>? = null
+    /** WARN/ERROR writes dropped because the background writer's queue was full (it holds 64). */
+    @Volatile var persistDropped = 0; private set
     private val lastEmit = HashMap<String, Long>()
     private val suppressed = HashMap<String, Int>()
 
@@ -72,7 +87,22 @@ object OpenIrLogger {
     val pendingCapture: StateFlow<FrozenCapture?> = _pending
 
     /** Attaches the report storage. Entries logged earlier stay in the ring buffer and are included in the first report. */
-    fun init(store: ReportStore?) = lock.withLock { this.store = store; runCatching { store?.prepareFolders() } }
+    fun init(store: ReportStore?, background: Boolean = false) {
+        lock.withLock { this.store = store; runCatching { store?.prepareFolders() } }
+        if (background) startPersistWriter()
+    }
+
+    /**
+     * From now on WARN/ERROR reports are written by one background thread instead of the thread that logged them, so a slow or stalled
+     * drive can never hold up the frame pump, the USB reader, or any other caller. Order is kept (one consumer). Apps turn this on at
+     * start-up; tests leave it off so a write has happened by the time the log call returns.
+     */
+    private fun startPersistWriter() {
+        if (persistQueue != null) return
+        val ch = Channel<PersistMsg>(PERSIST_QUEUE)
+        persistQueue = ch
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { for (m in ch) runCatching { handlePersist(m) } }
+    }
 
     fun isLoggable(level: LogLevel) = level >= (if (captureActive) LogLevel.VERBOSE else baseLevel)
 
@@ -106,9 +136,11 @@ object OpenIrLogger {
     internal fun fromLegacy(level: LogLevel, tag: String, message: String, t: Throwable?) =
         record(level, tag, message, emptyMap(), t)
 
-    private sealed interface Persist {
-        class NewFile(val name: String, val text: String) : Persist
-        class Append(val name: String, val text: String) : Persist
+    private sealed interface PersistMsg {
+        /** [firstSnapshot] is the ring buffer at the moment of the run's first WARN/ERROR (starts the crash file); null for later ones (appended). */
+        class Error(val entry: LogEntry, val firstSnapshot: List<LogEntry>?) : PersistMsg
+        /** The in-memory buffer was cleared: the next WARN/ERROR starts a fresh crash file. */
+        data object Reset : PersistMsg
     }
 
     private fun record(level: LogLevel, tag: String, message: String, meta: Map<String, String>, t: Throwable?) {
@@ -116,7 +148,7 @@ object OpenIrLogger {
             if (!isLoggable(level)) return
             LogEntry(clock(), level, tag, message, meta, t?.stackTraceToString())
         } catch (_: Throwable) { return }
-        var persist: Persist? = null
+        var persist: PersistMsg? = null
         runCatching {
             lock.withLock {
                 if (ring.size >= RING_CAPACITY) ring.removeFirst()
@@ -126,38 +158,47 @@ object OpenIrLogger {
                     captureEntries.addLast(entry)
                     _captureState.value = CaptureState(true, captureStart, captureEntries.size + captureDropped)
                 }
-                if (level >= LogLevel.WARN && store != null) persist = planErrorPersist(entry)
+                if (level >= LogLevel.WARN && store != null) {
+                    // Memory only under the lock: just remember what to write. The folder listing, text building and file I/O happen outside it.
+                    val first = !errorStarted; errorStarted = true
+                    persist = PersistMsg.Error(entry, if (first) ring.toList() else null)
+                }
             }
         }
         runCatching { consoleSink?.invoke(entry) }
-        persist?.let { p -> runCatching { executePersist(p) } }
+        persist?.let { dispatchPersist(it) }
     }
 
-    /** Called under [lock]. The first WARN/ERROR of a run creates the file with a snapshot; later ones append a single line. */
-    private fun planErrorPersist(entry: LogEntry): Persist? {
-        val s = store ?: return null
-        val name = errorFile
-        if (name == null) {
-            val unique = DiagnosticReports.uniqueName(runCatching { s.namesIn(ReportCategory.CRASH) }.getOrDefault(emptyList()), entry.epochMs, DiagnosticReports::crashFileName)
-            errorFile = unique
-            val text = DiagnosticReports.crashReport(
-                "Automatically saved because OpenIR logged a ${entry.level.name}: ${entry.tag}: ${entry.message.lineSequence().first()}",
-                runCatching { environment() }.getOrDefault(emptyList()), ring.toList(), entry.epochMs, fatal = false, hardware = hardwareLines(),
-            ) + "\n"
-            errorBytes = text.length
-            return Persist.NewFile(unique, text)
-        }
-        val line = "\n```text\n${entry.format()}\n```\n"
-        if (errorBytes + line.length > MAX_ERROR_FILE_BYTES) return null
-        errorBytes += line.length
-        return Persist.Append(name, line)
+    private fun dispatchPersist(m: PersistMsg) {
+        val q = persistQueue
+        if (q == null) runCatching { handlePersist(m) } // no background writer (tests): write right here, outside the logging lock
+        else if (q.trySend(m).isFailure) persistDropped++
     }
 
-    private fun executePersist(p: Persist) {
-        val s = store ?: return
-        when (p) {
-            is Persist.NewFile -> { s.appendReport(ReportCategory.CRASH, p.name, p.text); pruneCrashFiles(s) }
-            is Persist.Append -> s.appendReport(ReportCategory.CRASH, p.name, p.text)
+    /** Runs on the writer thread (or the caller when there is none), never under [lock]. Serialized by [persistLock]. */
+    private fun handlePersist(m: PersistMsg) = persistLock.withLock {
+        val st = store ?: return@withLock
+        when (m) {
+            is PersistMsg.Reset -> { errorFile = null; errorBytes = 0 }
+            is PersistMsg.Error -> {
+                val snapshot = m.firstSnapshot
+                if (snapshot != null) {
+                    val unique = DiagnosticReports.uniqueName(runCatching { st.namesIn(ReportCategory.CRASH) }.getOrDefault(emptyList()), m.entry.epochMs, DiagnosticReports::crashFileName)
+                    errorFile = unique
+                    val text = DiagnosticReports.crashReport(
+                        "Automatically saved because OpenIR logged a ${m.entry.level.name}: ${m.entry.tag}: ${m.entry.message.lineSequence().first()}",
+                        runCatching { environment() }.getOrDefault(emptyList()), snapshot, m.entry.epochMs, fatal = false, hardware = hardwareLines(),
+                    ) + "\n"
+                    errorBytes = text.length
+                    st.appendReport(ReportCategory.CRASH, unique, text); pruneCrashFiles(st)
+                } else {
+                    val name = errorFile ?: return@withLock
+                    val line = "\n```text\n${m.entry.format()}\n```\n"
+                    if (errorBytes + line.length > MAX_ERROR_FILE_BYTES) return@withLock
+                    errorBytes += line.length
+                    st.appendReport(ReportCategory.CRASH, name, line)
+                }
+            }
         }
     }
 
@@ -186,7 +227,7 @@ object OpenIrLogger {
     }
 
     /** Empties the in-memory background buffer; the next WARN/ERROR starts a fresh crash file. */
-    fun clearBackground() = lock.withLock { ring.clear(); errorFile = null; errorBytes = 0 }
+    fun clearBackground() { lock.withLock { ring.clear(); errorStarted = false }; dispatchPersist(PersistMsg.Reset) }
 
     /** Copy of the rolling ring buffer, oldest first. */
     fun snapshot(): List<LogEntry> = lock.withLock { ring.toList() }
@@ -261,7 +302,9 @@ object OpenIrLogger {
     private fun ReportStore.namesIn(category: ReportCategory) = listReports().filter { it.category == category }.map { it.fileName }
 
     internal fun resetForTest() = lock.withLock {
-        ring.clear(); store = null; errorFile = null; errorBytes = 0; lastEmit.clear(); suppressed.clear()
+        ring.clear(); store = null; errorStarted = false; lastEmit.clear(); suppressed.clear()
+        persistQueue?.close(); persistQueue = null; persistDropped = 0
+        persistLock.withLock { errorFile = null; errorBytes = 0 }
         captureActive = false; captureEntries.clear(); captureDropped = 0; captureHeader = emptyList()
         _captureState.value = CaptureState(); _pending.value = null
         clock = { Clock.System.now().toEpochMilliseconds() }; consoleSink = null; baseLevel = LogLevel.INFO

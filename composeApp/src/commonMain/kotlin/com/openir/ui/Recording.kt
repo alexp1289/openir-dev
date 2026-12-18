@@ -45,6 +45,32 @@ fun upscaleNearest(src: IntArray, w: Int, h: Int, k: Int): IntArray {
 }
 
 /**
+ * How much memory the recording queue may hold. A burn-in frame at 3x is about 1.8 MB, so a count limit alone could hold well over
+ * 100 MB; this caps the bytes as well. At least one frame is always accepted so a very large frame can never wedge recording.
+ * Two writers, each with its own field: the frame pump owns [added] and [peakBytes]; the encode worker owns [released].
+ */
+class RecordingBudget(private val maxBytes: Long = MAX_QUEUED_BYTES) {
+    @kotlin.concurrent.Volatile private var added = 0L
+    @kotlin.concurrent.Volatile private var released = 0L
+    @kotlin.concurrent.Volatile var peakBytes = 0L; private set
+    val queuedBytes: Long get() = (added - released).coerceAtLeast(0)
+
+    /** Frame-pump side. False (nothing counted) when this frame would push the queue past the limit. */
+    fun tryAdd(bytes: Long): Boolean {
+        val q = queuedBytes
+        if (q > 0 && q + bytes > maxBytes) return false
+        added += bytes; if (q + bytes > peakBytes) peakBytes = q + bytes
+        return true
+    }
+    /** Frame-pump side: the channel refused a frame [tryAdd] accepted. */
+    fun undo(bytes: Long) { added -= bytes }
+    /** Encode-worker side: a queued frame has been taken off the queue. */
+    fun release(bytes: Long) { released += bytes }
+
+    companion object { const val MAX_QUEUED_BYTES = 64L * 1024 * 1024 }
+}
+
+/**
  * One MP4 recording. The UI thread only copies/draws the frame; scaling, H.264 encoding and the optional
  * radiometric stream run on a background coroutine so recording never stalls the 25 Hz view.
  */
@@ -58,6 +84,8 @@ class RecordingSession(
     class Pending(val pixels: IntArray, val needsScale: Boolean, var ptsUs: Long, val raw: IntArray?, val gain: GainMode)
 
     private val channel = Channel<Pending>(capacity = 75)
+    /** Limits the queued pixels to a number of bytes (see [RecordingBudget]) on top of the 75-frame limit. */
+    val budget = RecordingBudget()
     var dropped = 0; private set
     var frames = 0; private set
     private var failure: Throwable? = null
@@ -67,6 +95,7 @@ class RecordingSession(
     private val worker = scope.launch(Dispatchers.Default) {
         try {
             for (p in channel) {
+                budget.release(p.pixels.size * 4L)
                 val px = if (p.needsScale) upscaleNearest(p.pixels, srcW, srcH, upscale) else p.pixels
                 encoder.addFrame(px, p.ptsUs)
                 if (radiometric != null && p.raw != null) radiometric.write(OirStream.record(p.ptsUs / 1000, p.gain, p.raw))
@@ -79,7 +108,10 @@ class RecordingSession(
     fun offer(p: Pending) {
         val t = encoder.captureTimeUs()
         if (t >= 0) p.ptsUs = t
-        if (!channel.trySend(p).isSuccess) dropped++ }
+        val bytes = p.pixels.size * 4L
+        if (!budget.tryAdd(bytes)) { dropped++; return }
+        if (!channel.trySend(p).isSuccess) { budget.undo(bytes); dropped++ }
+    }
 
     /** Stops recording and returns a user-facing result message. */
     suspend fun finish(): String {
