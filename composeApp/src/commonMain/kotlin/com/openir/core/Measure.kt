@@ -104,6 +104,22 @@ class RoiStats(val minC: Double, val maxC: Double, val avgC: Double, val pixels:
             }
             return RoiStats(mn, mx, sum / n, n)
         }
+
+        /** Same scan as above through a prebuilt [lut]: one table read per pixel, identical results. */
+        fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, lut: RawCelsiusLut): RoiStats {
+            val b = box.pixelBounds(width, height)
+            var mn = Double.POSITIVE_INFINITY; var mx = Double.NEGATIVE_INFINITY; var sum = 0.0; var n = 0
+            for (y in b[1]..b[3]) {
+                var i = y * width + b[0]
+                for (x in b[0]..b[2]) {
+                    val c = lut.celsius(raw[i++])
+                    if (c < mn) mn = c
+                    if (c > mx) mx = c
+                    sum += c; n++
+                }
+            }
+            return RoiStats(mn, mx, sum / n, n)
+        }
     }
 }
 
@@ -117,19 +133,34 @@ class RoiStatsCache {
     private var width = 0; private var height = 0
     private var x0 = -1; private var y0 = -1; private var x1 = -1; private var y1 = -1
     private var key: Any? = null
+    private var epoch = Long.MIN_VALUE
     private var stats: RoiStats? = null
     /** Number of real matrix scans performed (for tests and diagnostics). */
     var scans = 0; private set
+    /** Calls answered from the memo without scanning. */
+    var hits = 0L; private set
+    /** How long each real scan took (written by the thread that draws, the UI thread). */
+    val scanTimes = DurationWindow()
 
-    fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, celsius: (Int) -> Double): RoiStats {
+    fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, celsius: (Int) -> Double): RoiStats =
+        memo(raw, width, height, box, radiometryKey, 0L) { RoiStats.measure(raw, width, height, box, celsius) }
+
+    /**
+     * [measure] through a prebuilt [lut]. [epoch] (a [MeasurementEpoch] value) is part of the key, so a result from before a camera swap,
+     * rotation, or playback change can never be served after it.
+     */
+    fun measure(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, lut: RawCelsiusLut, epoch: Long = 0L): RoiStats =
+        memo(raw, width, height, box, radiometryKey, epoch) { RoiStats.measure(raw, width, height, box, lut) }
+
+    private inline fun memo(raw: IntArray, width: Int, height: Int, box: RoiBox, radiometryKey: Any?, epoch: Long, scan: () -> RoiStats): RoiStats {
         val b = box.pixelBounds(width, height)
         val hit = stats
         if (hit != null && raw === this.raw && width == this.width && height == this.height &&
-            b[0] == x0 && b[1] == y0 && b[2] == x1 && b[3] == y1 && radiometryKey == key) return hit
-        val st = RoiStats.measure(raw, width, height, box, celsius)
+            b[0] == x0 && b[1] == y0 && b[2] == x1 && b[3] == y1 && radiometryKey == key && epoch == this.epoch) { hits++; return hit }
+        val st = scanTimes.time(scan)
         scans++
         this.raw = raw; this.width = width; this.height = height
-        x0 = b[0]; y0 = b[1]; x1 = b[2]; y1 = b[3]; key = radiometryKey; stats = st
+        x0 = b[0]; y0 = b[1]; x1 = b[2]; y1 = b[3]; key = radiometryKey; this.epoch = epoch; stats = st
         return st
     }
 

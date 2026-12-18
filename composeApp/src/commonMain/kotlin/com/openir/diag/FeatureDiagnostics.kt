@@ -61,6 +61,46 @@ object FeatureDiagnostics {
     fun lineRemapped() = OpenIrLogger.i(TAG_LINE, "Line probe remapped for orientation change")
     fun lineTooShort() = OpenIrLogger.d(TAG_LINE, "Line probe discarded: shorter than the minimum drag")
 
+    private const val TAG_PERF = "Perf"
+
+    private fun ms(v: Double) = ((v * 100).toLong() / 100.0).toString()
+
+    fun lutSummaryText(s: com.openir.core.LutStats, calibration: com.openir.core.CalibrationLookupStats) =
+        "Raw-to-temperature table: generation ${s.generation}, rebuilds ${s.builds} (last ${ms(s.lastBuildMs)} ms, slowest ${ms(s.maxBuildMs)} ms), " +
+            "reused ${s.hits} times · calibration lookups: user values ${calibration.overrideHits}, remembered ${calibration.memoHits}, " +
+            "store reads ${calibration.storeReads} (nothing saved ${calibration.defaultMisses})"
+
+    fun roiSummaryText(active: Int, spots: Int, box: Int, line: Int, cache: com.openir.core.RoiStatsCache, staleDropped: Long): String {
+        val t = cache.scanTimes.summary()
+        return "Measurement scans: active shapes $active (spots $spots, box $box, line $line), box scans ${cache.scans}, served from memory ${cache.hits}, " +
+            "scan time avg ${ms(t.avgMs)} ms · p95 ${ms(t.p95Ms)} ms · max ${ms(t.maxMs)} ms over the last ${t.window}, " +
+            "late results dropped $staleDropped" + if (staleDropped == 0L) " (scans run inline, so none can arrive late)" else ""
+    }
+
+    fun csvSummaryText(s: com.openir.core.CsvQueueStats): String {
+        val t = s.writeTimes.summary()
+        return "CSV writer: rows queued ${s.enqueued}, written ${s.written} (${s.bytes} bytes, failed ${s.failures}), waiting now ${s.depth}, most waiting ${s.peakDepth}, " +
+            "write time avg ${ms(t.avgMs)} ms · p95 ${ms(t.p95Ms)} ms · max ${ms(t.maxMs)} ms, dropped for a stalled drive ${s.dropped}" +
+            if (s.lastFinishMs >= 0) ", file closed in ${ms(s.lastFinishMs)} ms" else ""
+    }
+
+    fun labelSummaryText(s: com.openir.core.LabelCacheStats) =
+        "Overlay labels: ${s.measures} measured, text style reused ${s.styleReuses}, rebuilt ${s.styleBuilds} (the text layout cache itself is not observable)"
+
+    /**
+     * One block of INFO lines, tagged [simulatedNote] when the source is Demo Mode. Timing and counts only, so it is safe in any log;
+     * recorded only while a manual capture is running (and always for a CSV that dropped rows).
+     */
+    fun perfSummary(reason: String, lines: List<String>, simulatedNote: String) {
+        if (!OpenIrLogger.isLoggable(LogLevel.DEBUG)) return
+        OpenIrLogger.d(TAG_PERF, "Optimization counters ($reason)$simulatedNote")
+        for (l in lines) OpenIrLogger.d(TAG_PERF, l + simulatedNote)
+    }
+
+    /** WARN (saves a report): CSV rows were lost, either because a write failed or because the drive stalled and the queue filled. One per throttle window. */
+    fun csvWriteLosses(failed: Long, dropped: Long) = OpenIrLogger.throttled(LogLevel.WARN, TAG_PERF, "csv.lost",
+        "CSV rows were lost: $failed failed to write, $dropped dropped while the drive was not accepting writes. Check the save folder's storage.")
+
     /** The `Display:` line of the session header: which display features were in effect for this capture. */
     fun displayLine(palette: String, inverted: Boolean, favourites: Int, histogramOn: Boolean, lineTool: String) =
         "palette=${safe(palette, 24)}${if (inverted) " (inverted)" else ""}, favourites=$favourites, histogram=${if (histogramOn) "on" else "off"}, line tool=$lineTool"

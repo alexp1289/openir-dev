@@ -273,9 +273,22 @@ class AppSettings(private val store: Settings = Settings()) {
     // Per camera + gain user calibration: T_cal = slope * T_factory + offset (identity by default).
     private val calibrations = mutableStateMapOf<String, Calibration>()
     private fun calKey(cameraId: String, gain: GainMode) = "cal.$cameraId.${gain.name}"
+    /**
+     * Store reads are remembered here, including "nothing saved" (the factory default). Without it every call for a camera the user
+     * never calibrated went back to the settings store, and the ROI scan calls this once per pixel. Copy-on-write and tiny
+     * (cameras x gains), so it is safe to read from any thread; [setCalibration] and [importJson] drop stale entries.
+     */
+    @Volatile private var loadedCalibrations: Map<String, Calibration> = emptyMap()
+    /** How `calibration()` was answered (user value, remembered read, or a real store read); diagnostics only. */
+    val calibrationStats = com.openir.core.CalibrationLookupStats()
     fun calibration(cameraId: String, gain: GainMode): Calibration {
         val k = calKey(cameraId, gain)
-        return calibrations[k] ?: loadCalibration(k)
+        calibrations[k]?.let { calibrationStats.noteOverride(); return it }
+        loadedCalibrations[k]?.let { calibrationStats.noteMemo(); return it }
+        val c = loadCalibration(k)
+        calibrationStats.noteStoreRead(foundNothing = c.isDefault)
+        loadedCalibrations = loadedCalibrations + (k to c)
+        return c
     }
     private fun loadCalibration(k: String): Calibration {
         val parts = store.getStringOrNull(k)?.split('|') ?: return Calibration()
@@ -285,6 +298,7 @@ class AppSettings(private val store: Settings = Settings()) {
     fun setCalibration(cameraId: String, gain: GainMode, c: Calibration) {
         val k = calKey(cameraId, gain)
         if (c.isDefault) store.remove(k) else store.putString(k, "${c.slope}|${c.offsetC}")
+        loadedCalibrations = loadedCalibrations - k
         calibrations[k] = c
     }
     /** True when any non-factory calibration or environment value is active (drives the on-screen badge). */
@@ -302,6 +316,7 @@ class AppSettings(private val store: Settings = Settings()) {
         map.forEach { (k, v) -> store.putString(k, v) }
         dropRetiredPipKeys()
         reloaders.forEach { it() }
+        loadedCalibrations = emptyMap()
         calibrations.clear()
         adoptLegacySettings() // an old (pre per-camera) profile moves onto the active camera
         activeCameraId.takeIf { it.isNotEmpty() }?.let { migrateFlip(it) }

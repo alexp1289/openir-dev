@@ -85,7 +85,7 @@ fun App(services: PlatformServices) {
 private fun OpenIrScreen(state: OpenIrState) {
     val s = state.settings
     val hud = remember { HudController() }
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = OVERLAY_TEXT_CACHE) // also draws the photo / video burn-in overlays
     val density = LocalDensity.current
     val focus = remember { FocusRequester() }
     var askAllFiles by remember { mutableStateOf(state.services.allFilesAccess != null && !s.allFilesPrompted && !state.allFilesGranted && state.screen != Screen.ONBOARDING) }

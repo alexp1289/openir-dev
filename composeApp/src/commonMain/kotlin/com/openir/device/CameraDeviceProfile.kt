@@ -64,6 +64,12 @@ class CameraDeviceProfile(
  * Everything vendor-specific (packet framing, endianness, word unpacking, the factory raw -> deg C equation) happens inside the
  * camera's driver module. The core only sees [raw] (the unscaled native 16-bit radiometric matrix, row-major, width*height, treated
  * as opaque monotonic sensor counts) and [celsius], the same matrix converted by the profile's own factory equation.
+ *
+ * **A published frame is immutable.** Nothing may write to [raw] after the frame leaves the driver: every driver, the orientation
+ * step, and the denoiser allocate a fresh array per frame, and playback frames each own theirs. Background readers (the histogram
+ * worker today, ROI workers later) rely on this to read [raw] without copying or locking, and the frame-keyed caches compare it by
+ * identity. Do not pool or reuse these arrays to save allocations unless every reader is changed to copy first
+ * (`FrameImmutabilityTest` guards the current behavior).
  */
 class ThermalFrame(
     val profile: CameraDeviceProfile,

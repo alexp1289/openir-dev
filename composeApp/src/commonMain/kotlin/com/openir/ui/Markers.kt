@@ -26,6 +26,31 @@ class MarkerStyle(
     val rightReserve: Float = 0f,
 )
 
+/**
+ * How many laid-out strings a [TextMeasurer] for overlays keeps. The default (8) is smaller than the label count with a few spots, a box,
+ * a line, and the markers on screen, so every label was laid out again every frame; 64 holds a full set with room to spare.
+ */
+const val OVERLAY_TEXT_CACHE = 64
+
+/** Reuse / rebuild counts for [overlayTextStyle] (diagnostics). The `TextMeasurer`'s own layout cache is not observable from here. */
+internal val overlayTextStats = com.openir.core.LabelCacheStats()
+
+private class StyleMemo(val size: TextUnit, val style: TextStyle)
+@kotlin.concurrent.Volatile private var styleMemo: List<StyleMemo> = emptyList()
+
+/**
+ * White overlay text at [size]. The same few sizes recur every frame, so the [TextStyle] objects are remembered instead of rebuilt per
+ * label per frame. Copy-on-write and tiny, so it is safe from any thread (the screen, snapshots, and the recording burn-in all draw).
+ */
+internal fun overlayTextStyle(size: TextUnit): TextStyle {
+    val cur = styleMemo
+    for (i in cur.indices) { val e = cur[i]; if (e.size == size) { overlayTextStats.noteReuse(); return e.style } }
+    overlayTextStats.noteBuild()
+    val s = TextStyle(color = Color.White, fontSize = size)
+    styleMemo = if (cur.size >= 8) listOf(StyleMemo(size, s)) else cur + StyleMemo(size, s)
+    return s
+}
+
 private val HotColor = Color(0xFFFF5A36)
 private val ColdColor = Color(0xFF4FC3FF)
 private val SpotColor = Color(0xFF7CFF8A)
@@ -43,7 +68,7 @@ fun DrawScope.drawMarkers(a: FrameAnalysis, dst: Rect, style: MarkerStyle, celsi
         val r = 5f * style.px
         drawCircle(Color.Black.copy(alpha = 0.6f), r + 1.5f * style.px, p)
         drawCircle(color, r, p, style = Stroke(2f * style.px))
-        val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = fs))
+        val layout = measurer.measure(text, overlayTextStyle(fs))
         val padX = 5f * style.px; val padY = 2f * style.px
         val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
         var bx = p.x + r + 4f * style.px
@@ -60,7 +85,7 @@ fun DrawScope.drawMarkers(a: FrameAnalysis, dst: Rect, style: MarkerStyle, celsi
             drawLine(c.first, Offset(p.x - arm, p.y), Offset(p.x + arm, p.y), c.second * style.px)
             drawLine(c.first, Offset(p.x, p.y - arm), Offset(p.x, p.y + arm), c.second * style.px)
         }
-        val layout = measurer.measure(t(a.center), TextStyle(color = Color.White, fontSize = fs))
+        val layout = measurer.measure(t(a.center), overlayTextStyle(fs))
         val bx = (p.x - layout.size.width / 2f).coerceIn(dst.left, (dst.right - layout.size.width).coerceAtLeast(dst.left))
         val by = (p.y + arm + 3f * style.px).coerceAtMost(dst.bottom - layout.size.height)
         drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(bx - 4f * style.px, by - 1f), Size(layout.size.width + 8f * style.px, layout.size.height + 2f), CornerRadius(6f * style.px))
@@ -82,7 +107,7 @@ fun DrawScope.drawScaleBar(rect: Rect, palette: Palette, inverted: Boolean, topT
     drawRect(Color.White.copy(alpha = 0.7f), rect.topLeft, rect.size, style = Stroke(1f * style.px))
     val fs = (13f * style.px / density * fontScale).sp
     for ((text, top) in listOf(topText to true, bottomText to false)) {
-        val l = measurer.measure(text, TextStyle(color = Color.White, fontSize = fs))
+        val l = measurer.measure(text, overlayTextStyle(fs))
         val x = (rect.left - l.size.width - 6f * style.px).coerceAtLeast(0f)
         val y = if (top) rect.top else rect.bottom - l.size.height
         drawRoundRect(Color.Black.copy(alpha = 0.55f), Offset(x - 3f * style.px, y - 1f), Size(l.size.width + 6f * style.px, l.size.height + 2f), CornerRadius(5f * style.px))
@@ -113,7 +138,7 @@ fun DrawScope.drawCustomSpot(
     }
     val text = (if (tag != null) "$tag " else "") + style.unit.format(celsius(a.frame.raw[y * w + x]), style.decimals) + (if (suffix != null) " · $suffix" else "") +
         if (kotlin.math.abs(emissivity - com.openir.core.Environment.FACTORY_EMISSIVITY) < 0.005) "" else " · " + com.openir.core.SurfaceFinish.shortLabel(emissivity)
-    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((13f * style.px / density) * fontScale).sp))
+    val layout = measurer.measure(text, overlayTextStyle(((13f * style.px / density) * fontScale).sp))
     val padX = 5f * style.px; val padY = 2f * style.px
     val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
     val labelRight = minOf(dst.right, size.width - style.rightReserve)
@@ -139,16 +164,19 @@ fun DrawScope.drawRoi(
     a: FrameAnalysis, box: com.openir.core.RoiBox, dst: Rect, style: MarkerStyle, celsius: (Int) -> Double, measurer: TextMeasurer,
     /** Optional memo so unchanged pixel bounds on an unchanged frame skip the matrix scan. */
     cache: com.openir.core.RoiStatsCache? = null, radiometryKey: Any? = null,
+    /** When set, the box is scanned through this table instead of calling [celsius] per pixel (identical results). */
+    lut: com.openir.core.RawCelsiusLut? = null, epoch: Long = 0L,
 ) {
     val tl = Offset(dst.left + box.left * dst.width, dst.top + box.top * dst.height)
     val sz = Size((box.right - box.left) * dst.width, (box.bottom - box.top) * dst.height)
     drawRect(Color.Black, tl, sz, style = Stroke(4f * style.px))
     drawRect(RoiColor, tl, sz, style = Stroke(2f * style.px))
-    val st = cache?.measure(a.frame.raw, a.frame.profile.width, a.frame.profile.height, box, radiometryKey, celsius)
-        ?: com.openir.core.RoiStats.measure(a.frame.raw, a.frame.profile.width, a.frame.profile.height, box, celsius)
+    val w = a.frame.profile.width; val h = a.frame.profile.height
+    val st = if (lut != null) cache?.measure(a.frame.raw, w, h, box, radiometryKey, lut, epoch) ?: com.openir.core.RoiStats.measure(a.frame.raw, w, h, box, lut)
+    else cache?.measure(a.frame.raw, w, h, box, radiometryKey, celsius) ?: com.openir.core.RoiStats.measure(a.frame.raw, w, h, box, celsius)
     val d = style.decimals
     val text = "Min ${st.minText(style.unit, d)}\nMax ${st.maxText(style.unit, d)}\nAvg ${st.avgText(style.unit, d)}\nΔT ${st.deltaText(style.unit, d)}"
-    val layout = measurer.measure(text, TextStyle(color = Color.White, fontSize = ((12f * style.px / density) * fontScale).sp))
+    val layout = measurer.measure(text, overlayTextStyle(((12f * style.px / density) * fontScale).sp))
     val padX = 5f * style.px; val padY = 3f * style.px
     val bw = layout.size.width + 2 * padX; val bh = layout.size.height + 2 * padY
     val labelRight = minOf(dst.right, size.width - style.rightReserve)
