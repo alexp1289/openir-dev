@@ -16,7 +16,7 @@ class PipOnlyTest {
     @Test fun retiredOverlayKeysAreForgottenOnStartup() {
         val store = MapSettings()
         retired.forEach { store.putString(it, "OVERLAY") }
-        store.putBoolean("pip.enabled", true)
+        store.putString("pip.enabled", "true") // preferences are stored as strings
         val s = AppSettings(store)
         retired.forEach { assertFalse(store.hasKey(it), "$it should be removed") }
         assertTrue(s.pipEnabled, "the PiP on/off setting is kept")
@@ -25,7 +25,7 @@ class PipOnlyTest {
     @Test fun importingAnOldProfileDropsTheRetiredKeys() {
         val store = MapSettings()
         val s = AppSettings(store)
-        val old = """{"pip.mode":"OVERLAY","pip.alpha":"0.5","pip.scale":"2.0","pip.mirror":"true"}"""
+        val old = """{"format":"openir-settings","version":1,"settings":{"pip.mode":"OVERLAY","pip.alpha":"0.5","pip.scale":"2.0","pip.mirror":"true"}}"""
         s.importJson(old)
         assertTrue(s.pipMirror, "current keys are still imported")
         retired.forEach { assertFalse(store.hasKey(it), "$it should be removed") }
