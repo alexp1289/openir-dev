@@ -75,7 +75,7 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
 
     /**
      * Picks the stream size from what the selected lens reports it can output (YUV_420_888), so each lens is shown at its own native shape.
-     * Takes the largest size up to 640×480 worth of pixels (the window is small and every pixel is converted on the CPU, so more only costs frame rate), preferring the lens's
+     * Takes the smallest size with a long edge of at least 640 px (the window is small and every pixel is converted on the CPU, so more only costs frame rate), preferring the lens's
      * full-sensor aspect ratio. Falls back to 640×480 when the camera reports nothing usable.
      */
     private fun previewSize(id: String): Pair<Int, Int> = runCatching {
@@ -84,11 +84,11 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
         if (sizes.isEmpty()) return@runCatching 640 to 480
         val active = ch.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
         val sensorAspect = if (active != null && active.height() > 0) active.width().toDouble() / active.height() else 4.0 / 3
-        val cap = 307_200
-        val fits = sizes.filter { it.width * it.height <= cap && it.width >= 160 && it.height >= 120 }
-        val pool = fits.ifEmpty { listOf(sizes.minBy { it.width * it.height }) }
-        val native = pool.filter { kotlin.math.abs(it.width.toDouble() / it.height - sensorAspect) < 0.03 }.ifEmpty { pool }
-        val best = native.maxBy { it.width * it.height }
+        // Smallest size whose long edge is at least 640 px: the window is small, and every extra pixel only costs frame rate.
+        val usable = sizes.filter { it.width >= 160 && it.height >= 120 }.ifEmpty { sizes.toList() }
+        val native = usable.filter { kotlin.math.abs(it.width.toDouble() / it.height - sensorAspect) < 0.03 }.ifEmpty { usable }
+        val big = native.filter { maxOf(it.width, it.height) >= 640 }
+        val best = if (big.isNotEmpty()) big.minBy { it.width * it.height } else native.maxBy { it.width * it.height }
         best.width to best.height
     }.getOrDefault(640 to 480)
 
@@ -113,6 +113,7 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
 
         val (w, h) = previewSize(id)
         val sensorOrientation = runCatching { manager.getCameraCharacteristics(id).get(CameraCharacteristics.SENSOR_ORIENTATION) }.getOrNull() ?: 90
+        var px = IntArray(0); var ya = ByteArray(0); var ua = ByteArray(0); var va = ByteArray(0) // reused every frame (handler thread only)
         val reader = ImageReader.newInstance(w, h, ImageFormat.YUV_420_888, 2)
         reader.setOnImageAvailableListener({ r ->
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -127,37 +128,42 @@ class AndroidVisibleCamera(private val activity: ComponentActivity) : VisibleCam
                 }
                 // Rear-facing sensors: clockwise rotation that makes the image upright for the current display.
                 val turn = ((sensorOrientation - displayDegrees) % 360 + 360) % 360
-                val px = IntArray(w * h)
+                // Half-resolution output: one source pixel per 2×2 block (with its own chroma sample). That is a quarter of the work and still
+                // plenty for a window a quarter of the screen wide.
+                val ow = w / 2; val oh = h / 2
+                if (px.size != ow * oh) px = IntArray(ow * oh)
                 val y = img.planes[0]; val u = img.planes[1]; val v = img.planes[2]
-                // Copy each plane out of its direct buffer in one bulk call; reading it byte by byte is far slower.
-                val ya = ByteArray(y.buffer.remaining()).also { y.buffer.get(it) }
-                val ua = ByteArray(u.buffer.remaining()).also { u.buffer.get(it) }
-                val va = ByteArray(v.buffer.remaining()).also { v.buffer.get(it) }
+                // Copy each plane out of its direct buffer in one bulk call into reused arrays; byte-by-byte reads and per-frame allocation are slow.
+                if (ya.size < y.buffer.remaining()) ya = ByteArray(y.buffer.remaining())
+                if (ua.size < u.buffer.remaining()) ua = ByteArray(u.buffer.remaining())
+                if (va.size < v.buffer.remaining()) va = ByteArray(v.buffer.remaining())
+                y.buffer.get(ya, 0, y.buffer.remaining()); u.buffer.get(ua, 0, u.buffer.remaining()); v.buffer.get(va, 0, v.buffer.remaining())
                 val ys = y.rowStride; val yp = y.pixelStride
                 val us = u.rowStride; val up = u.pixelStride
                 val vs = v.rowStride; val vp = v.pixelStride
-                for (row in 0 until h) {
-                    val yRow = row * ys
-                    val uRow = (row shr 1) * us
-                    val vRow = (row shr 1) * vs
-                    for (col in 0 until w) {
-                        val yy = 298 * ((ya[yRow + col * yp].toInt() and 0xFF) - 16) + 128
-                        val cu = (ua[uRow + (col shr 1) * up].toInt() and 0xFF) - 128
-                        val cv = (va[vRow + (col shr 1) * vp].toInt() and 0xFF) - 128
+                for (row in 0 until oh) {
+                    val yRow = row * 2 * ys
+                    val uRow = row * us
+                    val vRow = row * vs
+                    for (col in 0 until ow) {
+                        val yy = 298 * ((ya[yRow + col * 2 * yp].toInt() and 0xFF) - 16) + 128
+                        val cu = (ua[uRow + col * up].toInt() and 0xFF) - 128
+                        val cv = (va[vRow + col * vp].toInt() and 0xFF) - 128
                         var rr = (yy + 409 * cv) shr 8; if (rr < 0) rr = 0 else if (rr > 255) rr = 255
                         var gg = (yy - 100 * cu - 208 * cv) shr 8; if (gg < 0) gg = 0 else if (gg > 255) gg = 255
                         var bb = (yy + 516 * cu) shr 8; if (bb < 0) bb = 0 else if (bb > 255) bb = 255
                         val dst = when (turn) {
-                            90 -> col * h + (h - 1 - row)
-                            180 -> (h - 1 - row) * w + (w - 1 - col)
-                            270 -> (w - 1 - col) * h + row
-                            else -> row * w + col
+                            90 -> col * oh + (oh - 1 - row)
+                            180 -> (oh - 1 - row) * ow + (ow - 1 - col)
+                            270 -> (ow - 1 - col) * oh + row
+                            else -> row * ow + col
                         }
                         px[dst] = (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
                     }
                 }
                 // Quarter turns swap width and height, so the aspect ratio (and the PiP box built from it) tracks orientation.
-                if (turn == 90 || turn == 270) onFrame(h, w, px) else onFrame(w, h, px)
+                // (Android copies the pixels into a Bitmap inside onFrame, so the buffer is safely reused for the next frame.)
+                if (turn == 90 || turn == 270) onFrame(oh, ow, px) else onFrame(ow, oh, px)
             } finally { img.close() }
         }, handler)
 
