@@ -7,7 +7,7 @@ import kotlin.math.min
 
 /**
  * Where the Picture-in-Picture window of the visible-light camera sits. Pure pixel math so it can be unit-tested without Compose.
- * The box grows with the free space (never more than [MAX_WIDTH_FRACTION] of the width that is actually available), keeps the
+ * The box is [MAX_WIDTH_FRACTION] of the width that is actually available (no more, no less), keeps the
  * camera image's exact aspect ratio, and docks in the lower-left corner above whatever the HUD currently occupies.
  */
 object PipLayout {
@@ -55,10 +55,10 @@ object PipLayout {
         val availW = viewW - insetLeft - insetRight - rightReservePx - 2 * margin
         val availH = viewH - insetTop - insetBottom - bottomClearancePx - 2 * margin
         if (availW < 1f || availH < 1f) return null
-        // Width: a quarter of the free width within sensible bounds, then shrunk (never grown) to fit the height and width limits.
-        var w = (availW * MAX_WIDTH_FRACTION).coerceIn(MIN_WIDTH_DP * density, MAX_WIDTH_DP * density)
-        w = min(w, availW)
-        w = min(w, availH * MAX_HEIGHT_FRACTION / aspect)
+        // Width is always exactly a quarter of the free width, whichever lens is selected; the height follows the lens's shape.
+        // Only when that height would not fit the free space does the window shrink (keeping its shape) so it never overlaps the HUD.
+        var w = availW * MAX_WIDTH_FRACTION
+        w = min(w, availH / aspect)
         val h = w * aspect
         if (w < MIN_USABLE_DP * density || h < 1f) return null
         val left = insetLeft + margin
