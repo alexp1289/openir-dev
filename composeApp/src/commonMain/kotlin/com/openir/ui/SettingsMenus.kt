@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +105,13 @@ fun DisplaySettingsScreen(state: OpenIrState, hud: HudController) {
 
 // ---- 2. HUD & Overlays -----------------------------------------------------------------------------------------
 
+/** True when the connected camera declares gain switching and no recorded file is open: the same rule the HUD Gain button uses. */
+@Composable
+internal fun gainSwitchingAvailable(state: OpenIrState): Boolean {
+    val status = state.camera.status.collectAsState().value
+    return status.profile?.capabilities?.gainSwitching == true && state.playback == null
+}
+
 @Composable
 fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
     val s = state.settings
@@ -112,6 +120,17 @@ fun HudSettingsScreen(state: OpenIrState, hud: HudController) {
         Text(SettingsCatalog.HUD_TIMEOUT.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.HUD_TIMEOUT.id))
         Hint("How long the buttons stay visible after you stop touching the screen or moving the mouse. Touch or move to bring them back.")
         ChoiceRow(HudTimeout.entries, s.hudTimeout, { it.label }) { s.hudTimeout = it }
+
+        // These mirror the buttons on the main screen. Both sides read and write the same state, so a change on either side shows up on the other at once.
+        SwitchRow(SettingsCatalog.SPOTS, s.showSpots) { state.setSpotsEnabled(it) }
+        SwitchRow(SettingsCatalog.CLEAN_VIEW, s.cleanView) { s.cleanView = it }
+        SwitchRow(SettingsCatalog.LOCK_SPAN, state.spanLockActive) { state.setSpanLockActive(it) }
+        if (state.playback == null) SwitchRow(SettingsCatalog.BASELINE, state.baselineActive) { if (it != state.baselineActive) state.toggleBaseline() }
+        if (gainSwitchingAvailable(state)) {
+            Text(SettingsCatalog.GAIN.title, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp).settingAnchor(SettingsCatalog.GAIN.id))
+            ChoiceRow(listOf(true, false), s.gainHigh, { if (it) "High Gain" else "Low Gain" }) { state.setGain(it) }
+            Hint(SettingsCatalog.GAIN.summary)
+        }
 
         if (state.services.capabilities.hotkeys) Hint("Keyboard shortcuts: Space photo · R record · N refresh image (NUC) · L lock span · B ΔT baseline · P next palette · H hide / show controls · 3 3D view. Full list in Controls & Help Guide.")
 

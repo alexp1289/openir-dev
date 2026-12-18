@@ -855,6 +855,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         if (frame != null) render()
     }
 
+    /** The one place Lock Span is set from a switch (Settings): same effect as the HUD button, only when the state actually changes. */
+    fun setSpanLockActive(on: Boolean) { if (on != spanLockActive) toggleSpanLock() }
+
     /** Returns to auto-ranging (no-op when already auto). */
     fun toggleSpanLockOff() { if (spanLockActive) toggleSpanLock() }
 
@@ -996,7 +999,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     fun triggerShutter() { if (playback != null) return; scope.launch { camera.triggerShutter() } }
     fun setUserSpot(x: Int, y: Int) { settings.userSpotX = x; settings.userSpotY = y }
-    fun toggleSpots() { settings.showSpots = !settings.showSpots; if (!settings.showSpots) clearAllMeasurements() }
+    /** The one place Spots turns on or off (HUD button and Settings switch): turning it off also clears every placed spot, box, and line. */
+    fun setSpotsEnabled(on: Boolean) { settings.showSpots = on; if (!on) clearAllMeasurements() }
+    fun toggleSpots() = setSpotsEnabled(!settings.showSpots)
     fun clearUserSpot() { settings.userSpotX = -1; settings.userSpotY = -1 }
     fun nextPalette() {
         settings.palette = com.openir.core.PaletteCycle.next(settings.palette, settings.paletteFavorites); render()

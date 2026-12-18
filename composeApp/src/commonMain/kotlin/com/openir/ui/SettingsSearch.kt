@@ -59,6 +59,7 @@ internal data class SettingsAvailability(
     val hasAllFilesAccess: Boolean = false,
     val hasVisibleCamera: Boolean = false,
     val hasTextFilePicker: Boolean = true,
+    val hasGainSwitching: Boolean = false,
 )
 
 /** A [SettingEntry] that matched, with its score and the breadcrumb shown under the title. */
@@ -96,6 +97,11 @@ internal object SettingsCatalog {
     val THEME = SettingEntry("theme", Screen.SETTINGS_DISPLAY, "Theme", SettingsSections.DISPLAY_APPEARANCE, "Follow System, Dark, or Light", listOf("dark mode", "light mode", "appearance", "night", "color scheme"))
 
     // ---- HUD & Overlays ----
+    val SPOTS = SettingEntry("spots", Screen.SETTINGS_HUD, "Spot meters", SettingsSections.HUD_CONTROLS, "Lets you tap the image to place spot meters and draw a box, and shows the auto hot and cold spot markers. This is the same as the Spots button on the main screen.", listOf("spots", "tap to measure", "place spot", "roi", "box", "measure"))
+    val CLEAN_VIEW = SettingEntry("clean_view", Screen.SETTINGS_HUD, "Hide controls (Clean View)", SettingsSections.HUD_CONTROLS, "Hides the buttons so only the picture and your readouts remain. This is the same as the Hide HUD button on the main screen.", listOf("hud", "hide hud", "clean view", "fullscreen", "show controls", "h"))
+    val LOCK_SPAN = SettingEntry("lock_span", Screen.SETTINGS_HUD, "Lock span", SettingsSections.HUD_CONTROLS, "Keeps the color bar at its current range instead of following the scene. This is the same as the Lock Span button on the main screen.", listOf("freeze", "range", "manual span", "color bar", "l"))
+    val BASELINE = SettingEntry("baseline", Screen.SETTINGS_HUD, "ΔT baseline", SettingsSections.HUD_CONTROLS, "Shows how much each point has warmed or cooled since you turned this on. This is the same as the ΔT Baseline button on the main screen.", listOf("delta", "difference", "change", "subtract", "reference frame", "b"))
+    val GAIN = SettingEntry("gain", Screen.SETTINGS_HUD, "Gain mode", SettingsSections.HUD_CONTROLS, "High Gain is best for everyday temperatures; Low Gain reaches much hotter targets. This is the same as the Gain button on the main screen.", listOf("high gain", "low gain", "range", "hot targets"), available = { it.hasGainSwitching })
     val HUD_TIMEOUT = SettingEntry("hud_timeout", Screen.SETTINGS_HUD, "Auto-hide controls after", SettingsSections.HUD_CONTROLS, "Idle time before the HUD fades", listOf("hud", "idle", "timeout", "hide", "5s", "10s", "30s", "always visible", "clean view"))
     val PRECISE = SettingEntry("precise_decimals", Screen.SETTINGS_HUD, "Precise temperature (0.1°)", SettingsSections.HUD_READOUTS, "Show temperatures to 0.1° instead of whole degrees.", keywords = listOf("decimal", "precision", "digits", "0.1"))
     val SCALE_BAR = SettingEntry("scale_bar", Screen.SETTINGS_HUD, "Temperature scale bar", SettingsSections.HUD_READOUTS, "The color-to-temperature bar on the right edge. Tap it to change the color palette.", keywords = listOf("color bar", "colour bar", "legend", "gradient"))
@@ -126,7 +132,7 @@ internal object SettingsCatalog {
     val all: List<SettingEntry> = listOf(
         CAMERA, SUPPORTED, HELP, STORAGE, DEMO, REFLECTED, PROFILE, USB, DIAGNOSTICS, DEBUG_LOGS, USB_INFO,
         MIN_SPAN, DENOISE, DDE, SUPER_RES, SCALING, BRIGHTNESS, COLORMAP, INVERT, ROTATION, MIRROR_H, MIRROR_V, THEME,
-        HUD_TIMEOUT, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
+        HUD_TIMEOUT, SPOTS, CLEAN_VIEW, LOCK_SPAN, BASELINE, GAIN, PRECISE, SCALE_BAR, HISTOGRAM, HISTOGRAM_LOG, CENTER_SPOT, HOT_SPOT, COLD_SPOT, SPOT2, ISOTHERM, ALARM_HIGH, ALARM_LOW, ALARM_SOUND, VISIBLE_CAMERA,
         OVERLAYS_IN_MEDIA, RAW_SIDECAR, RADIOMETRIC_JSON, PROMPT_RENAME, SAVE_FOLDER, RECORD_RADIOMETRIC, RECORD_AUDIO, CSV_RATE, ALL_FILES,
     )
 

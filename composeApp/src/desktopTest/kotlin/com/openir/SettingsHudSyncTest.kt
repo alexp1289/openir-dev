@@ -1,0 +1,171 @@
+package com.openir
+
+import com.openir.device.CameraDriverRegistry
+import com.openir.device.GainMode
+import com.openir.device.ThermalFrame
+import com.openir.device.UsbConnection
+import com.openir.device.UsbDeviceDescriptor
+import com.openir.device.UsbTransport
+import com.openir.platform.FileKind
+import com.openir.platform.FolderPicker
+import com.openir.platform.PlatformCapabilities
+import com.openir.platform.PlatformServices
+import com.openir.platform.RandomAccessInput
+import com.openir.platform.SaveResult
+import com.openir.platform.StorageService
+import com.openir.platform.StoredFile
+import com.openir.settings.AppSettings
+import com.openir.ui.OpenIrState
+import com.openir.ui.SettingsAvailability
+import com.openir.ui.SettingsCatalog
+import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * Settings and the HUD read and write one [AppSettings] / [OpenIrState]. These tests pin that down: a change made the way the HUD makes it
+ * shows up in what the Settings screen reads, a change made the way Settings makes it shows up in what the HUD reads, and the saved values
+ * come back after a restart (a new [AppSettings] over the same store).
+ */
+class SettingsHudSyncTest {
+    private val p = CameraDriverRegistry.Default.profiles.first { !it.isSimulated }
+    private val storage = object : StorageService {
+        override fun defaultFolderLabel(kind: FileKind) = ""
+        override fun describe(location: String?, kind: FileKind) = ""
+        override suspend fun write(location: String?, kind: FileKind, fileName: String, mime: String, bytes: ByteArray) = SaveResult.Saved("")
+        override fun openFolder(location: String?, kind: FileKind) = false
+        override suspend fun openInput(file: StoredFile): RandomAccessInput? = null
+    }
+    private val usb = object : UsbTransport {
+        override fun listDevices() = emptyList<UsbDeviceDescriptor>()
+        override suspend fun open(device: UsbDeviceDescriptor): UsbConnection? = null
+    }
+    private val store = MapSettings()
+    private val settings = AppSettings(store).also { it.activateCamera(p.id, simulated = false) }
+    private val state = OpenIrState(
+        PlatformServices(usb, storage, object : FolderPicker { override suspend fun pickFolder() = null }, PlatformCapabilities()),
+        settings, CoroutineScope(Dispatchers.Default + Job()),
+    )
+    private var serial = 0L
+    private var now = 0L
+    private fun feed() { state.consume(ThermalFrame(p, GainMode.HIGH, IntArray(p.pixelCount) { 14_000 + it % 400 }, ++serial), now); now += 40 }
+    /** What the next launch would see. */
+    private fun restarted() = AppSettings(store).also { it.activateCamera(p.id, simulated = false) }
+
+    @Test fun spotsSwitchAndHudButtonShareOneState() {
+        state.setSpotsEnabled(true)                       // Settings switch
+        assertTrue(settings.showSpots, "the HUD Spots button reads showSpots")
+        state.toggleSpots()                               // HUD button
+        assertFalse(settings.showSpots, "the Settings switch reads showSpots")
+        state.toggleSpots(); assertTrue(settings.showSpots)
+        assertTrue(restarted().showSpots, "saved across restarts")
+    }
+
+    @Test fun turningSpotsOffFromEitherSideClearsPlacedMeasurements() {
+        feed()
+        for (viaSettings in listOf(true, false)) {
+            state.setSpotsEnabled(true)
+            state.spots = state.spots.add(com.openir.core.NormPoint(0.5f, 0.5f))
+            assertTrue(state.hasMeasurements, "a spot is placed")
+            if (viaSettings) state.setSpotsEnabled(false) else state.toggleSpots()
+            assertFalse(state.hasMeasurements, "turning Spots off clears the spots (viaSettings=$viaSettings)")
+        }
+    }
+
+    @Test fun spotsStartOffOnAFreshInstall() { assertFalse(AppSettings(MapSettings()).showSpots) }
+
+    @Test fun lockSpanSwitchAndHudButtonShareOneState() {
+        feed()
+        state.setSpanLockActive(true)
+        assertTrue(state.spanLockActive); assertTrue(settings.spanLocked)
+        state.setSpanLockActive(true); assertTrue(state.spanLockActive, "setting the same value again changes nothing")
+        state.toggleSpanLock()                            // HUD button unlocks
+        assertFalse(state.spanLockActive); assertFalse(settings.spanLocked)
+        state.toggleSpanLock(); state.setSpanLockActive(false)
+        assertFalse(state.spanLockActive, "Settings switch unlocks what the HUD button locked")
+        state.toggleSpanLock()
+        assertTrue(restarted().spanLocked, "saved across restarts")
+    }
+
+    @Test fun manualSpanShowsAsLockedInSettings() {
+        settings.spanManual = true
+        assertTrue(state.spanLockActive, "a typed-in span counts as locked, on the HUD and in Settings")
+        state.setSpanLockActive(false)
+        assertFalse(settings.spanManual); assertFalse(state.spanLockActive)
+    }
+
+    @Test fun baselineSwitchAndHudButtonShareOneState() {
+        feed()
+        state.toggleBaseline(); assertTrue(state.baselineActive)
+        state.toggleBaseline(); assertFalse(state.baselineActive)
+    }
+
+    @Test fun gainFromEitherSideUpdatesTheSavedMode() {
+        state.setGain(false); assertFalse(settings.gainHigh)
+        assertFalse(restarted().gainHigh, "saved for this camera")
+        state.setGain(true); assertTrue(settings.gainHigh)
+    }
+
+    @Test fun orientationFromEitherSideUpdatesTheSameSetting() {
+        val hudNext = settings.orientation.copy(rotation = settings.orientation.rotation.next)
+        state.setOrientation(hudNext)                     // HUD Rotate chip
+        assertEquals(hudNext.rotation.degrees, settings.rotationDeg)
+        state.setOrientation(settings.orientation.copy(mirrorH = true)) // Settings mirror switch
+        assertTrue(settings.mirrorH); assertEquals(hudNext.rotation.degrees, settings.rotationDeg, "rotation is untouched by the mirror switch")
+        val again = restarted()
+        assertEquals(hudNext.rotation.degrees, again.rotationDeg); assertTrue(again.mirrorH)
+    }
+
+    @Test fun orientationIsPerCameraAndDoesNotLeak() {
+        state.setOrientation(settings.orientation.copy(mirrorV = true))
+        settings.activateCamera("some-other-camera", simulated = false)
+        assertFalse(settings.mirrorV, "another camera starts from its own values")
+        settings.activateCamera(p.id, simulated = false)
+        assertTrue(settings.mirrorV)
+    }
+
+    /** Every plain shared toggle: the Settings row and the HUD control are the same property, so a write on one side is the read on the other and it persists. */
+    @Test fun sharedPlainSettingsRoundTripAndPersist() {
+        data class Case(val name: String, val set: (AppSettings, Int) -> Unit, val get: (AppSettings) -> Any?, val want: Any?)
+        val cases = listOf(
+            Case("pipEnabled", { s, _ -> s.pipEnabled = true }, { it.pipEnabled }, true),
+            Case("pipMirror", { s, _ -> s.pipMirror = true }, { it.pipMirror }, true),
+            Case("cleanView", { s, _ -> s.cleanView = true }, { it.cleanView }, true),
+            Case("invertPalette", { s, _ -> s.invertPalette = true }, { it.invertPalette }, true),
+            Case("palette", { s, _ -> s.palette = com.openir.core.Palette.VIRIDIS }, { it.palette }, com.openir.core.Palette.VIRIDIS),
+            Case("unit", { s, _ -> s.unit = com.openir.core.TempUnit.FAHRENHEIT }, { it.unit }, com.openir.core.TempUnit.FAHRENHEIT),
+            Case("captureVideo", { s, _ -> s.captureVideo = true }, { it.captureVideo }, true),
+            Case("showScaleBar", { s, _ -> s.showScaleBar = false }, { it.showScaleBar }, false),
+            Case("showHistogram", { s, _ -> s.showHistogram = true }, { it.showHistogram }, true),
+            Case("showCenterSpot", { s, _ -> s.showCenterSpot = false }, { it.showCenterSpot }, false),
+            Case("showHotSpot", { s, _ -> s.showHotSpot = false }, { it.showHotSpot }, false),
+            Case("showColdSpot", { s, _ -> s.showColdSpot = false }, { it.showColdSpot }, false),
+            Case("spot2Enabled", { s, _ -> s.spot2Enabled = true }, { it.spot2Enabled }, true),
+            Case("isothermEnabled", { s, _ -> s.isothermEnabled = true }, { it.isothermEnabled }, true),
+            Case("hudTimeout", { s, _ -> s.hudTimeout = com.openir.settings.HudTimeout.S30 }, { it.hudTimeout }, com.openir.settings.HudTimeout.S30),
+            Case("includeOverlaysInMedia", { s, _ -> s.includeOverlaysInMedia = false }, { it.includeOverlaysInMedia }, false),
+        )
+        cases.forEach { c ->
+            c.set(settings, 0)
+            assertEquals(c.want, c.get(settings), "${c.name} reads back what was written")
+            assertEquals(c.want, c.get(restarted()), "${c.name} survives a restart")
+        }
+    }
+
+    @Test fun importingAProfileUpdatesWhatBothSidesRead() {
+        settings.importJson("""{"format":"openir-settings","version":1,"settings":{"showSpots":"true","cleanView":"true","spanLocked":"true"}}""")
+        assertTrue(settings.showSpots); assertTrue(settings.cleanView); assertTrue(state.spanLockActive)
+    }
+
+    @Test fun newSettingsRowsAreInTheSearchCatalog() {
+        val ids = SettingsCatalog.all.map { it.id }
+        listOf("spots", "clean_view", "lock_span", "baseline", "gain").forEach { assertTrue(it in ids, "$it is searchable") }
+        assertFalse(SettingsCatalog.GAIN.available(SettingsAvailability()), "Gain mode is hidden for a camera without gain switching")
+        assertTrue(SettingsCatalog.GAIN.available(SettingsAvailability(hasGainSwitching = true)))
+    }
+}
