@@ -165,6 +165,28 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     var lineAxisPercent by mutableStateOf(false)
     private val lineCache = com.openir.core.LineProfileCache()
     private var radKeyCal: Any? = null; private var radKeyEnv: Any? = null; private var radKeyGain: Any? = null; private var radKeyId: String? = null; private var radKeyMemo: Any? = null
+    /** [radiometryKeyMemo] for the current frame (null before the first frame); the same instance until an input changes, so per-frame callers allocate nothing. */
+    fun radiometryKeyStable(): Any? { val f = frame ?: return null; return radiometryKeyMemo(f) }
+
+    /** Bump on anything that changes what a pixel position or a frame serial means; see [com.openir.core.MeasurementEpoch]. */
+    val measurementEpoch = com.openir.core.MeasurementEpoch()
+
+    private var lutMemo: com.openir.core.RawCelsiusLut? = null
+    private var lutKey: Any? = null
+    /**
+     * The raw -> Celsius table for the current frame's radiometry setup (camera, gain, user calibration, environment), rebuilt only when
+     * one of those changes (a few ms for the 64 Ki-entry table, so never per frame). The conversion it captures is pure: it holds its
+     * own copy of the calibration and environment and reads no live state. Null before the first frame.
+     */
+    fun radiometryLut(): com.openir.core.RawCelsiusLut? {
+        val f = frame ?: return null
+        val key = radiometryKeyMemo(f)
+        lutMemo?.let { if (key === lutKey) return it }
+        val r = Radiometry(settings.calibration(f.profile.id, f.gain), settings.environment)
+        val profile = f.profile; val gain = f.gain
+        return com.openir.core.RawCelsiusLut.build { raw -> r.celsius(profile, gain, raw) }.also { lutMemo = it; lutKey = key }
+    }
+
     /** Same equality as [radiometryKey] but allocates only when an input changes, so the per-frame line cache lookup is churn-free. */
     private fun radiometryKeyMemo(f: ThermalFrame): Any? {
         val cal = settings.calibration(f.profile.id, f.gain); val env = settings.environment
@@ -380,7 +402,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     private fun resetFrameDerivedState() {
-        denoiser.reset(); histogram.reset(); roiCache.clear(); lineCache.clear()
+        denoiser.reset(); histogram.reset(); roiCache.clear(); lineCache.clear(); measurementEpoch.bump()
         spanInit = false; nucActive = false; alarmHigh = false; alarmLow = false
     }
     private fun clearMeasurementsForSwap() { spots = com.openir.core.SpotSet(); roi = null; clearLine(reason = null) } // coordinates belong to the other sensor
@@ -508,7 +530,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
      */
     private fun onCameraChanged(old: com.openir.device.CameraDeviceProfile, new: com.openir.device.CameraDeviceProfile) {
         DiagnosticLogger.i("Camera", "Active camera changed: ${old.displayName} ${old.width}x${old.height} -> ${new.displayName} ${new.width}x${new.height}" + if (line != null) " (line probe cleared)" else "")
-        denoiser.reset(); spanInit = false; nucActive = false; histogram.reset(); clearBaseline()
+        denoiser.reset(); spanInit = false; nucActive = false; histogram.reset(); clearBaseline(); measurementEpoch.bump()
         spots = com.openir.core.SpotSet(); roi = null; clearLine(reason = null) // camera-bound: coordinates belong to the old sensor
         if (old.width != new.width || old.height != new.height) {
             // Keep S1 on the same relative position of the (new) sensor; the normalised customSpot needs no change.
@@ -535,11 +557,12 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
 
     private fun feedCsv(a: FrameAnalysis, nowMs: Long) {
-        val log = csvLogger ?: return
+        val log = csvLogger ?: return // not logging: nothing below runs
+        csvElapsedMs = nowMs - csvStartMs
+        if (!log.due(nowMs)) return // between rows: no timestamp string, no Celsius conversions
         val env = settings.environment
         val t = kotlinx.datetime.Clock.System.now()
         if (log.offer(nowMs, t.toString(), CsvSample(celsius(a.center.raw), celsius(a.max.raw), celsius(a.min.raw), env.emissivity))) csvSamples = log.samples
-        csvElapsedMs = nowMs - csvStartMs
     }
 
     /** Toggles live CSV temperature logging (Log CSV button). */
@@ -721,10 +744,11 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
                 val name = TemperatureCsvLogger.fileName(t.year, t.monthNumber, t.dayOfMonth, t.hour, t.minute, t.second)
                 val out = services.storage.openOutput(settings.photoFolder, FileKind.CSV, name, "text/csv")
                     ?: run { toast = com.openir.platform.FriendlyMessages.SAVE_FOLDER_UNAVAILABLE; return@launch }
-                val sink = object : com.openir.core.CsvSink {
+                // The file is written by a background worker (IO dispatcher): the frame pump only queues bytes, so slow storage can't stall it.
+                val sink = com.openir.core.AsyncCsvSink(object : com.openir.core.CsvSink {
                     override fun write(bytes: ByteArray) { runCatching { out.write(bytes) } }
                     override fun finish() = out.finish()
-                }
+                }, scope)
                 csvFileName = name; csvCameraId = f.profile.id; csvStartMs = lastFrameMs; csvSamples = 0; csvElapsedMs = 0
                 csvLogger = TemperatureCsvLogger(sink, settings.unit, settings.csvRate.ms, startMs = csvStartMs)
                 csvLogging = true
@@ -831,6 +855,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
             val (x, y) = old.remapPixel(settings.userSpotX.coerceIn(0, p.width - 1), settings.userSpotY.coerceIn(0, p.height - 1), nw, nh, new)
             setUserSpot(x, y)
         }
+        measurementEpoch.bump() // positions and dimensions change meaning: no earlier ROI result may be shown
         settings.setOrientation(new)
         denoiser.reset(); spanInit = false
         if (recording != null) { stopRecording(); toast = "Recording stopped because the picture was rotated—a video keeps one orientation." }

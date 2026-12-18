@@ -1,5 +1,7 @@
 package com.openir.core
 
+import kotlinx.coroutines.launch
+
 /** Where CSV bytes go (a [com.openir.platform.StorageOutput] in the app, a buffer in tests). */
 interface CsvSink {
     fun write(bytes: ByteArray)
@@ -35,6 +37,12 @@ class TemperatureCsvLogger(
     private val pending = StringBuilder()
 
     init { pending.append(HEADER).append(EOL); flush(startMs) }
+
+    /**
+     * True when a frame offered at [nowMs] would be written. The caller checks this first so that the timestamp string and the Celsius
+     * conversions are only built for the frames that actually become rows (about one in 25 at the default rate), not for every frame.
+     */
+    fun due(nowMs: Long): Boolean = !stopped && (lastSampleMs == Long.MIN_VALUE || nowMs - lastSampleMs >= intervalMs)
 
     /** Offers the live frame at [nowMs]; records it only when [intervalMs] has passed since the last row. Returns true when a row was written. */
     fun offer(nowMs: Long, isoTimestamp: String, s: CsvSample): Boolean {
@@ -84,4 +92,33 @@ class TemperatureCsvLogger(
             return "openir_temp_${p(year, 4)}${p(month)}${p(day)}_${p(hour)}${p(minute)}${p(second)}.csv"
         }
     }
+}
+
+/**
+ * Moves a [CsvSink]'s file writes off the caller's thread. [write] and [finish] only queue (they never block), and one worker on
+ * [dispatcher] performs them in order, so a slow SD card or network share can no longer stall the frame pump. If [scope] is canceled
+ * (the app is closing) the worker still writes what is queued and finishes the file. Rows are about 100 bytes a second, so the
+ * unbounded queue stays tiny even if the storage stalls for a while.
+ */
+class AsyncCsvSink(
+    private val delegate: CsvSink,
+    scope: kotlinx.coroutines.CoroutineScope,
+    dispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
+) : CsvSink {
+    private val queue = kotlinx.coroutines.channels.Channel<ByteArray>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+    private val worker = scope.launch(dispatcher) {
+        try {
+            for (b in queue) runCatching { delegate.write(b) }
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                while (true) { val b = queue.tryReceive().getOrNull() ?: break; runCatching { delegate.write(b) } }
+                runCatching { delegate.finish() }
+            }
+        }
+    }
+
+    override fun write(bytes: ByteArray) { queue.trySend(bytes) }
+    override fun finish() { queue.close() }
+    /** Suspends until every queued write has been performed and the file is finished (after [finish]). */
+    suspend fun awaitFinished() = worker.join()
 }

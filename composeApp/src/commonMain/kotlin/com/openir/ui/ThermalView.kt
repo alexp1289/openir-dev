@@ -49,7 +49,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 @Composable
 fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudController? = null, onPlan: (ScalePlan?) -> Unit = {}) {
     val settings = state.settings
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = OVERLAY_TEXT_CACHE)
     val density = LocalDensity.current.density
     val sharpener = remember { runCatching { createGpuSharpener() }.getOrNull() }
     val gpuSuperRes = remember { runCatching { createGpuSuperRes() }.getOrNull() }
@@ -207,7 +207,7 @@ fun ThermalView(state: OpenIrState, modifier: Modifier = Modifier, hud: HudContr
                 val p = sp.points[i]
                 drawCustomSpot(a, Offset(p.x, p.y), plan.dst, style, state::celsius, settings.environment.emissivity, measurer, tag = sp.labelAt(i), placer = spotPlacer)
             }
-            state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKey()) }
+            state.roi?.let { drawRoi(a, it, plan.dst, style, state::celsius, measurer, state.roiCache, state.radiometryKeyStable(), state.radiometryLut(), state.measurementEpoch.value) }
         }
         if (com.openir.core.LineProbe.visible(state.line, settings.showSpots, two)) {
             val l = state.line; val prof = state.lineProfile()
