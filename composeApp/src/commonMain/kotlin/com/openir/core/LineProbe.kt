@@ -8,6 +8,23 @@ import kotlin.math.max
 enum class MeasureTool { SPOT, LINE }
 
 /**
+ * The single measuring control shown on the HUD (a joined Spot / Line pair, neither lit = off) and in Settings (Off / Spot / Line).
+ * It is derived from the saved Spots switch and the live [MeasureTool], so no new setting is stored.
+ */
+enum class MeasureMode(val label: String) {
+    OFF("Off"), SPOT("Spot"), LINE("Line");
+
+    companion object {
+        /** The legacy S2 flow ignores the tool, so with [spot2Enabled] a Line tool still reads as Spot. */
+        fun of(spotsOn: Boolean, tool: MeasureTool, spot2Enabled: Boolean = false): MeasureMode =
+            if (!spotsOn) OFF else if (tool == MeasureTool.LINE && !spot2Enabled) LINE else SPOT
+
+        /** What a tap on the [tapped] HUD button does: the lit button turns measuring off, the other one switches to it. */
+        fun afterTap(current: MeasureMode, tapped: MeasureMode): MeasureMode = if (current == tapped) OFF else tapped
+    }
+}
+
+/**
  * A two-point line probe in normalised displayed-frame space (same space as [SpotSet] / [RoiBox]), so it is independent of the
  * sensor size. Immutable: Compose state holds it directly and every mutator returns a new probe.
  */

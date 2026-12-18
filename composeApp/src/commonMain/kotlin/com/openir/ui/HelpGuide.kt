@@ -72,13 +72,13 @@ private val topics = listOf(
     ),
     HelpTopic(
         "Spots, Boxes & the Color Bar",
-        "Turn on Spots in the bottom bar. Then tap the image to place a spot meter (up to 5). Drag a spot to move it, tap it or press and hold to remove it. Drag across empty image to draw a box that shows the lowest, highest, and average temperature inside it. Clear All removes every spot, box, and line. The hottest and coldest points can also be marked automatically (Settings → HUD & Overlays).\n\nThe color bar on the right shows which color means which temperature. Tap the bar to switch color styles, like Ironbow or White Hot. Tap the top or bottom temperature on the bar to type exact limits, or drag it up and down to move that limit (this also locks the span).",
+        "Tap Spot in the bottom bar to turn on spot meters. It lights up while it is on, and tapping it again turns it off and clears your spots. Then tap the image to place a spot meter (up to 5). Drag a spot to move it, tap it or press and hold to remove it. Drag across empty image to draw a box that shows the lowest, highest, and average temperature inside it. Clear All removes every spot, box, and line while leaving Spot on. The hottest and coldest points can also be marked automatically, whether or not Spot is on (Settings → HUD & Overlays).\n\nThe color bar on the right shows which color means which temperature. Tap the bar to switch color styles, like Ironbow or White Hot. Tap the top or bottom temperature on the bar to type exact limits, or drag it up and down to move that limit (this also locks the span).",
         "Use spots when you care about one specific place, such as a single chip. Try different color styles if details are hard to see.",
     ),
     HelpTopic(
         "Line Profile (Temperature Along a Line)",
-        "A line profile graphs the temperature along any line you draw, handy for checking how heat spreads along a wire, trace, or pipe. Turn on Spots, tap the Tool chip in the top-left box so it says Tool: Line, then drag across the image. A graph appears at the bottom-left. Touch or hover over the graph or line to read the temperature at that point, and tap the graph readout to switch its bottom axis between pixels and percent. Tap away from the line to remove it.",
-        "Use it to compare many points at once instead of placing lots of spots. Switch the chip back to Tool: Spot to place spots again.",
+        "A line profile graphs the temperature along any line you draw, handy for checking how heat spreads along a wire, trace, or pipe. Tap Line in the bottom bar, next to Spot, so it lights up. Then drag across the image. A graph appears at the bottom-left. Touch or hover over the graph or line to read the temperature at that point, and tap the graph readout to switch its bottom axis between pixels and percent. Tap away from the line to remove it.",
+        "Use it to compare many points at once instead of placing lots of spots. Tap Spot instead of Line to place spots again, and tap the lit button to turn measuring off.",
     ),
     HelpTopic(
         "Histogram (How Much Is How Hot)",

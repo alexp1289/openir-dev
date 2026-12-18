@@ -15,6 +15,7 @@ import com.openir.platform.SaveResult
 import com.openir.platform.StorageService
 import com.openir.platform.StoredFile
 import com.openir.settings.AppSettings
+import com.openir.core.MeasureMode
 import com.openir.ui.OpenIrState
 import com.openir.ui.SettingsAvailability
 import com.openir.ui.SettingsCatalog
@@ -57,24 +58,62 @@ class SettingsHudSyncTest {
     /** What the next launch would see. */
     private fun restarted() = AppSettings(store).also { it.activateCamera(p.id, simulated = false) }
 
-    @Test fun spotsSwitchAndHudButtonShareOneState() {
-        state.setSpotsEnabled(true)                       // Settings switch
-        assertTrue(settings.showSpots, "the HUD Spots button reads showSpots")
-        state.toggleSpots()                               // HUD button
-        assertFalse(settings.showSpots, "the Settings switch reads showSpots")
-        state.toggleSpots(); assertTrue(settings.showSpots)
-        assertTrue(restarted().showSpots, "saved across restarts")
+    @Test fun measuringRowAndHudButtonsShareOneState() {
+        assertEquals(MeasureMode.OFF, state.measureMode, "starts off")
+        state.setMeasureMode(MeasureMode.SPOT)            // Settings row
+        assertTrue(settings.showSpots); assertEquals(MeasureMode.SPOT, state.measureMode, "the HUD Spot button is lit")
+        state.tapMeasureButton(MeasureMode.LINE)          // HUD Line button
+        assertEquals(MeasureMode.LINE, state.measureMode, "the Settings row shows Line")
+        state.tapMeasureButton(MeasureMode.SPOT)
+        assertEquals(MeasureMode.SPOT, state.measureMode, "tapping the other button switches to it")
+        state.tapMeasureButton(MeasureMode.SPOT)
+        assertEquals(MeasureMode.OFF, state.measureMode, "tapping the lit button turns measuring off"); assertFalse(settings.showSpots)
+        assertTrue(restarted().showSpots.not(), "off is saved")
+        state.setMeasureMode(MeasureMode.SPOT)
+        assertTrue(restarted().showSpots, "Spot is saved across restarts")
     }
 
-    @Test fun turningSpotsOffFromEitherSideClearsPlacedMeasurements() {
+    @Test fun lineIsNeverKeptAcrossARestart() {
+        state.setMeasureMode(MeasureMode.LINE)
+        val next = OpenIrState(state.services, restarted(), CoroutineScope(Dispatchers.Default + Job()))
+        assertEquals(MeasureMode.SPOT, next.measureMode, "the saved Spots switch comes back on, but the tool starts as Spot, never Line")
+    }
+
+    @Test fun turningMeasuringOffFromEitherSideClearsPlacedMeasurements() {
         feed()
         for (viaSettings in listOf(true, false)) {
-            state.setSpotsEnabled(true)
+            state.setMeasureMode(MeasureMode.SPOT)
             state.spots = state.spots.add(com.openir.core.NormPoint(0.5f, 0.5f))
             assertTrue(state.hasMeasurements, "a spot is placed")
-            if (viaSettings) state.setSpotsEnabled(false) else state.toggleSpots()
-            assertFalse(state.hasMeasurements, "turning Spots off clears the spots (viaSettings=$viaSettings)")
+            if (viaSettings) state.setMeasureMode(MeasureMode.OFF) else state.tapMeasureButton(MeasureMode.SPOT)
+            assertFalse(state.hasMeasurements, "turning measuring off clears the spots (viaSettings=$viaSettings)")
         }
+    }
+
+    @Test fun switchingBetweenSpotAndLineKeepsPlacedSpots() {
+        state.setMeasureMode(MeasureMode.SPOT)
+        state.spots = state.spots.add(com.openir.core.NormPoint(0.25f, 0.5f))
+        state.tapMeasureButton(MeasureMode.LINE); state.tapMeasureButton(MeasureMode.SPOT)
+        assertEquals(1, state.spots.size, "only turning measuring off clears")
+    }
+
+    @Test fun lineIsNotAvailableInTheLegacyS2Flow() {
+        settings.spot2Enabled = true
+        state.setMeasureMode(MeasureMode.SPOT); state.setMeasureMode(MeasureMode.LINE)
+        assertEquals(MeasureMode.SPOT, state.measureMode, "Line is refused while S2 is on")
+        settings.spot2Enabled = false
+        state.setMeasureMode(MeasureMode.LINE); settings.spot2Enabled = true
+        assertEquals(MeasureMode.SPOT, state.measureMode, "a leftover Line tool reads as Spot while S2 is on")
+    }
+
+    @Test fun hotAndColdMarkersFollowOnlyTheirOwnSwitches() {
+        assertTrue(settings.showHotSpot && settings.showColdSpot, "on by default")
+        state.setMeasureMode(MeasureMode.SPOT); state.setMeasureMode(MeasureMode.OFF)
+        assertTrue(settings.showHotSpot && settings.showColdSpot, "turning measuring off leaves them alone")
+        settings.showHotSpot = false
+        state.setMeasureMode(MeasureMode.SPOT)
+        assertFalse(settings.showHotSpot, "turning measuring on does not bring them back")
+        assertTrue(settings.showColdSpot)
     }
 
     @Test fun spotsStartOffOnAFreshInstall() { assertFalse(AppSettings(MapSettings()).showSpots) }
@@ -184,29 +223,27 @@ class SettingsHudSyncTest {
         assertEquals(com.openir.core.TempUnit.CELSIUS, restarted().unit, "choosing °C again is saved too")
     }
 
-    @Test fun view3dMeasureToolAndShutterModeShareOneStateWithTheHud() {
+    @Test fun view3dAndShutterModeShareOneStateWithTheHud() {
         state.view3d = true                               // Settings switch / HUD 3D View button / the 3 hotkey all write this one flag
         assertTrue(state.view3d)
         state.view3d = !state.view3d; assertFalse(state.view3d)
-        state.measureTool = com.openir.core.MeasureTool.LINE // Settings choice or HUD Tool chip
-        assertEquals(com.openir.core.MeasureTool.LINE, state.measureTool)
         settings.captureVideo = true                      // Settings choice or HUD Photo / Video button
         assertTrue(restarted().captureVideo, "shutter mode is saved")
-        assertEquals(com.openir.core.MeasureTool.SPOT, OpenIrState(state.services, AppSettings(MapSettings()), CoroutineScope(Dispatchers.Default + Job())).measureTool, "the tool starts as Spot")
+        assertEquals(MeasureMode.OFF, OpenIrState(state.services, AppSettings(MapSettings()), CoroutineScope(Dispatchers.Default + Job())).measureMode, "measuring starts off")
         assertFalse(OpenIrState(state.services, AppSettings(MapSettings()), CoroutineScope(Dispatchers.Default + Job())).view3d, "3D view starts off")
     }
 
     @Test fun placedHudTogglesAreInTheCatalogOnTheRightPages() {
         fun page(id: String) = SettingsCatalog.all.first { it.id == id }.screen
         assertEquals(com.openir.ui.Screen.SETTINGS_DISPLAY, page("view_3d"))
-        assertEquals(com.openir.ui.Screen.SETTINGS_HUD, page("measure_tool"))
+        assertEquals(com.openir.ui.Screen.SETTINGS_HUD, page("measuring"))
         assertEquals(com.openir.ui.Screen.SETTINGS_CAPTURE, page("capture_mode"))
         assertFalse(SettingsCatalog.CAPTURE_MODE_ENTRY.available(SettingsAvailability(hasVideoRecording = false)), "hidden where video recording is unavailable")
     }
 
     @Test fun newSettingsRowsAreInTheSearchCatalog() {
         val ids = SettingsCatalog.all.map { it.id }
-        listOf("spots", "clean_view", "lock_span", "baseline", "gain", "temperature_unit", "view_3d", "measure_tool", "capture_mode").forEach { assertTrue(it in ids, "$it is searchable") }
+        listOf("measuring", "clean_view", "lock_span", "baseline", "gain", "temperature_unit", "view_3d", "capture_mode").forEach { assertTrue(it in ids, "$it is searchable") }
         assertFalse(SettingsCatalog.GAIN.available(SettingsAvailability()), "Gain mode is hidden for a camera without gain switching")
         assertTrue(SettingsCatalog.GAIN.available(SettingsAvailability(hasGainSwitching = true)))
     }

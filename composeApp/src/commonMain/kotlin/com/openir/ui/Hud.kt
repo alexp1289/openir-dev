@@ -145,13 +145,6 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
                     Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         SurfaceChip(state, hud)
                         if (state.playback == null) StatusChip("Rotate ${s.rotationDeg}°", s.rotationDeg != 0) { val o = s.orientation; state.setOrientation(o.copy(rotation = o.rotation.next)) }
-                        // Measurement tool chip: only while Spots is on (and the legacy S2 flow is off); no extra top-level HUD button.
-                        if (s.showSpots && !s.spot2Enabled) {
-                            val lineTool = state.measureTool == com.openir.core.MeasureTool.LINE
-                            StatusChip(if (lineTool) "Tool: Line" else "Tool: Spot", lineTool) {
-                                state.measureTool = if (lineTool) com.openir.core.MeasureTool.SPOT else com.openir.core.MeasureTool.LINE
-                            }
-                        }
                     }
                 }
             }
@@ -188,13 +181,15 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action(if (s.gainHigh) "High Gain" else "Low Gain", false, prof?.capabilities?.gainSwitching == true && state.playback == null) { state.setGain(!s.gainHigh) },
             Action("Log CSV", state.csvLogging, state.playback == null) { state.toggleCsvLog() },
         ) + (if (logCapturing) listOf(Action(if (state.subjectActive) "End Subject #${state.subjectNumber}" else "Start Subject", state.subjectActive, true) { state.tapSubject() }) else emptyList()) + listOf(
-            Action("Spots", s.showSpots, true) { state.toggleSpots() },
-        ) + (if (s.showSpots && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
+            // One joined pair: neither lit = measuring off; tap the lit one to turn it off (which clears placed spots and the line).
+            Action("Spot", state.measureMode == com.openir.core.MeasureMode.SPOT, true, segment = Segment.START) { state.tapMeasureButton(com.openir.core.MeasureMode.SPOT) },
+            Action("Line", state.measureMode == com.openir.core.MeasureMode.LINE, !s.spot2Enabled, segment = Segment.END) { state.tapMeasureButton(com.openir.core.MeasureMode.LINE) },
+        ) + (if (state.measureMode != com.openir.core.MeasureMode.OFF && state.hasMeasurements) listOf(Action("Clear All", false, true) { state.clearAllMeasurements() }) else emptyList()) + listOf(
             Action("Files", false, true, onLongClick = { state.playbackPicker = true }, onClick = onOpenFiles), // long-press: open a .oir / .oirs for playback
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         )
-        val rows = if (portrait) actions.chunked(5) else listOf(actions)
+        val rows = if (portrait) com.openir.core.HudLayout.chunkKeepingPairs(actions, 5) { it.segment == Segment.START } else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
         val transportH = playbackBarHeightDp(state) // 0 unless a file is open
         // Landscape keeps every item on one row: the cap is lifted so full labels fit, and the label size follows the width.
@@ -204,7 +199,21 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                        row.forEach { a -> HudButton(a.label, Modifier.weight(1f), selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, onClick = a.onClick) }
+                        val cell: @Composable (Action, Modifier) -> Unit = { a, m -> HudButton(a.label, m, selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, onClick = a.onClick) }
+                        var i = 0
+                        while (i < row.size) {
+                            val a = row[i]
+                            val b = row.getOrNull(i + 1)
+                            if (a.segment == Segment.START && b != null && b.segment == Segment.END) {
+                                // Joined pair: one outlined control two slots wide, so the cells are as wide as every other button.
+                                Row(Modifier.weight(2f).height(androidx.compose.foundation.layout.IntrinsicSize.Min).border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(3.dp)), verticalAlignment = Alignment.CenterVertically) {
+                                    cell(a, Modifier.weight(1f).fillMaxHeight())
+                                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
+                                    cell(b, Modifier.weight(1f).fillMaxHeight())
+                                }
+                                i += 2
+                            } else { cell(a, Modifier.weight(1f)); i++ }
+                        }
                     }
                 }
             }
@@ -289,7 +298,10 @@ private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boo
     }
 }
 
-private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val onClick: () -> Unit)
+/** Position of a bottom-bar button inside a joined pair (the Spot / Line control). */
+private enum class Segment { NONE, START, END }
+
+private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val segment: Segment = Segment.NONE, val onClick: () -> Unit)
 
 @Composable
 private fun PaletteMenu(state: OpenIrState, hud: HudController) {
