@@ -433,8 +433,13 @@ class AndroidStorageOutput(
 class AndroidAllFilesAccess(private val context: Context) : AllFilesAccess {
     override fun isGranted() = Environment.isExternalStorageManager()
 
+    /**
+     * [context] must be the Activity: the Settings page then opens inside OpenIR's own task, so Back returns here.
+     * With an application context we would need FLAG_ACTIVITY_NEW_TASK, which can attach the page to an existing
+     * Settings task (for example one still showing Bluetooth) and make Back land there.
+     */
     override fun request() {
-        val flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        val flags = if (context is android.app.Activity) 0 else Intent.FLAG_ACTIVITY_NEW_TASK
         try {
             context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(flags))
         } catch (e: ActivityNotFoundException) {
