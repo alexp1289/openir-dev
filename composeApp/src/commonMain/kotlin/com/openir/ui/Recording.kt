@@ -6,8 +6,10 @@ import com.openir.platform.StorageOutput
 import com.openir.platform.VideoEncoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** `.oirs` radiometric stream: "OIRS" | model id | width | height | fps, then per frame: uint32 ms | gain | uint16 matrix. */
 object OirStream {
@@ -88,18 +90,26 @@ class RecordingSession(
     val budget = RecordingBudget()
     var dropped = 0; private set
     var frames = 0; private set
+    /** Why the video stopped early (encoder or drive error); the frames written before it are kept. */
     private var failure: Throwable? = null
+    /** Why the optional `.oirs` data file stopped; the video carries on without it. */
+    private var dataFailure: Throwable? = null
     /** Timestamp (ms, frame pump clock) of the first recorded frame; -1 until it arrives. */
     var startMs = -1L
 
-    private val worker = scope.launch(Dispatchers.Default) {
+    // NonCancellable: the worker must drain what is queued and stop on its own when [finish] closes the channel, even if the
+    // screen's scope is canceled first (the app closing), otherwise the file would never be finished.
+    private val worker = scope.launch(Dispatchers.Default + NonCancellable) {
         try {
             for (p in channel) {
                 budget.release(p.pixels.size * 4L)
                 val px = if (p.needsScale) upscaleNearest(p.pixels, srcW, srcH, upscale) else p.pixels
                 encoder.addFrame(px, p.ptsUs)
-                if (radiometric != null && p.raw != null) radiometric.write(OirStream.record(p.ptsUs / 1000, p.gain, p.raw))
                 frames++
+                if (radiometric != null && p.raw != null && dataFailure == null) {
+                    // One failed write ends only the data file. The video is the main result and keeps going.
+                    try { radiometric.write(OirStream.record(p.ptsUs / 1000, p.gain, p.raw)) } catch (t: Throwable) { dataFailure = t }
+                }
             }
         } catch (t: Throwable) { failure = t; channel.close() }
     }
@@ -113,21 +123,31 @@ class RecordingSession(
         if (!channel.trySend(p).isSuccess) { budget.undo(bytes); dropped++ }
     }
 
-    /** Stops recording and returns a user-facing result message. */
-    suspend fun finish(): String {
+    /**
+     * Stops recording and returns a user-facing result message. Runs to the end even if the caller is canceled, and keeps
+     * whatever was written: an error partway through never deletes the frames already recorded. Only a recording with no frames
+     * at all is removed.
+     */
+    suspend fun finish(): String = withContext(NonCancellable) {
         channel.close()
         worker.join()
         val f = failure
-        if (f != null || frames == 0) {
-            runCatching { encoder.abort() }; video.abort(); radiometric?.abort()
-            return "Recording failed: ${f?.message ?: "no frames captured"}." + com.openir.platform.FriendlyMessages.RECORDING_FAILED_HINT
+        if (frames == 0) {
+            runCatching { encoder.abort() }; runCatching { video.abort() }; runCatching { radiometric?.abort() }
+            return@withContext "Recording failed: ${f?.message ?: "no frames captured"}." + com.openir.platform.FriendlyMessages.RECORDING_FAILED_HINT
         }
-        return try {
-            encoder.finish(); video.finish(); radiometric?.finish()
-            "Saved ${video.description} ($frames frames${if (dropped > 0) ", $dropped skipped" else ""})." + (if (dropped > 0) com.openir.platform.FriendlyMessages.DROPPED_FRAMES_HINT else "")
-        } catch (t: Throwable) {
-            video.abort(); radiometric?.abort()
-            "Recording failed: ${t.message}." + com.openir.platform.FriendlyMessages.RECORDING_FAILED_HINT
+        // Close each piece on its own so one failure cannot stop the others from being saved.
+        var closeError: Throwable? = null
+        try { encoder.finish() } catch (t: Throwable) { closeError = t }
+        try { video.finish() } catch (t: Throwable) { if (closeError == null) closeError = t }
+        var dataLost = dataFailure != null
+        if (radiometric != null) try { radiometric.finish() } catch (t: Throwable) { dataLost = true }
+        val m = com.openir.platform.FriendlyMessages
+        when {
+            closeError != null -> m.recordingMaybeDamaged(video.description, frames, closeError.message)
+            f != null -> m.recordingStoppedEarly(video.description, frames, f.message)
+            dataLost && radiometric != null -> m.recordingDataStopped(radiometric.description)
+            else -> "Saved ${video.description} ($frames frames${if (dropped > 0) ", $dropped skipped" else ""})." + (if (dropped > 0) m.DROPPED_FRAMES_HINT else "")
         }
     }
 }
