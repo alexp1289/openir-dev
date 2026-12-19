@@ -194,6 +194,8 @@ class AppSettings(private val store: Settings = Settings()) {
     var promptRename by boolPref("promptRename", false)
     var saveRawSidecar by boolPref("saveRawSidecar", true) // small (~one frame): on by default so a new photo can be played back right away
     var cleanView by boolPref("cleanView", false)
+    /** Debug Logs HUD selection: true = Diagnostic HUD, false = Standard HUD (one setting, so the two toggles are always mutually exclusive). */
+    var diagnosticHud by boolPref("diagnosticHud", false)
     /** Save root (Photos/ and Videos/ sub-folders are created inside): filesystem path or SAF tree URI. Null = the default OpenIR folder. */
     var photoFolder by strPref(KEY_PHOTO_FOLDER)
     /** True once the one-time All Files Access prompt (Android) has been shown, so we never nag. */

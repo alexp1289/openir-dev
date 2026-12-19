@@ -103,7 +103,8 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
     val cameraPresent by state.camera.cameraPresent.collectAsState()
     // Dedicated minimal HUD while a diagnostic log capture is recording; the regular HUD returns the moment it ends.
     val captureNow = com.openir.diag.OpenIrLogger.captureState.collectAsState()
-    val diagnosticMode by remember { androidx.compose.runtime.derivedStateOf { captureNow.value.active } }
+    // The Diagnostic HUD is shown only for a log session that started with it selected (its Stop control needs a running log).
+    val diagnosticMode by remember { androidx.compose.runtime.derivedStateOf { captureNow.value.active && state.sessionHudMode == HudMode.DIAGNOSTIC } }
     if (diagnosticMode) { DiagnosticHud(state, hud, onOpenSettings); return }
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) {
         val narrow = maxWidth < 600.dp          // portrait phones: stack top containers, two-row action bar

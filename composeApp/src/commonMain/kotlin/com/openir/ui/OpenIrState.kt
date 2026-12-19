@@ -740,8 +740,22 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
     }
     /** Bumped whenever [gainSteps] changes so Compose re-reads it. */
     var gainStepsVersion by mutableStateOf(0); private set
+    /** HUD mode chosen on the Debug Logs screen (persisted). */
+    val selectedHudMode: HudMode get() = if (settings.diagnosticHud) HudMode.DIAGNOSTIC else HudMode.STANDARD
+    /** HUD mode snapshotted when the current log started; null when no log session is running. */
+    var sessionHudMode: HudMode? by mutableStateOf(null); private set
+    /** HUD actually shown: the session snapshot while a log runs, otherwise the selection. */
+    val activeHudMode: HudMode get() = if (OpenIrLogger.captureState.value.active) sessionHudMode ?: selectedHudMode else selectedHudMode
+    /** Selects a HUD. Refused (returns false) while a log session is active; never touches logging itself. */
+    fun setHudMode(mode: HudMode): Boolean {
+        val logActive = OpenIrLogger.captureState.value.active
+        if (selectHudMode(selectedHudMode, mode, logActive) != mode) return false
+        settings.diagnosticHud = mode == HudMode.DIAGNOSTIC
+        return true
+    }
     fun startLogCapture(header: List<String>): Boolean {
         val ok = OpenIrLogger.startCapture(header)
+        if (ok) sessionHudMode = selectedHudMode
         if (ok) logOptimizationSummary("Start Log baseline")
         if (ok) { stepStats = null; stepResults.clear(); subjectMarker.reset(); sequence.reset(); gainSwitchTarget = null; sequenceEndedAt = null; subjectActive = false; subjectNumber = 0; gainSteps.clear(); gainStepsVersion++ }
         return ok
@@ -760,6 +774,7 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         subjectActive = false
         gainSteps.clear(); gainStepsVersion++
         OpenIrLogger.endCapture()
+        sessionHudMode = null
     }
     /** End Log from any entry point: freezes the capture (kept staged in [OpenIrLogger.pendingCapture]) and goes straight to the Describe a Log screen. */
     fun endLogAndDescribe() {

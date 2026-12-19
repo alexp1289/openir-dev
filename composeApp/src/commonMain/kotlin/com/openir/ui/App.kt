@@ -130,8 +130,10 @@ private fun OpenIrScreen(state: OpenIrState) {
     LaunchedEffect(camStatus) { if (camStatus is com.openir.device.CameraStatus.Idle) state.clearFrame() }
     LaunchedEffect(s.palette, s.invertPalette) { state.render() }
     // Idle timer is paused (and restarted on return) while Settings / Files / Help / other sub-screens are open.
-    val diagCapture by com.openir.diag.OpenIrLogger.captureState.collectAsState()
-    LaunchedEffect(s.hudTimeout, state.screen, diagCapture.active) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(effectiveHudTimeout(s.hudTimeout.seconds, diagCapture.active)); delay(250) } }
+    val diagCaptureState by com.openir.diag.OpenIrLogger.captureState.collectAsState()
+    // Only a log that started with the Diagnostic HUD selected pins the HUD open; a Standard HUD log keeps the normal idle rules.
+    val diagCaptureActive = diagCaptureState.active && state.sessionHudMode == HudMode.DIAGNOSTIC
+    LaunchedEffect(s.hudTimeout, state.screen, diagCaptureActive) { while (true) { if (state.screen != Screen.LIVE) hud.wake() else hud.tick(effectiveHudTimeout(s.hudTimeout.seconds, diagCaptureActive)); delay(250) } }
     // Drives the automatic 4-step subject sequence (gain switches, completion, abort); it is independent of whether the HUD is composed.
     LaunchedEffect(state) { while (true) { state.tickSubjectSequence(); delay(100) } }
     // Log HUD visibility transitions (skip the initial state).
@@ -149,7 +151,7 @@ private fun OpenIrScreen(state: OpenIrState) {
     val multiWindow by state.services.multiWindow.collectAsState()
     val camDemo by state.camera.demoMode.collectAsState()
     // Split-screen: thermal image + on-canvas spot markers only; all chrome and reveal gestures are off.
-    val hudShown = diagnosticHudShown(hud.visible, s.cleanView, multiWindow, diagCapture.active)
+    val hudShown = diagnosticHudShown(hud.visible, s.cleanView, multiWindow, diagCaptureActive)
     val alpha by animateFloatAsState(if (hudShown) 1f else 0f)
     val pipClearance = if (multiWindow) 0f else if (hudShown) hud.hudBottomDp else if (s.cleanView) com.openir.core.PipLayout.SHOW_CONTROLS_CLEARANCE_DP else 0f
     SideEffect { hud.pipClearanceDp = pipClearance }
@@ -202,7 +204,7 @@ private fun OpenIrScreen(state: OpenIrState) {
                 })
             }
         }
-        if (s.cleanView && !multiWindow && !diagCapture.active) {
+        if (s.cleanView && !multiWindow && !diagCaptureActive) {
             HudPill(hud, Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.safeDrawing).padding(10.dp)) { HudButton("Show Controls") { s.cleanView = false } }
         }
         FlashOverlay(state.flashCount)
