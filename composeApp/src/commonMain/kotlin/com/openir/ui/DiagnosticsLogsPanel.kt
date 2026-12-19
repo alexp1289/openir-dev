@@ -17,6 +17,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,6 +66,7 @@ internal fun captureHeader(state: OpenIrState): List<String> {
         savedSettings = runCatching { state.settings.savedSettingsForActiveCamera() }.getOrDefault(emptyList()),
         simulated = profile?.isSimulated == true,
         display = state.displayDiagnosticLine(),
+        hudMode = hudModeHeaderLines(state.activeHudMode),
     )
 }
 
@@ -81,6 +83,20 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
     if (store == null) {
         Text("Diagnostic logs are not available on this platform.", fontSize = 13.sp, color = sub)
         return
+    }
+
+    // HUD selection: two mutually exclusive toggles, locked while a log is recording. Selecting a HUD never starts or stops logging.
+    Surface(Modifier.fillMaxWidth().padding(vertical = 4.dp), shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(Modifier.padding(14.dp)) {
+            Text("HUD for Logs", style = MaterialTheme.typography.titleMedium)
+            hudToggles(state.selectedHudMode, cap.active).forEach { t ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.mode.label, Modifier.weight(1f), fontSize = 14.sp, color = if (t.enabled) MaterialTheme.colorScheme.onSurface else sub)
+                    Switch(t.on, { state.setHudMode(t.mode) }, enabled = t.enabled)
+                }
+            }
+            Text(if (cap.active) HUD_LOCKED_NOTE else HUD_FREE_NOTE, Modifier.padding(top = 6.dp), fontSize = 12.sp, color = sub)
+        }
     }
 
     // Scenario A: reproducible issue.

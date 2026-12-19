@@ -224,8 +224,11 @@ fun buildSessionHeader(
     simulated: Boolean = false,
     /** Optional `Display:` line (palette, histogram, line tool) from [FeatureDiagnostics.displayLine]; omitted when null. */
     display: String? = null,
+    /** HUD-mode marker lines (`hud_mode=...` plus a readable line); written right after the environment block, omitted when empty. */
+    hudMode: List<String> = emptyList(),
 ): List<String> = buildList {
     addAll(environment)
+    addAll(hudMode)
     add(SimulatedData.header(simulated))
     add("Camera status: $cameraStatus")
     add("Driver id: ${driverId ?: "none"}")
