@@ -105,7 +105,7 @@ private fun OpenIrScreen(state: OpenIrState) {
         state.start()
         onDispose { state.exitPlayback(); state.stop() }
     }
-    // Backgrounding the app finalises an open CSV log so the file is complete if the OS later kills the process.
+    // Backgrounding the app finishes an open CSV log and any recording so the files are complete if the OS later kills the process.
     // Picture-in-Picture follows the settings, the HUD toggle, and the app being in front: it reopens at launch and after returning from another app.
     run {
         val fg by state.services.appInForeground.collectAsState()
@@ -113,7 +113,7 @@ private fun OpenIrScreen(state: OpenIrState) {
             androidx.compose.runtime.snapshotFlow { Triple(s.pipEnabled, state.visible.hostAttached, state.visible.surfaceMode) }.collect { state.visible.sync(fg) }
         }
     }
-    LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) state.stopCsvLog("app in background") } }
+    LaunchedEffect(state) { state.services.appInForeground.collect { fg -> if (!fg) { state.stopCsvLog("app in background"); state.stopRecording(com.openir.platform.FriendlyMessages.RECORDING_STOPPED_IN_BACKGROUND) } } }
     // Frame pump: picks up each *new* genuine frame (at most once) from the lock-free triple buffer.
     LaunchedEffect(state) {
         val t0 = TimeSource.Monotonic.markNow()

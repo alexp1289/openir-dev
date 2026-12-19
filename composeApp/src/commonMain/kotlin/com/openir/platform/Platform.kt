@@ -140,10 +140,12 @@ class PlatformServices(
     val alertSound: (() -> Unit)? = null,
     /** True while the host window is in split-screen / multi-window mode (Android only; always false on desktop). */
     val multiWindow: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(false),
-    /** False while the app is in the background (Android onStop). Open CSV logs are finalised when it turns false. Always true on desktop. */
+    /** False while the app is in the background (Android onStop). Open CSV logs and recordings are finalised when it turns false. Always true on desktop. */
     val appInForeground: kotlinx.coroutines.flow.StateFlow<Boolean> = kotlinx.coroutines.flow.MutableStateFlow(true),
     /** Microphone narration for video recordings (Android only; null where the platform has no narration support). */
     val microphone: MicrophoneAccess? = null,
+    /** Finishes recordings even when the screen goes away, and lets the desktop window wait briefly for them when closing. */
+    val finalizers: PendingFinalizers = PendingFinalizers(),
 )
 
 /** Runtime microphone permission used for narrated video recordings. */

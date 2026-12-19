@@ -32,6 +32,22 @@ object FriendlyMessages {
     fun csvSavedWithLosses(path: String, samples: Int, lost: Long) =
         "Saved $path ($samples samples), but $lost ${if (lost == 1L) "row" else "rows"} couldn't be written because the drive stopped accepting files. Check that your save folder's drive is connected and has free space."
 
+    private fun why(detail: String?) = detail?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+
+    /** The video stopped early (drive full, card removed) but everything recorded up to that point was kept. */
+    fun recordingStoppedEarly(path: String, frames: Int, detail: String?) =
+        "Saved $path ($frames frames), but recording stopped early because the drive stopped accepting files${why(detail)}. Your video up to that point was kept. Check that your save folder's drive is connected and has free space."
+
+    /** The video was written but closing it failed, so some players may not open it. */
+    fun recordingMaybeDamaged(path: String, frames: Int, detail: String?) =
+        "Saved $path ($frames frames), but OpenIR couldn't finish the file cleanly${why(detail)}, so it might not play in every app. Check that your save folder's drive is connected and has free space."
+
+    /** The video is fine; only the extra playback data file stopped early. */
+    fun recordingDataStopped(dataPath: String) =
+        "Saved your video, but the playback data file $dataPath stopped early because the drive stopped accepting files. The video is complete. Check that your save folder's drive is connected and has free space."
+
+    const val RECORDING_STOPPED_IN_BACKGROUND = "Recording stopped because OpenIR went to the background."
+
     const val RECORDING_FAILED_HINT = " The video wasn't saved. If your save folder is on an SD card or USB drive, choose an internal folder and try again."
     const val DROPPED_FRAMES_HINT = " The storage couldn't keep up, so some frames were skipped. Saving to internal storage avoids this."
 

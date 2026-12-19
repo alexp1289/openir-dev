@@ -340,6 +340,9 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
 
     init { logSettingsFallbacks("startup") }
 
+    // Closing the desktop window: start finishing a running recording right away, so the host can wait a short while for it.
+    init { services.finalizers.onShutdown { stopRecording() } }
+
     init {
         // The camera kept (or booted into) another gain than the stored one, e.g. after it reset on a gain change: show the truth.
         scope.launch { camera.gainAdopted.collect { g -> settings.gainHigh = g == GainMode.HIGH; toast = "Camera restarted—now running in ${g.label}." } }
@@ -864,12 +867,19 @@ class OpenIrState(val services: PlatformServices, val settings: AppSettings, val
         }
     }
 
-    fun stopRecording() {
+    /**
+     * Stops the recording and finishes its file. The finishing runs in [PlatformServices.finalizers], not in this screen's
+     * scope, so closing the app or leaving the screen can't cancel it halfway (see [com.openir.platform.PendingFinalizers]).
+     * [message] is put in front of the result toast for stops the user didn't ask for (the app going to the background).
+     */
+    fun stopRecording(message: String? = null) {
         val r = recording ?: return
         recording = null; overlayRenderer = null; recordingCameraId = null
         val saved = recordingFileName
+        val result = services.finalizers.launch { r.finish() }
         scope.launch {
-            toast = r.finish()
+            val text = result.await()
+            toast = if (message != null) "$message $text" else text // a stop the user didn't ask for says why first
             filesVersion++
             if (settings.promptRename && saved != null) promptRenameFor(saved)
         }
