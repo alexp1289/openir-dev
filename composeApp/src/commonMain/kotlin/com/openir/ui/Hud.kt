@@ -83,9 +83,10 @@ fun HudPill(hud: HudController, modifier: Modifier = Modifier, content: @Composa
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = false, enabled: Boolean = true, compact: Boolean = false, fontSize: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified, onLongClick: (() -> Unit)? = null, danger: Boolean = false, onClick: () -> Unit) {
+    // danger = a red, always-filled button (End Log) so it stands out from the ordinary toggles.
+    val bg = if (danger) EndLogRed else if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+    val fg = if (danger) Color.White else if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     Box(
         modifier.heightIn(min = 44.dp).widthIn(min = 44.dp)
             .background(bg, RoundedCornerShape(2.dp))
@@ -94,6 +95,8 @@ fun HudButton(label: String, modifier: Modifier = Modifier, selected: Boolean = 
         contentAlignment = Alignment.Center,
     ) { Text(label, color = if (enabled) fg else fg.copy(alpha = 0.4f), fontSize = if (fontSize != androidx.compose.ui.unit.TextUnit.Unspecified) fontSize else if (compact) 13.sp else 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, textAlign = TextAlign.Center) }
 }
+
+private val EndLogRed = Color(0xFFC62828)
 
 /** Edge-docked controls. Everything here fades out after the idle timeout; markers/readouts stay on the canvas. */
 @Composable
@@ -192,7 +195,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
         ).let { base ->
             // End Log sits just before Settings so Settings / Hide HUD keep their place; same flow as the Diagnostic HUD's stop control; it opens the Describe a Log screen.
             if (standardHudShowsStopLog(logCapturing, state.sessionHudMode)) {
-                val stop = Action("End Log", true, true) { state.endLogAndDescribe() }
+                val stop = Action("End Log", true, true, danger = true) { state.endLogAndDescribe() }
                 base.take(base.size - 2) + stop + base.takeLast(2)
             } else base
         }
@@ -206,7 +209,7 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Column(Modifier.padding(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 rows.forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(1.dp)) {
-                        val cell: @Composable (Action, Modifier) -> Unit = { a, m -> HudButton(a.label, m, selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, onClick = a.onClick) }
+                        val cell: @Composable (Action, Modifier) -> Unit = { a, m -> HudButton(a.label, m, selected = a.selected, enabled = a.enabled, compact = true, fontSize = barFont.sp, onLongClick = a.onLongClick, danger = a.danger, onClick = a.onClick) }
                         // Spot and Line are ordinary borderless buttons like the rest; the lit one is filled, exactly like 3D View or Lock Span.
                         row.forEach { a -> cell(a, Modifier.weight(1f)) }
                     }
@@ -296,7 +299,7 @@ private fun SpanEndpointPill(state: OpenIrState, hud: HudController, maxEnd: Boo
 /** Marks the Spot / Line buttons: adjacent, and kept on the same row in portrait (see [com.openir.core.HudLayout.chunkKeepingPairs]). */
 private enum class Segment { NONE, START, END }
 
-private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val segment: Segment = Segment.NONE, val onClick: () -> Unit)
+private class Action(val label: String, val selected: Boolean, val enabled: Boolean, val onLongClick: (() -> Unit)? = null, val segment: Segment = Segment.NONE, val danger: Boolean = false, val onClick: () -> Unit)
 
 @Composable
 private fun PaletteMenu(state: OpenIrState, hud: HudController) {
