@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val StartGreen = Color(0xFF2E7D32)
-private val EndRed = Color(0xFFC62828)
 
 /** Session header snapshot for a manual capture: platform, camera + driver, capabilities, attached USB devices, per-camera saved settings. */
 internal fun captureHeader(state: OpenIrState): List<String> {
@@ -108,19 +107,15 @@ fun DiagnosticsLogsPanel(state: OpenIrState) {
                 Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("1. Tap Start Log.", fontSize = 13.sp)
                     Text("2. Reproduce the issue (plug in camera, grant USB access, etc.).", fontSize = 13.sp)
-                    Text("3. Tap End Log to describe what happened and save.", fontSize = 13.sp)
+                    Text("3. Tap End Log on the live view to describe what happened and save.", fontSize = 13.sp)
                 }
                 Button({
                     if (state.startLogCapture(captureHeader(state))) { state.toast = "Recording log"; state.screen = Screen.LIVE } // straight to the live feed + Diagnostic HUD
                 }, Modifier.padding(top = 10.dp).fillMaxWidth(), shape = RoundedCornerShape(2.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StartGreen, contentColor = Color.White)) { Text("Start Log", color = Color.White, fontWeight = FontWeight.Bold) }
             } else {
-                Text("Recording continues if the app is paused (for example by the Android USB permission dialog) or while you switch screens. Tap End Log when done.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
-                Row(Modifier.padding(top = 10.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Button({ state.endLogAndDescribe() }, Modifier.weight(1f), shape = RoundedCornerShape(2.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = EndRed, contentColor = Color.White)) { Text("End Log", color = Color.White, fontWeight = FontWeight.Bold) }
-                    Text("${cap.eventCount} events", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub) // elapsed timer lives on the Diagnostic HUD
-                }
+                Text("Recording continues if the app is paused (for example by the Android USB permission dialog) or while you switch screens. Tap End Log on the controls over the live view when you're done.", Modifier.padding(top = 8.dp), fontSize = 12.sp, color = sub)
+                Text("${cap.eventCount} events", Modifier.padding(top = 10.dp), fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = sub) // elapsed timer lives on the Diagnostic HUD
             }
         }
     }

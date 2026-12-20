@@ -44,6 +44,14 @@ fun effectiveHudTimeout(configuredSeconds: Int?, diagnosticCaptureActive: Boolea
     if (diagnosticCaptureActive) null else configuredSeconds
 
 /**
+ * Whether the Standard HUD's bottom bar offers **End Log**: only while a log session is running and it was started on the Standard HUD
+ * (the Diagnostic HUD has its own Stop control and is never given this one). Tapping it runs [OpenIrState.endLogAndDescribe],
+ * the only End Log control outside the Diagnostic HUD (it opens the Describe a Log screen).
+ */
+fun standardHudShowsStopLog(logActive: Boolean, sessionHudMode: HudMode?): Boolean =
+    logActive && sessionHudMode != HudMode.DIAGNOSTIC
+
+/**
  * Whether the edge HUD is drawn. While a manual diagnostic log capture is active the Diagnostic HUD stays up regardless of the idle timer
  * and Clean View (its Subject / Stop controls and the sequence status must never be hidden mid-run); split-screen still shows the image only.
  */

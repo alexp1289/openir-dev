@@ -159,6 +159,25 @@ class PlaybackStateTest {
         assertNull(state.playbackBlockReason())
     }
 
+    @Test fun stopLogButtonIsHiddenIdleAndShownOnlyForAStandardHudLog() {
+        val log = com.openir.diag.OpenIrLogger.captureState
+        assertFalse(com.openir.ui.standardHudShowsStopLog(log.value.active, state.sessionHudMode), "idle: hidden")
+        state.setHudMode(com.openir.ui.HudMode.STANDARD)
+        assertTrue(state.startLogCapture(listOf("test")))
+        try {
+            assertTrue(com.openir.ui.standardHudShowsStopLog(log.value.active, state.sessionHudMode), "standard HUD log: shown")
+            assertFalse(state.setHudMode(com.openir.ui.HudMode.DIAGNOSTIC), "HUD toggle is locked while logging")
+            // Tapping it runs endLogAndDescribe: the capture ends, the description screen opens, and the HUD toggle unlocks.
+            state.endLogAndDescribe()
+            assertFalse(log.value.active); assertNull(state.sessionHudMode)
+            assertEquals(com.openir.ui.Screen.DESCRIBE_LOG, state.screen)
+            assertFalse(com.openir.ui.standardHudShowsStopLog(log.value.active, state.sessionHudMode), "after stop: hidden")
+            assertTrue(state.setHudMode(com.openir.ui.HudMode.DIAGNOSTIC))
+        } finally { com.openir.diag.OpenIrLogger.discardPending(); state.setHudMode(com.openir.ui.HudMode.STANDARD) }
+        // Diagnostic HUD log: never offered.
+        assertFalse(com.openir.ui.standardHudShowsStopLog(true, com.openir.ui.HudMode.DIAGNOSTIC))
+    }
+
     @Test fun unreadableFilesToastAndKeepTheLiveView() {
         files["bad.oirs"] = "not a file at all".encodeToByteArray()
         runBlocking { state.openPlayback(StoredFile("bad.oirs", "bad.oirs", false, 17, 0)) }
