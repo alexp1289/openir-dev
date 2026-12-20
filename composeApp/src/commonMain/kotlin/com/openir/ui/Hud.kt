@@ -189,7 +189,13 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("Files", false, true, onLongClick = { state.playbackPicker = true }, onClick = onOpenFiles), // long-press: open a .oir / .oirs for playback
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
-        )
+        ).let { base ->
+            // Stop Log sits just before Settings so Settings / Hide HUD keep their place; same flow as End Log on the Debug Logs screen.
+            if (standardHudShowsStopLog(logCapturing, state.sessionHudMode)) {
+                val stop = Action("Stop Log", true, true) { state.endLogAndDescribe() }
+                base.take(base.size - 2) + stop + base.takeLast(2)
+            } else base
+        }
         val rows = if (portrait) com.openir.core.HudLayout.chunkKeepingPairs(actions, 5) { it.segment == Segment.START } else listOf(actions)
         val barHeight = (rows.size * 46 + 16).dp
         val transportH = playbackBarHeightDp(state) // 0 unless a file is open
