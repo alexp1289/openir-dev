@@ -190,9 +190,9 @@ fun Hud(state: OpenIrState, hud: HudController, onSnap: () -> Unit, onRecord: ()
             Action("Settings", false, true, onClick = onOpenSettings),
             Action("Hide HUD", false, true) { s.cleanView = true },
         ).let { base ->
-            // Stop Log sits just before Settings so Settings / Hide HUD keep their place; same flow as End Log on the Debug Logs screen.
+            // End Log sits just before Settings so Settings / Hide HUD keep their place; same flow as the Diagnostic HUD's stop control; it opens the Describe a Log screen.
             if (standardHudShowsStopLog(logCapturing, state.sessionHudMode)) {
-                val stop = Action("Stop Log", true, true) { state.endLogAndDescribe() }
+                val stop = Action("End Log", true, true) { state.endLogAndDescribe() }
                 base.take(base.size - 2) + stop + base.takeLast(2)
             } else base
         }
