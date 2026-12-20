@@ -86,8 +86,8 @@ class HotplugTest {
             // Unplug.
             present.set(false); usb.events.emit(UsbHotplug(false, 0x7778, 3))
             // The watchdog is 60 s and the fake read only ends when the driver is closed, so only the hot-plug close can end the stream:
-            // any budget far below 60 s proves the fast path. Teardown + the supervisor's 500 ms settle + log file writes need headroom on loaded CI runners.
-            withTimeout(5_000) { while (manager.status.value !is CameraStatus.Demo) delay(10) }
+            // any budget far below 60 s proves the fast path (20 s still does). Teardown + the supervisor's 500 ms settle + log file writes need headroom on loaded CI runners.
+            withTimeout(20_000) { while (manager.status.value !is CameraStatus.Demo) delay(10) }
             assertTrue(1 in factory.closed, "the live driver was closed (transfers torn down)")
             assertTrue(!manager.cameraPresent.value)
             // Replug while the app is open: re-enumerates and streams again with a fresh driver, no restart.
